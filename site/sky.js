@@ -1,0 +1,174 @@
+// Sky: breaching birds lead the camera up into the overhead cloud → emerge above the cloud sea with the low sun ahead → flock arranges into a giant ✻ against the sun
+// Like sea, all positions are pure functions of time (t = seconds since first knock)
+import * as THREE from 'three';
+import { makeRGNoise } from './sea-tex.js';
+import { FULL_VS } from './sea-glsl.js';
+import { CLOUD_FS } from './sky-glsl.js';
+import { T as ST, YS, SUNA, HDIR, LAT, at, look, pieceAt, headQ } from './sea.js';
+
+// S0 continues from sea end; IN enters cloud base, SW swaps the single overhead cloud for an endless cloud sea while blind inside, OUT breaks through the top
+export const K = { S0: ST.END, IN: 12.72, SW: 12.92, OUT: 13.12, VISTA: 13.6, FORM0: 13.85, FORM1: 15.0, END: 15.9 };
+const ss = x => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+const TAU = Math.PI * 2;
+
+// ———————— Camera ————————
+const O = at(70, 0, 260);                 // Sea surface directly below the camera at the end of the sea segment
+const sp = (f, r, h) => [O[0] + HDIR.x * f + LAT[0] * r, YS + h, O[2] + HDIR.z * f + LAT[2] * r];
+const toSun = (p, d) => [p[0] + SUNA.x * d, p[1] + SUNA.y * d, p[2] + SUNA.z * d];
+const P1 = sp(420, -30, 1250), P2 = sp(760, -60, 2330), P3 = sp(1060, -80, 3900);
+const QS = sp(1500, -90, 4500);           // Level off above the cloud sea and align toward the sun
+export const SKY_KEYS = [
+  [12.35, P1, look(P1, .62), 56],
+  [K.IN, P2, look(P2, 1), 60],
+  [K.OUT, P3, look(P3, .34), 62],
+  [K.VISTA, QS, look(QS, .1), 56],
+  [14.6, toSun(QS, 900), toSun(QS, 1900), 52],
+  [K.END, toSun(QS, 1800), toSun(QS, 2800), 48],
+];
+export const ASC = [P2[0], P2[2]];        // Vertical ascent column through the cloud
+
+// ———————— ✻ shape: 8 teardrop spokes, aligned and slowly rotating with the sun's ✻ ————————
+const CF = toSun(QS, 4100), RS = 1000;
+const E1 = new THREE.Vector3().crossVectors(SUNA, new THREE.Vector3(0, 1, 0)).normalize(), E2 = new THREE.Vector3().crossVectors(E1, SUNA);
+// Spoke half-width (in units of RS): narrow near center, widening outward, rounded tip
+const hw = u => (.022 + .108 * ss((u - .08) / .68)) * (u > .8 ? Math.sqrt(Math.max(0, 1 - ((u - .8) / .14) ** 2)) : 1);
+// Pack n birds onto one spoke: rows across the spoke scaled by local width; binary-search spacing for exact fit
+function layoutSpoke(n) {
+  let lo = .005, hi = .3, best = null, bsp = lo;
+  for (let it = 0; it < 28; it++) {
+    const d = (lo + hi) / 2, P = [];
+    for (let u = .07, r = 0; u < .935; u += d * .87, r++) {
+      const w = hw(u) * .9, m = Math.max(1, Math.round(2 * w / d));
+      for (let i = 0; i < m; i++) P.push([u, m === 1 ? 0 : (-1 + (2 * i + 1) / m) * (r % 2 ? .97 : 1)]);
+    }
+    if (P.length >= n) { lo = d; best = P; bsp = d; } else hi = d;
+  }
+  return [best, bsp];
+}
+let simOff = 0;
+const rotAt = t => .05 * (t - simOff);     // Sun's ✻ rotates at 0.05 × simT
+// Point k on ✻ (spoke index, radial u, lateral v, depth dz): center C, plane spanned by ex/ey, ez inward;
+// sc scales overall size, spin adds extra rotation (used in space as ✻ turns face-on and spins up)
+export function starPt(k, t, C, ex, ey, ez, sc, spin, out) {
+  const a = rotAt(t) + spin + k.k * Math.PI / 4, ca = Math.cos(a), sa = Math.sin(a);
+  const r = k.u * RS * sc, w = k.v * hw(k.u) * RS * sc;
+  const dx = ex[0] * ca + ey[0] * sa, dy = ex[1] * ca + ey[1] * sa, dz = ex[2] * ca + ey[2] * sa;
+  const px = -ex[0] * sa + ey[0] * ca, py = -ex[1] * sa + ey[1] * ca, pz = -ex[2] * sa + ey[2] * ca;
+  // Keep formation alive: each bird traces a small figure-8 in place
+  const i1 = Math.sin(1.7 * t + k.ph) * 9 * sc, i2 = Math.sin(3.4 * t + k.ph * 1.3) * 5 * sc;
+  out[0] = C[0] + dx * (r + i1) + px * (w + i2) + ez[0] * k.dz * sc;
+  out[1] = C[1] + dy * (r + i1) + py * (w + i2) + ez[1] * k.dz * sc;
+  out[2] = C[2] + dz * (r + i1) + pz * (w + i2) + ez[2] * k.dz * sc;
+  out[3] = dx; out[4] = dy; out[5] = dz;
+  return out;
+}
+const E1a = E1.toArray(), E2a = E2.toArray(), SUa = SUNA.toArray();
+const slotAt = (s, t, out) => starPt(s.sk, t, CF, E1a, E2a, SUa, 1, 0, out);
+// Center and basis axes of the sky ✻ (reused by space.js)
+export const STAR = { CF, E1: E1a, E2: E2a, EZ: SUa, RS };
+
+// ———————— Birds: leapers keep flying; fish left underwater are hidden ————————
+// Waypoints per bird: final sea pos/vel → enter cloud base → exit cloud top → midpoint → slot on ✻
+export function planSky(birds, rng, off) {
+  simOff = off;
+  const fl = birds.filter(s => !s.stay);
+  for (let i = fl.length - 1; i > 0; i--) { const j = (rng() * (i + 1)) | 0; [fl[i], fl[j]] = [fl[j], fl[i]]; }
+  // Spokes grow clockwise starting from 12 o'clock
+  const a0 = rotAt(K.FORM0), ord = [];
+  for (let k = 0; k < 8; k++) ord[k] = ((Math.PI / 2 - (a0 + k * Math.PI / 4)) % TAU + TAU * 2) % TAU / (Math.PI / 4);
+  const spokes = [[], [], [], [], [], [], [], []];
+  fl.forEach((s, i) => spokes[i % 8].push(s));
+  const P = [0, 0, 0], V = [0, 0, 0], o = {}, sl = [];
+  spokes.forEach((list, k) => {
+    // Pack evenly, drop surplus slots randomly; scale birds to uniform size based on spacing
+    const [pts, d] = layoutSpoke(list.length);
+    for (let i = pts.length - 1; i > 0; i--) { const j = (rng() * (i + 1)) | 0; [pts[i], pts[j]] = [pts[j], pts[i]]; }
+    list.forEach((s, j) => {
+      const [u, v] = pts[j];
+      s.sk = { k, u: u + (rng() - .5) * d * .2, v: v + (rng() - .5) * .06, dz: (rng() - .5) * 70, ph: rng() * TAU, sc: 1.4 * d * RS / (2.4 * s.hl),
+        t4: K.FORM0 + ord[k] * .1 + (u - .07) * .55 + .06 * rng() };
+    });
+  });
+  fl.forEach(s => {
+    const k = s.sk;
+    pieceAt(s, K.S0, o); P[0] = o.x; P[1] = o.y; P[2] = o.z;
+    pieceAt(s, K.S0 - .02, o); V[0] = (P[0] - o.x) / .02; V[1] = (P[1] - o.y) / .02; V[2] = (P[2] - o.z) / .02;
+    const f0 = (P[0] - O[0]) * HDIR.x + (P[2] - O[2]) * HDIR.z, r0 = (P[0] - O[0]) * LAT[0] + (P[2] - O[2]) * LAT[2];
+    // Enter cloud base: continue along heading while converging inward
+    const t1 = 12.3 + .32 * rng(), w1 = sp(Math.min(f0 + 250 + 350 * rng(), 2200), r0 * .4 + (rng() - .5) * 700, 2330 + 220 * rng());
+    // Exit cloud top: fan out around the camera
+    const t2 = 13.02 + .36 * rng(), w2 = sp(160 + 3100 * rng(), (rng() < .5 ? -1 : 1) * (450 + 1700 * rng()) - 80, 3900 + 380 * rng());
+    slotAt(s, k.t4, sl);
+    const t3 = (t2 + k.t4) / 2, e = .45 + .1 * rng();
+    const w3 = [w2[0] + (sl[0] - w2[0]) * e + LAT[0] * (rng() - .5) * 500, w2[1] + (sl[1] - w2[1]) * e + 120 + 260 * rng(), w2[2] + (sl[2] - w2[2]) * e + LAT[2] * (rng() - .5) * 500];
+    const s1 = [0, 0, 0, 0, 0, 0], s2 = [0, 0, 0, 0, 0, 0];
+    slotAt(s, k.t4 - .01, s1); slotAt(s, k.t4 + .01, s2);
+    k.ts = [K.S0, t1, t2, t3, k.t4];
+    k.ps = [P.slice(), w1, w2, w3, sl.slice(0, 3)];
+    k.ms = [V.slice(), null, null, null, [(s2[0] - s1[0]) / .02, (s2[1] - s1[1]) / .02, (s2[2] - s1[2]) / .02]];
+    for (let j = 1; j < 4; j++) k.ms[j] = [0, 1, 2].map(c => (k.ps[j + 1][c] - k.ps[j - 1][c]) / (k.ts[j + 1] - k.ts[j - 1]));
+  });
+}
+function pathAt(k, t, out) {
+  let i = 0;
+  while (i < 3 && t > k.ts[i + 1]) i++;
+  const h = k.ts[i + 1] - k.ts[i], u = Math.min(1, Math.max(0, (t - k.ts[i]) / h)), u2 = u * u, u3 = u2 * u;
+  const h00 = 2 * u3 - 3 * u2 + 1, h10 = u3 - 2 * u2 + u, h01 = 3 * u2 - 2 * u3, h11 = u3 - u2;
+  const a = k.ps[i], b = k.ps[i + 1], ma = k.ms[i], mb = k.ms[i + 1];
+  for (let c = 0; c < 3; c++) out[c] = h00 * a[c] + h10 * h * ma[c] + h01 * b[c] + h11 * h * mb[c];
+  return out;
+}
+const A = [0, 0, 0, 0, 0, 0], B = [0, 0, 0, 0, 0, 0];
+function posAt(s, t, out) { if (t >= s.sk.t4) slotAt(s, t, out); else pathAt(s.sk, t, out); return out; }
+// Single bird state in sky: pos, orientation, wing flap; rolls wings toward camera with head outward on ✻
+export function skyBirdAt(s, t, o) {
+  const k = s.sk;
+  posAt(s, t, A); posAt(s, t + .02, B);
+  o.x = A[0]; o.y = A[1]; o.z = A[2];
+  const vx = B[0] - A[0], vy = B[1] - A[1], vz = B[2] - A[2], vl = Math.hypot(vx, vy, vz) || 1;
+  const hk = ss((t - k.t4 + .45) / .55);
+  slotAt(s, t, B);
+  o.q = headQ([vx / vl * (1 - hk) + B[3] * hk, vy / vl * (1 - hk) + B[4] * hk, vz / vl * (1 - hk) + B[5] * hk],
+    [-SUNA.x * hk, 1 - hk - SUNA.y * hk, -SUNA.z * hk], 1);
+  // Finish fish→bird morph for late leapers
+  const ta = s.lv / 1300, tau = t - s.tr - s.dr;
+  o.bird = ss((tau - ta * .45) / (ta * .7)); o.swim = .5 * (1 - o.bird);
+  o.flap = (.75 - .32 * hk) * o.bird;
+  // Once formed, random wingbeats sync into waves rippling outward from the center
+  o.ph = 10 * t - 3 * Math.max(0, t - k.t4 + .3) + s.sw * (1 - ss((t - k.t4 - .1) / .9)) - k.u * 9 * ss((t - k.t4 - .1) / .9);
+  o.sc = 1 + (k.sc - 1) * ss((t - k.t4 + .8) / .9);
+  return o;
+}
+
+// ———————— GL: half-res volumetric clouds ————————
+export function createSky(renderer, U, W, H, DPR) {
+  const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
+  Object.assign(U, {
+    uNoiseRG: { value: makeRGNoise() }, uCloudK: { value: 0 }, uCloudT: { value: 0 }, uAsc: { value: new THREE.Vector2(ASC[0], ASC[1]) }, uIn: { value: 0 },
+    uCloud: { value: rt.texture }, uCloudOn: { value: 0 },
+  });
+  const cu = { ...U, uCRes: { value: new THREE.Vector2(1, 1) } };
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
+  const mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: cu, vertexShader: FULL_VS, fragmentShader: CLOUD_FS, depthTest: false, depthWrite: false }));
+  mesh.frustumCulled = false;
+  const scene = new THREE.Scene();
+  scene.add(mesh);
+  const sky = {
+    resize(w, h, dpr) {
+      const cw = Math.max(1, Math.round(w * dpr / 2)), ch = Math.max(1, Math.round(h * dpr / 2));
+      rt.setSize(cw, ch); cu.uCRes.value.set(cw, ch);
+    },
+    // Fade clouds in at the end of sea (while still above frame); swap to endless cloud sea inside the cloud
+    frame(camera, t) {
+      U.uCloudK.value = ss((t - K.S0 + .02) / .42);
+      U.uCloudT.value = ss((t - K.SW + .06) / .12);
+      U.uIn.value = ss((t - K.IN + .1) / .14) * (1 - ss((t - K.OUT + .08) / .14));
+      const on = U.uCloudK.value > 0;
+      U.uCloudOn.value = on ? 1 : 0;
+      if (on) { renderer.setRenderTarget(rt); renderer.render(scene, camera); renderer.setRenderTarget(null); }
+    },
+  };
+  sky.resize(W, H, DPR);
+  return sky;
+}

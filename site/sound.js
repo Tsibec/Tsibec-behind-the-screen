@@ -1,0 +1,119 @@
+// Full procedural WebAudio, zero samples: muffled splash & bubbles, breaching wingbeats, cloud wind, warm sunrise chord, warp shriek building to peak →
+// hard cut to near-silence with a sub drone and faint ringing → drone swells with the black hole → pitches down to nothing as time freezes → chord returns bright on burst
+// Set continuous targets from time each frame (handles seeking and freeze-frame); one-shots trigger as time crosses their cue
+import { T as ST } from './sea.js';
+import { K as SK } from './sky.js';
+import { U as SPU } from './space.js';
+
+const ss = x => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+const T_RES = SPU.BANG;
+// Fade in a→b, fade out c→d
+const bump = (t, a, b, c, d) => ss((t - a) / (b - a)) * (1 - ss((t - c) / (d - c)));
+
+export function createSound(ac, out) {
+  const nb = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate), nd = nb.getChannelData(0);
+  for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+  const gain = v => { const g = ac.createGain(); g.gain.value = v; return g; };
+  const filt = (type, f, q = .7) => { const b = ac.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; return b; };
+  const noise = () => { const s = ac.createBufferSource(); s.buffer = nb; s.loop = true; s.loopStart = Math.random(); s.start(); return s; };
+  const osc = (type, f) => { const o = ac.createOscillator(); o.type = type; o.frequency.value = f; o.start(); return o; };
+  const comp = ac.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 3.5;
+  const master = gain(.85); comp.connect(master).connect(out);
+  // Bus hard-cut on warp stop
+  const bed = gain(1); bed.connect(comp);
+  // Water: low-passed noise with slowly modulated cutoff
+  const wF = filt('lowpass', 320), wG = gain(0); noise().connect(wF).connect(wG).connect(bed);
+  // Wind & rush: band-passed noise, center frequency rises with intensity
+  const aF = filt('bandpass', 600, .8), aG = gain(0); noise().connect(aF).connect(aG).connect(bed);
+  // Chord: Dadd9 with slightly detuned oscillator pairs through a slowly opening low-pass; returns bright via res bus on burst
+  const pF = filt('lowpass', 500, .5), pG = gain(0), res = gain(0);
+  pF.connect(pG).connect(bed); pF.connect(res).connect(comp);
+  [146.83, 220, 293.66, 369.99, 440, 659.25].forEach((f, i) => [-7, 7].forEach(c => {
+    const o = osc(i < 2 ? 'sawtooth' : 'triangle', f); o.detune.value = c; o.connect(gain(i < 2 ? .07 : .11)).connect(pF);
+  }));
+  // Warp: three octave-spaced sines sweeping upward plus a brightening roar
+  const rG = gain(0); rG.connect(bed);
+  const ris = [1, 2, 4].map(m => { const o = osc('sine', 110 * m); o.connect(gain(.22 / m)).connect(rG); return o; });
+  const nF = filt('lowpass', 300, .6), nG = gain(0); noise().connect(nF).connect(nG).connect(bed);
+  // Post-cut: sub drone (bypasses bed so it isn't muted) and faint tinnitus ring
+  const sub = osc('sine', 38), sub2 = osc('sine', 76), sG = gain(0);
+  sub.connect(sG); sub2.connect(gain(.45)).connect(sG); sG.connect(comp);
+  const ring = osc('sine', 6800), rgG = gain(0); ring.connect(rgG).connect(comp);
+
+  // One-shots: filtered/panned noise burst, upward sine blip (bubble), low thump
+  const burst = (t0, dur, type, f, q, v, pan = 0) => {
+    const s = ac.createBufferSource(); s.buffer = nb; s.loopStart = Math.random();
+    const b = filt(type, f, q), g = gain(0), p = ac.createStereoPanner(); p.pan.value = pan;
+    g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(v, t0 + Math.min(.012, dur * .2)); g.gain.exponentialRampToValueAtTime(.0001, t0 + dur);
+    s.connect(b).connect(g).connect(p).connect(comp); s.start(t0, Math.random() * 1.5); s.stop(t0 + dur + .05);
+  };
+  const blip = (t0, f, v) => {
+    const o = ac.createOscillator(), g = gain(0); o.frequency.setValueAtTime(f, t0); o.frequency.exponentialRampToValueAtTime(f * 1.9, t0 + .07);
+    g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(v, t0 + .008); g.gain.exponentialRampToValueAtTime(.0001, t0 + .09);
+    o.connect(g).connect(comp); o.start(t0); o.stop(t0 + .12);
+  };
+  const thump = (t0, f, v, dur) => {
+    const o = ac.createOscillator(), g = gain(0); o.frequency.setValueAtTime(f * 1.8, t0); o.frequency.exponentialRampToValueAtTime(f, t0 + .12);
+    g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(v, t0 + .01); g.gain.exponentialRampToValueAtTime(.0001, t0 + dur);
+    o.connect(g).connect(comp); o.start(t0); o.stop(t0 + dur + .05);
+  };
+  const ONE = [
+    // Dive into the sea: deep thump + splash
+    [ST.SPLASH, n => { thump(n, 55, .55, .7); burst(n, .9, 'lowpass', 1400, .7, .5); }],
+    // School breaches: brighter splash followed by a burst of wingbeats (panned wide, thinning out)
+    [ST.BREACH, n => {
+      burst(n, .7, 'highpass', 900, .7, .45);
+      for (let i = 0; i < 34; i++) { const d = 1.3 * Math.pow(i / 34, 1.4); burst(n + .05 + d, .05 + .03 * Math.random(), 'bandpass', 900 + 900 * Math.random(), 1.3, .2 * (1 - d / 1.6), Math.random() * 1.6 - .8); }
+    }],
+    // Enter the cloud
+    [SK.IN - .15, n => burst(n, 1.1, 'bandpass', 700, .6, .3)],
+  ];
+  let last = -1;
+  const set = (p, v, n, k) => p.setTargetAtTime(v, n, k);
+  return {
+    update(t, dt) {
+      const n = ac.currentTime;
+      if (last < 0 || t < last - .3) last = t;
+      for (const [te, f] of ONE) if (last < te && t >= te) f(n);
+      // Underwater bubbles: individual blips rising
+      if (t > ST.SPLASH && t < ST.BREACH && Math.random() < dt * (t < ST.FISH1 ? 9 : 4)) blip(n + Math.random() * .03, 380 + Math.random() * 900, .035 + .03 * Math.random());
+      last = t;
+      const live = t < SPU.STOP;
+      set(wG.gain, .5 * bump(t, ST.SPLASH - .05, ST.SPLASH + .25, ST.BREACH - .15, ST.BREACH + .1), n, .05);
+      set(wF.frequency, 300 + 90 * Math.sin(t * 1.3), n, .1);
+      const air = .5 * bump(t, ST.DIVE, ST.DIVE + .3, ST.SPLASH - .05, ST.SPLASH + .05) + .3 * bump(t, ST.BREACH, ST.BREACH + .2, ST.FLY, ST.END)
+        + .5 * bump(t, SK.IN - .5, SK.IN, SK.OUT, SK.OUT + .5) + .2 * bump(t, SK.OUT, SK.VISTA, SPU.RISE0, SPU.RISE0 + .3)
+        + .5 * bump(t, SPU.RISE0, SPU.RISE0 + .4, SPU.DARK - .4, SPU.DARK + .1);
+      set(aG.gain, air, n, .05); set(aF.frequency, 500 + 1500 * Math.min(air, 1), n, .08);
+      // Chord: enters at sunrise, swells on ascent, opens fully at warp
+      const pad = Math.min(1, .5 * ss((t - SK.VISTA) / 1.6) + .3 * ss((t - SPU.RISE0) / 1.2) + .4 * ss((t - SPU.WARP0) / .6));
+      set(pG.gain, live ? .5 * pad : 0, n, live ? .2 : .005);
+      if (t < T_RES) set(pF.frequency, 400 + 2400 * ss((t - SK.VISTA) / 3) + 4000 * ss((t - SPU.WARP0) / .6), n, .1);
+      set(rG.gain, live ? .3 * ss((t - SPU.IGN0) / .5) : 0, n, live ? .05 : .005);
+      ris.forEach((o, i) => set(o.frequency, 110 * (1 << i) * Math.pow(2, 2.6 * ss((t - SPU.IGN0) / (SPU.STOP - SPU.IGN0))), n, .03));
+      set(nG.gain, live ? .65 * ss((t - SPU.WARP0 + .1) / .55) : 0, n, live ? .04 : .005);
+      set(nF.frequency, 300 + 7000 * ss((t - SPU.WARP0) / (SPU.STOP - SPU.WARP0)), n, .05);
+      // Hard cut
+      set(bed.gain, live ? 1 : 0, n, live ? .02 : .004);
+      // Sub drone: enters after hard stop, swells with the black hole, pitches down to silence as time freezes
+      // Brief true silence right after the cut, then creeps up from below (much quieter than warp, audible on headphones)
+      const sv = live || t >= T_RES ? 0 : .34 * ss((t - SPU.STOP - .12) / 1.4) * (1 - ss((t - SPU.FALL0 - .2) / (SPU.FREEZE - SPU.FALL0 - .1)));
+      set(sG.gain, sv, n, .06);
+      const sf = 38 + 10 * ss((t - SPU.APP0) / 1.4) - 26 * ss((t - SPU.FALL0) / (SPU.FREEZE - SPU.FALL0));
+      set(sub.frequency, sf, n, .05); set(sub2.frequency, sf * 2, n, .05);
+      set(rgG.gain, !live && t < SPU.FREEZE ? .018 * Math.exp(-(t - SPU.STOP) / .9) : 0, n, .02);
+    },
+    // Burst: chord returns bright and slowly decays over nine tile chimes
+    bang() {
+      const n = ac.currentTime;
+      pF.frequency.cancelScheduledValues(n); pF.frequency.setValueAtTime(5200, n); pF.frequency.exponentialRampToValueAtTime(900, n + 4);
+      res.gain.cancelScheduledValues(n); res.gain.setValueAtTime(0, n); res.gain.linearRampToValueAtTime(.42, n + .06); res.gain.exponentialRampToValueAtTime(.0001, n + 4.5);
+      thump(n, 42, .7, 1.4);
+    },
+    stop() {
+      const n = ac.currentTime;
+      [wG, aG, pG, rG, nG, sG, rgG].forEach(g => g.gain.setTargetAtTime(0, n, .06));
+      last = -1;
+    },
+  };
+}

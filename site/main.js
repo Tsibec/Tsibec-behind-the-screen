@@ -1,0 +1,1417 @@
+// "Behind the Screen": the terminal shatters from the tap point, passes through sea, sky, and space, and bursts on the third knock to cast the 3x3 grid.
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { T as ST, YS, SUNA, slowmo, createSea, planSea, planCam, setCamTail, sinkAt, cloudAt, pieceAt, headQ, qSlerp, seaCam, buildBubbles, FISH, BIRD, FISH_CX } from './sea.js';
+import { SEA_COMMON } from './sea-glsl.js';
+import { CLOUD_BASE, CLOUD_FOG } from './sky-glsl.js';
+import { K as SK, SKY_KEYS, createSky, planSky, skyBirdAt } from './sky.js';
+import { U as SPU, createSpace, layoutSpace, riseAt, spaceCam, starFrame, newFrame, sparkPt, igniteTime, tauAt, toWorld, shadowAng, rimPoint, streamBase, BH } from './space.js';
+import { createSound } from './sound.js';
+import { RaysPass } from './rays.js';
+import { TEXT, SITES, IMAGES, SFX, POSTERS } from './content.js';
+
+const $ = s => document.querySelector(s);
+const qs = new URLSearchParams(location.search);
+const REDUCE = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const HOVER = matchMedia('(hover: hover)').matches;
+const DPR = Math.min(window.devicePixelRatio || 1, 2);
+const TAU = Math.PI * 2;
+const MONO = '"SF Mono", ui-monospace, Menlo, Consolas, "PingFang SC", "Microsoft YaHei", monospace';
+
+const smooth01 = x => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+const clamp01 = x => (x < 0 ? 0 : x > 1 ? 1 : x);
+const easeIO = k => (k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
+function mulberry32(a) {
+  return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+}
+const qAxis = (x, y, z, a) => { const s = Math.sin(a / 2); return [x * s, y * s, z * s, Math.cos(a / 2)]; };
+const qMul = (a, b) => [
+  a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+  a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+  a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+  a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]];
+function qRot(q, v) {
+  const [x, y, z, w] = q;
+  const tx = 2 * (y * v[2] - z * v[1]), ty = 2 * (z * v[0] - x * v[2]), tz = 2 * (x * v[1] - y * v[0]);
+  return [v[0] + w * tx + (y * tz - z * ty), v[1] + w * ty + (z * tx - x * tz), v[2] + w * tz + (x * ty - y * tx)];
+}
+
+// ———————————————— Opening terminal (2D canvas, reused directly as shard texture) ————————————————
+let W = innerWidth, H = innerHeight;
+const termCanvas = $('#term'), tctx = termCanvas.getContext('2d');
+const Q = TEXT.ask;
+const R = TEXT.answer, RT = R.join('');
+const RE = TEXT.cracked;
+const G = '·✢✳✶✻✽✻✶✳✢';
+// typed: prompt char count; think: spinner frame (-1 hidden); rt: reply char count; re: follow-up line after first knock
+const term = { typed: 0, think: -1, rt: 0, re: 0, hint: false, cursor: true, cur: [W / 2, H / 2] };
+const CLAWD = [[3, 0, 12, 1], [3, 1, 2, 1], [6, 1, 6, 1], [13, 1, 2, 1], [1, 2, 16, 1], [3, 3, 12, 1], [4, 4, 1, 1], [6, 4, 1, 1], [11, 4, 1, 1], [13, 4, 1, 1]];
+const EYES = [[5, 1, 1, 1], [12, 1, 1, 1]];
+
+function sizeTerm() { termCanvas.width = Math.round(W * DPR); termCanvas.height = Math.round(H * DPR); }
+function drawTerm() {
+  const c = tctx;
+  c.setTransform(DPR, 0, 0, DPR, 0, 0);
+  c.fillStyle = '#262624'; c.fillRect(0, 0, W, H);
+  const narrow = W < 480, fs = narrow ? 14 : 15, lh = fs * 1.65;
+  const colW = Math.min(680, W - 32), x0 = Math.round((W - colW) / 2);
+  let y = narrow ? 60 : 68;
+  const pad = narrow ? 14 : 18, cw = narrow ? 84 : 108, u = cw / 18;
+  const textH = 17 * 1.65 + 2 * 13.5 * 1.65;
+  const boxH = Math.round(Math.max(10 * u, textH) + pad * 2);
+  c.strokeStyle = '#D77757'; c.lineWidth = 1.5;
+  c.beginPath(); c.roundRect(x0 + .75, y + .75, colW - 1.5, boxH - 1.5, 10); c.stroke();
+  const cx = x0 + pad, cy = y + (boxH - 10 * u) / 2;
+  // Pixel Claude: snap to device pixels so adjacent blocks leave no seams
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  const px = (x, yy, w, h) => { const X = Math.round(x * DPR), Y = Math.round(yy * DPR); c.fillRect(X, Y, Math.round((x + w) * DPR) - X, Math.round((yy + h) * DPR) - Y); };
+  c.fillStyle = '#D77757'; for (const [a, b, w, h] of CLAWD) px(cx + a * u, cy + b * 2 * u, w * u, h * 2 * u);
+  c.fillStyle = '#1F1E1D'; for (const [a, b, w, h] of EYES) px(cx + a * u, cy + b * 2 * u, w * u, h * 2 * u);
+  c.setTransform(DPR, 0, 0, DPR, 0, 0);
+  const tx = cx + cw + (narrow ? 14 : 20);
+  let ty = y + (boxH - textH) / 2;
+  c.textBaseline = 'middle'; c.textAlign = 'left';
+  c.fillStyle = '#F2F0E8'; c.font = `700 17px ${MONO}`; c.fillText(TEXT.name, tx, ty + 14); ty += 17 * 1.65;
+  c.fillStyle = '#A39F94'; c.font = `13.5px ${MONO}`; c.fillText(TEXT.model, tx, ty + 11); ty += 13.5 * 1.65;
+  c.fillText(TEXT.dir, tx, ty + 11);
+  y += boxH + 22;
+  c.font = `${fs}px ${MONO}`;
+  const ind = Math.round(fs * 1.6 + 2), at = (s, X, Y) => c.fillText(s, X, Y + lh / 2);
+  // The question wraps like the reply: all lines are laid out first, then revealed character by character
+  c.fillStyle = '#9DB8D9'; at('>', x0, y);
+  let curX = x0 + ind, curY = y, qLeft = term.typed;
+  wrapLines(c, [Q], colW - ind).forEach((ln, k) => {
+    if (k) y += lh;
+    const s = ln.slice(0, Math.max(0, qLeft));
+    at(s, x0 + ind, y);
+    if (qLeft > 0 || !k) { curX = x0 + ind + c.measureText(s).width; curY = y; }
+    qLeft -= ln.length;
+  });
+  if (term.think >= 0) {
+    y += lh + 22; curX = -1;
+    c.fillStyle = '#D77757'; at(G[term.think % G.length], x0, y);
+    c.fillStyle = '#A39F94'; at(TEXT.think, x0 + ind, y);
+  } else if (term.rt > 0) {
+    y += lh + 22;
+    c.fillStyle = '#F2F0E8'; at('●', x0, y);
+    let left = term.rt;
+    for (const ln of wrapLines(c, R, colW - ind)) {
+      const s = ln.slice(0, left);
+      at(s, x0 + ind, y); curX = x0 + ind + c.measureText(s).width; curY = y;
+      left -= ln.length;
+      if (left <= 0) break;
+      y += lh;
+    }
+    if (term.re > 0) {
+      y += lh + 14;
+      const s = RE.slice(0, term.re);
+      at('●', x0, y); at(s, x0 + ind, y); curX = x0 + ind + c.measureText(s).width; curY = y;
+    }
+  }
+  if (term.cursor && curX >= 0) { c.fillStyle = '#D77757'; c.fillRect(curX + 4, curY + lh * .2, Math.round(fs * .55), lh * .6); }
+  if (term.hint) {
+    c.fillStyle = '#908C83'; c.font = `13px ${MONO}`; c.textAlign = 'center';
+    c.fillText(TEXT.hint[HOVER ? 0 : 1], W / 2, H - 58); c.textAlign = 'left';
+  }
+  term.cur = curX >= 0 ? [curX + 8, curY + lh / 2] : [W / 2, y + lh / 2];
+}
+// Wrap by glyph width; lay out the whole paragraph first so characters never jump lines while typing. English wraps by word (trailing space stays on previous line); CJK wraps per character
+const CJK = /[\u2E80-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF]/;
+function wrapLines(c, paras, maxW) {
+  const out = [];
+  for (const p of paras) {
+    let ln = '';
+    for (const tk of p.match(/[^\s\u2E80-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF]+\s*|\s+|[^]/gu) || []) {
+      if (ln && c.measureText((ln + tk).trimEnd()).width > maxW) { out.push(ln); ln = ''; }
+      ln += tk;
+    }
+    out.push(ln);
+  }
+  return out;
+}
+// Typing cadence: longer pause at sentence ends, brief pause on commas; Latin types faster than CJK
+const beat = (ch, stop, comma, base) => /[\u3002.!?\uFF01\uFF1F]/.test(ch) ? stop : /[\uFF0C,;\uFF1B:\uFF1A]/.test(ch) ? comma : CJK.test(ch) ? base : Math.round(base * .6);
+
+let typingTimer = 0, autoTimer = 0, thinkTimer = 0;
+// Type prompt char by char → spinner for 1s → type reply char by char, pausing on commas and periods
+function startTyping(fast) {
+  sizeTerm();
+  Object.assign(term, { typed: 0, think: -1, rt: 0, re: 0, hint: false, cursor: true });
+  if (fast) { term.typed = Q.length; term.rt = RT.length; term.hint = true; drawTerm(); afterTyped(); return; }
+  drawTerm();
+  const typeQ = () => {
+    term.typed++; drawTerm();
+    typingTimer = term.typed < Q.length ? setTimeout(typeQ, 52) : setTimeout(think, 340);
+  };
+  const think = () => {
+    term.think = 0; drawTerm();
+    thinkTimer = setInterval(() => { term.think++; drawTerm(); }, 110);
+    typingTimer = setTimeout(() => { clearInterval(thinkTimer); term.think = -1; typeR(); }, 1150);
+  };
+  const typeR = () => {
+    term.rt++; drawTerm();
+    if (term.rt >= RT.length) { typingTimer = setTimeout(() => { term.hint = true; drawTerm(); afterTyped(); }, 650); return; }
+    const ch = RT[term.rt - 1];
+    typingTimer = setTimeout(typeR, beat(ch, 380, 160, 46));
+  };
+  typingTimer = setTimeout(typeQ, 420);
+}
+function afterTyped() {
+  if (qs.has('tap')) {
+    const [fx, fy] = qs.get('tap').split(',').map(Number);
+    setTimeout(() => crack(fx * W, fy * H), 250);
+    return;
+  }
+  autoTimer = setTimeout(() => { if (mode === 'start') crack(term.cur[0], term.cur[1]); }, 7000);
+}
+setInterval(() => { if (mode === 'start' && term.hint) { term.cursor = !term.cursor; drawTerm(); } }, 530);
+
+// ———————————————— Nine posters (512 per tile, each styled after its target site) ————————————————
+const ATL = 512;
+const atlasCanvas = document.createElement('canvas');
+atlasCanvas.width = atlasCanvas.height = ATL * 3;
+const imgs = {};
+const loadImg = (n, src) => new Promise(r => { const im = new Image(); im.onload = () => { imgs[n] = im; r(); }; im.onerror = () => r(); im.src = src; });
+const imgReady = Promise.all(Object.entries(IMAGES).map(([n, src]) => loadImg(n, src)));
+
+function rr(c, x, y, w, h, r) { c.beginPath(); c.roundRect(x, y, w, h, r); }
+function chip(c, n, x, y) {
+  rr(c, x + 18, y + 18, 54, 54, 14); c.fillStyle = 'rgba(14,12,11,.66)'; c.fill();
+  c.lineWidth = 2; c.strokeStyle = 'rgba(255,255,255,.3)'; c.stroke();
+  c.fillStyle = '#F2F0E8'; c.font = `600 31px ${MONO}`; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillText(String(n), x + 45, y + 46); c.textAlign = 'left'; c.textBaseline = 'alphabetic';
+}
+async function drawAtlas() {
+  await imgReady;
+  const c = atlasCanvas.getContext('2d');
+  POSTERS.forEach((fn, i) => {
+    const x = (i % 3) * ATL, y = ((i / 3) | 0) * ATL;
+    c.save(); c.beginPath(); c.rect(x, y, ATL, ATL); c.clip(); fn(c, x, y, ATL, imgs); chip(c, i + 1, x, y); c.restore();
+  });
+  if (atlasTex) atlasTex.needsUpdate = true;
+}
+
+// ———————————————— Geometry: fracture, 3x3 grid pieces, resampling ————————————————
+function clipHalf(poly, px, py, nx, ny) {
+  const out = [], n = poly.length;
+  for (let i = 0; i < n; i++) {
+    const a = poly[i], b = poly[(i + 1) % n];
+    const da = (a[0] - px) * nx + (a[1] - py) * ny, db = (b[0] - px) * nx + (b[1] - py) * ny;
+    if (da <= 0) out.push(a);
+    if ((da <= 0) !== (db <= 0)) { const t = da / (da - db); out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); }
+  }
+  return out;
+}
+function clipScreen(p) {
+  p = clipHalf(p, W / 2, 0, 1, 0); if (p.length < 3) return p;
+  p = clipHalf(p, -W / 2, 0, -1, 0); if (p.length < 3) return p;
+  p = clipHalf(p, 0, H / 2, 0, 1); if (p.length < 3) return p;
+  return clipHalf(p, 0, -H / 2, 0, -1);
+}
+function areaC(p) {
+  let a = 0, cx = 0, cy = 0;
+  for (let i = 0; i < p.length; i++) {
+    const u = p[i], v = p[(i + 1) % p.length], cr = u[0] * v[1] - v[0] * u[1];
+    a += cr; cx += (u[0] + v[0]) * cr; cy += (u[1] + v[1]) * cr;
+  }
+  a *= .5;
+  return [a, cx / (6 * a), cy / (6 * a)];
+}
+// Keep original vertices and subdivide edges to R points; start from bottom-left so source and target shapes align 1-to-1
+function resample(poly, cx, cy, R) {
+  let pts = poly.map(p => [p[0] - cx, p[1] - cy]);
+  pts = pts.filter((p, i) => { const q = pts[(i + 1) % pts.length]; return Math.hypot(p[0] - q[0], p[1] - q[1]) > .05; });
+  while (pts.length > R) {
+    let bi = 0, bl = 1e9;
+    pts.forEach((p, i) => { const q = pts[(i + 1) % pts.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]); if (l < bl) { bl = l; bi = (i + 1) % pts.length; } });
+    pts.splice(bi, 1);
+  }
+  let bi = 0, bd = 1e9;
+  pts.forEach((p, i) => { const d = Math.atan2(p[1], p[0]) + 2.36, dd = Math.abs(Math.atan2(Math.sin(d), Math.cos(d))); if (dd < bd) { bd = dd; bi = i; } });
+  pts = pts.slice(bi).concat(pts.slice(0, bi));
+  const n = pts.length, extra = R - n;
+  const L = pts.map((p, i) => { const q = pts[(i + 1) % n]; return Math.hypot(q[0] - p[0], q[1] - p[1]); });
+  const tot = L.reduce((a, b) => a + b, 0);
+  const raw = L.map(l => extra * l / tot), m = raw.map(Math.floor);
+  let rem = extra - m.reduce((a, b) => a + b, 0);
+  raw.map((r, i) => [r - m[i], i]).sort((a, b) => b[0] - a[0]).forEach(([, i]) => { if (rem > 0) { m[i]++; rem--; } });
+  const out = [];
+  pts.forEach((p, i) => {
+    const q = pts[(i + 1) % n]; out.push(p);
+    for (let k = 1; k <= m[i]; k++) { const t = k / (m[i] + 1); out.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]); }
+  });
+  return out;
+}
+// Cobweb fracture: radial rays plus concentric rings, finer shards nearer the impact point
+function fracture(P, rng) {
+  const K = 17, base = rng() * TAU, ang = [];
+  for (let k = 0; k < K; k++) ang.push(base + (k + (rng() - .5) * .55) * TAU / K);
+  const corners = [[-W / 2, -H / 2], [W / 2, -H / 2], [W / 2, H / 2], [-W / 2, H / 2]];
+  const maxR = Math.max(...corners.map(c => Math.hypot(c[0] - P[0], c[1] - P[1]))) * 1.06;
+  const radii = []; let r = 10 + rng() * 5;
+  while (r < maxR) { radii.push(r); r *= 1.3 + rng() * .2; }
+  radii.push(r);
+  const V = radii.map(R0 => ang.map(a => {
+    const jr = R0 * (1 + (rng() - .5) * .26), ja = a + (rng() - .5) * .2 * TAU / K;
+    return [P[0] + Math.cos(ja) * jr, P[1] + Math.sin(ja) * jr];
+  }));
+  const cells = [];
+  for (let k = 0; k < K; k++) {
+    const k2 = (k + 1) % K;
+    cells.push([[P[0], P[1]], V[0][k], V[0][k2]]);
+    for (let j = 0; j < V.length - 1; j++) {
+      const q = [V[j][k], V[j + 1][k], V[j + 1][k2], V[j][k2]];
+      if (j > 1 && rng() < .3) cells.push([q[0], q[1], q[2]], [q[0], q[2], q[3]]); else cells.push(q);
+    }
+  }
+  const out = [];
+  for (const c of cells) { const p = clipScreen(c); if (p.length >= 3 && areaC(p)[0] > 8) out.push(p); }
+  return out;
+}
+// Split each tile into 9 Voronoi pieces so golden seams glow when reassembled
+function tilePieces(T, rng) {
+  const sites = [];
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) sites.push([T.x0 + (i + .5 + (rng() - .5) * .75) * T.s / 3, T.y0 + (j + .5 + (rng() - .5) * .75) * T.s / 3]);
+  return sites.map((p, i) => {
+    let poly = [[T.x0, T.y0], [T.x0 + T.s, T.y0], [T.x0 + T.s, T.y0 + T.s], [T.x0, T.y0 + T.s]];
+    sites.forEach((q, j) => { if (i !== j && poly.length >= 3) poly = clipHalf(poly, (p[0] + q[0]) / 2, (p[1] + q[1]) / 2, q[0] - p[0], q[1] - p[1]); });
+    return poly;
+  }).filter(p => p.length >= 3);
+}
+function makeTargets(rng) {
+  const out = [];
+  tiles.forEach(T => tilePieces(T, rng).forEach(poly => { const [, cx, cy] = areaC(poly); out.push({ tile: T.i, poly, cx, cy }); }));
+  return out;
+}
+
+// ———————————————— WebGL ————————————————
+const BG_FS = `
+uniform vec2 uRes; uniform float uDpr; uniform vec2 uStar; uniform float uStarR; uniform float uIgnite; uniform float uTime; uniform vec2 uPar; uniform vec2 uSky;
+float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float noise(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3. - 2. * f);
+  return mix(mix(hash(i), hash(i + vec2(1., 0.)), u.x), mix(hash(i + vec2(0., 1.)), hash(i + vec2(1., 1.)), u.x), u.y); }
+float fbm(vec2 p){ float s = 0., a = .5; for (int i = 0; i < 5; i++){ s += a * noise(p); p = p * 2.03 + vec2(17.1, 9.2); a *= .5; } return s; }
+vec3 lin(vec3 c){ return pow(c, vec3(2.2)); }
+float spoke(vec2 d, float ang){
+  vec2 dir = vec2(cos(ang), sin(ang));
+  float u = dot(d, dir), v = dot(d, vec2(-dir.y, dir.x));
+  float w = mix(.022, .15, smoothstep(.1, .8, u));
+  return exp(-(v * v) / (w * w) * 1.3) * smoothstep(.04, .2, u) * (1. - smoothstep(.84, 1.02, u));
+}
+void main(){
+  vec2 res = uRes / uDpr;
+  vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y) / uDpr;
+  float breathe = 1. + .035 * sin(uTime * 1.6);
+  vec2 d = (px - uStar - uPar) / (uStarR * breathe); d.y = -d.y;
+  float r = length(d), a = atan(d.y, d.x);
+  float rot = uTime * .05, st = 3.14159265 / 4.;
+  float k = floor((a - rot) / st + .5);
+  float s = spoke(d, rot + k * st) + spoke(d, rot + (k + 1.) * st) + spoke(d, rot + (k - 1.) * st);
+  vec2 uv = px / res;
+  vec3 col = mix(lin(vec3(.085, .055, .04)), lin(vec3(.02, .016, .015)), smoothstep(.15, 1.05, length((uv - .5) * vec2(res.x / res.y, 1.)) * 1.35));
+  vec2 sp = px + uSky;
+  float n1 = fbm(sp * .0024 + vec2(uTime * .012, -uTime * .008));
+  float n2 = fbm(sp * .0017 + vec2(31.7, 4.2) - uTime * .006);
+  col += lin(vec3(.42, .16, .12)) * .07 * smoothstep(.45, .85, n1);
+  col += lin(vec3(.16, .13, .36)) * .06 * smoothstep(.5, .9, n2);
+  float rays = fbm(vec2(cos(a), sin(a)) * 3.4 + vec2(uTime * .06, -uTime * .045));
+  rays = pow(smoothstep(.4, .95, rays), 2.) * exp(-r * 1.05);
+  vec3 orange = lin(vec3(.843, .467, .341)), hot = lin(vec3(1., .79, .66));
+  float core = exp(-r * r * 150.), halo = exp(-r * 2.4);
+  vec3 star = orange * s * 1.15 + hot * s * (1. - smoothstep(0., .5, r)) * .9 + vec3(1., .94, .86) * core * 2.1 + orange * halo * .16 + orange * rays * .38;
+  float ig = uIgnite;
+  col *= mix(.35, 1., clamp(ig, 0., 1.));
+  col += star * ig + orange * exp(-r * 1.4) * max(ig - 1., 0.) * .9;
+  gl_FragColor = vec4(col, 1.);
+}`;
+
+const SHARD_VS = `
+attribute vec3 aDstL; attribute vec3 aBirdL; attribute vec3 aNS; attribute vec3 aND; attribute vec2 aUvS; attribute vec2 aUvD; attribute vec2 aEF; attribute float aId;
+uniform highp sampler2D uState;
+varying vec3 vN; varying vec3 vW; varying vec2 vUvS; varying vec2 vUvD; varying vec2 vEF; varying vec4 vFx; varying vec2 vHeat; varying float vFish;
+vec3 qrot(vec4 q, vec3 v){ return v + 2. * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+void main(){
+  int id = int(aId + .5);
+  vec4 s0 = texelFetch(uState, ivec2(id, 0), 0);
+  vec4 q = texelFetch(uState, ivec2(id, 1), 0);
+  vFx = texelFetch(uState, ivec2(id, 2), 0);
+  vec4 s3 = texelFetch(uState, ivec2(id, 3), 0);
+  vec4 s4 = texelFetch(uState, ivec2(id, 4), 0);
+  vec3 lp = mix(mix(position, aDstL, s0.w), aBirdL, s3.w);
+  // Glass thickness is 6; flatten to 40% once morphed into fish so they don't look boxy up close
+  lp.z = (lp.z + 3.) * mix(1., .4, s0.w) - 3.;
+  lp *= s3.x;
+  vec3 n = mix(aNS, aND, s0.w);
+  // Fish tail wag: bend along fin normal (local z), stronger toward the tail; bird wing flap: bends more farther along the span
+  float L = max(s4.w * s3.x, 1.), xn = lp.x / L, yn = lp.y / L;
+  float amp = s4.x * .7 * (.08 + .92 * smoothstep(.7, -1., xn)), wv = 3.2 * xn - s4.y, fl = s4.z * .55 * sin(s4.y);
+  lp.z += amp * L * sin(wv) + fl * L * yn * yn;
+  vec2 g = vec2(amp * 3.2 * cos(wv), fl * 2. * yn);
+  n = vec3(n.xy - n.z * g, n.z);
+  vec3 wp = s0.xyz + qrot(q, lp);
+  vN = qrot(q, n);
+  vW = wp; vUvS = aUvS; vUvD = aUvD; vEF = aEF; vHeat = s3.yz; vFish = s0.w;
+  gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.);
+}`;
+
+const SHARD_FS = SEA_COMMON + CLOUD_BASE + CLOUD_FOG + `
+uniform sampler2D uTerm; uniform sampler2D uAtlas; uniform vec3 uStarW; uniform float uIgnite; uniform float uSeaOn;
+varying vec3 vN; varying vec3 vW; varying vec2 vUvS; varying vec2 vUvD; varying vec2 vEF; varying vec4 vFx; varying vec2 vHeat; varying float vFish;
+vec3 lin(vec3 c){ return pow(c, vec3(2.2)); }
+float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3. - 2. * f);
+  return mix(mix(hash(i), hash(i + vec2(1., 0.)), u.x), mix(hash(i + vec2(0., 1.)), hash(i + vec2(1., 1.)), u.x), u.y); }
+// Dark red → orange → white-hot
+vec3 heatCol(float h){
+  vec3 a = lin(vec3(.45, .05, .01)) * .9, b = lin(vec3(1., .42, .08)) * 1.35, c = lin(vec3(1., .72, .38)) * 1.8;
+  return h < .5 ? mix(a, b, h * 2.) : mix(b, c, h * 2. - 1.);
+}
+void main(){
+  bool sea = uSeaOn > .5;
+  if (sea && seaClip(vW)) discard;
+  vec3 N = normalize(vN);
+  if (!gl_FrontFacing) N = -N;
+  vec3 V = normalize(cameraPosition - vW);
+  float ndv = clamp(dot(N, V), 0., 1.);
+  float F = .04 + .96 * pow(1. - ndv, 5.);
+  vec3 R = reflect(-V, N);
+  vec3 warm = lin(vec3(1., .66, .45)), cool = lin(vec3(.78, .9, 1.));
+  float ig = clamp(uIgnite, 0., 1.3);
+  vec3 env, glint, Lc = vec3(0.);
+  float rl = 0.;
+  bool air = sea && vW.y > uYs;
+  if (sea) {
+    // Underwater: reflect water color (brighter above, darker below) with a sharp sun specular so the school glints as it turns
+    vec3 Ld = air ? uSunA : uSunW;
+    Lc = SUNC * (air ? vec3(1.2) : exp(-SIG * max(uYs - vW.y, 0.) / uSunW.y)) * uGlow;
+    env = air ? skyCol(R) * .7 : waterCol(vW, R) * 1.7;
+    rl = max(dot(R, Ld), 0.);
+    glint = Lc * (pow(rl, 90.) * 7. + pow(rl, 10.) * .35);
+  } else {
+    float g1 = pow(max(dot(R, normalize(vec3(-.4, .72, .56))), 0.), 160.);
+    float g2 = pow(max(dot(R, normalize(uStarW - vW)), 0.), 48.) * ig;
+    env = cool * .09 * smoothstep(0., .9, R.y) + warm * .32 * ig * smoothstep(.1, .95, -R.z) + lin(vec3(.03, .026, .028));
+    glint = g1 * 6. * cool + g2 * 5. * warm;
+  }
+  vec3 col;
+  if (vEF.y < .5) {
+    vec3 base = mix(texture2D(uTerm, vUvS).rgb, texture2D(uAtlas, vUvD).rgb * .93, vFx.x);
+    base *= mix(.22, 1., smoothstep(.12, .96, ndv));
+    col = base + env * F + glint;
+    float e = vEF.x / max(fwidth(vEF.x), 1e-5);
+    float line = 1. - smoothstep(.3, 1.25, e), glow = exp(-e * .9);
+    col += (line * 1.9 + glow * .3) * vFx.y * (sea ? vec3(.5, .9, 1.) : lin(vec3(1., .72, .5)));
+    col += (line * 1.7 + glow * .55) * vFx.z * lin(vec3(.93, .6, .34)) * 1.5;
+  } else if (vEF.y < 1.5) {
+    col = lin(vec3(.04, .045, .055)) + env * (.35 + F) + glint * .8;
+  } else {
+    col = cool * .07 + env * .7 + F * cool * .35 + glint * .8 + warm * .12 * ig;
+  }
+  if (sea) {
+    // Mirror-like fish body: reflects surrounding water at all angles, flashing when banked upward
+    float ff = vFish * vFish;
+    vec3 fc = col * .45 + env * (.5 + .5 * F) * 1.35 + glint * 1.4;
+    // Above water: silhouetted against sunrise, orange rim transmission through thin edges, occasional sharp glint
+    if (air) fc = col * .05 + env * F * .12 + Lc * pow(rl, 160.) * 3.
+      + SUNC * uGlow * pow(max(dot(-V, uSunA), 0.), 4.) * pow(1. - ndv, 6.) * 1.6;
+    col = mix(col, fc, ff);
+  }
+  if (sea && vW.y < uYs) {
+    // Caustics: animated light web focused by the surface onto upward-facing surfaces
+    float c = causticAt(vW);
+    col += c * SUNC * exp(-SIG * max(uYs - vW.y, 0.) / uSunW.y) * (.3 + .7 * max(dot(N, uSunW), 0.)) * 1.5 * uGlow;
+  }
+  col = mix(col, lin(vec3(.02, .016, .015)), vFx.w);
+  // Heating: melts inward from shard edges (vHeat.y=0); after casting, cools down unevenly across the piece (vHeat.y=1)
+  if (vHeat.x > .001) {
+    float h = vHeat.x, m;
+    if (vEF.y > .5) m = clamp(h * 1.5, 0., 1.);
+    else if (vHeat.y > .5) {
+      float nz = vnoise(vW.xy * .045) * .65 + vnoise(vW.xy * .13 + 7.) * .35;
+      m = clamp(h * 1.7 - .35 + (nz - .5) * .9, 0., 1.);
+    } else m = 1. - smoothstep(h * 1.35 - .2, h * 1.35, vEF.x + (vnoise(vW.xy * .07) - .5) * .45);
+    col = mix(col, heatCol(clamp(h * (.6 + .4 * m) * (.72 + .56 * vnoise(vW.xy * .11 + 3.)), 0., 1.)), m);
+  }
+  if (sea) col = cloudFog(seaFog(col, vW), vW);
+  gl_FragColor = vec4(col, 1.);
+}`;
+
+const DUST_VS = `
+attribute vec4 aRnd;
+uniform float uTime; uniform float uDpr; uniform float uD; uniform vec2 uTiltPx; uniform float uShock; uniform vec2 uImpact;
+varying float vTw; varying float vHue;
+void main(){
+  vec3 p = position;
+  p.x += sin(uTime * (.12 + aRnd.x * .2) + aRnd.y * 6.283) * 26.;
+  p.y += cos(uTime * (.1 + aRnd.y * .18) + aRnd.x * 6.283) * 22. + uTime * (4. + aRnd.z * 8.);
+  p.y = mod(p.y + 1400., 2800.) - 1400.;
+  float depth = clamp(-p.z / 1600., 0., 1.);
+  p.xy += uTiltPx * (1. - depth);
+  vec2 dv = p.xy - uImpact; float dl = length(dv) + 1.;
+  p.xy += dv / dl * uShock * exp(-dl / 520.) * 260.;
+  vec4 mv = modelViewMatrix * vec4(p, 1.);
+  gl_Position = projectionMatrix * mv;
+  gl_PointSize = (1. + aRnd.z * 2.6) * uDpr * (uD / max(50., -mv.z));
+  vTw = .5 + .5 * sin(uTime * (1.2 + aRnd.w * 3.) + aRnd.x * 40.);
+  vHue = aRnd.y;
+}`;
+const DUST_FS = `
+uniform float uIgnite;
+varying float vTw; varying float vHue;
+void main(){
+  float d = length(gl_PointCoord - .5);
+  float a = smoothstep(.5, .1, d);
+  vec3 warm = pow(vec3(1., .72, .5), vec3(2.2)), cool = pow(vec3(.7, .85, 1.), vec3(2.2));
+  vec3 c = mix(warm, cool, step(.72, vHue)) * (.12 + 2.2 * pow(vTw, 10.)) * a * clamp(uIgnite, 0., 1.2);
+  gl_FragColor = vec4(c, 1.);
+}`;
+
+// Molten gold: one point sprite per drop accumulated into a half-res density map; post-process thresholds it into liquid gold so nearby drops merge smoothly
+const LIQ_VS = `
+attribute float aSize; attribute float aHeat;
+uniform float uScale; uniform float uMax;
+varying float vHeat;
+void main(){
+  vec4 mv = modelViewMatrix * vec4(position, 1.);
+  gl_Position = aSize < .01 ? vec4(2., 2., 2., 1.) : projectionMatrix * mv;
+  gl_PointSize = min(aSize * uScale / max(1., -mv.z), uMax);
+  vHeat = aHeat;
+}`;
+const LIQ_FS = `
+varying float vHeat;
+void main(){
+  vec2 d = gl_PointCoord * 2. - 1.;
+  float r2 = dot(d, d);
+  if (r2 > 1.) discard;
+  float f = (1. - r2) * (1. - r2);
+  gl_FragColor = vec4(f, f * vHeat, 0., 1.);
+}`;
+// Post pass: shockwave refraction ring + liquid gold (normal from density gradient, scene reflection, specular toward ✻, residual heat glow)
+const COMP_FS = `
+uniform sampler2D tDiffuse; uniform sampler2D uField; uniform vec2 uTexel; uniform float uAmt;
+uniform vec2 uStarUv; uniform float uAspect; uniform vec2 uShockC; uniform vec3 uShock; uniform float uSoft;
+uniform sampler2D uRays; uniform float uRaysK;
+varying vec2 vUv;
+vec3 lin(vec3 c){ return pow(c, vec3(2.2)); }
+float hgt(vec2 uv){ return sqrt(clamp((texture2D(uField, uv).r - .32) / 1.4, 0., 1.)); }
+void main(){
+  vec2 asp = vec2(uAspect, 1.);
+  vec2 dv = (vUv - uShockC) * asp;
+  float dl = length(dv) + 1e-5, k = (dl - uShock.x) / uShock.y;
+  float ring = exp(-k * k) * uShock.z;
+  vec3 col = texture2D(tDiffuse, vUv - dv / dl * ring * .028 / asp).rgb + lin(vec3(1., .8, .6)) * ring * ring * .3;
+  if (uAmt > 0.) {
+    vec4 fs = texture2D(uField, vUv);
+    float f = fs.r, w = fwidth(f) * .8 + 1e-4;
+    float a = smoothstep(.36 - w, .36 + w, f) * uAmt;
+    if (a > .001) {
+      vec2 ex = vec2(uTexel.x, 0.), ey = vec2(0., uTexel.y);
+      vec3 n = normalize(vec3((hgt(vUv - ex) - hgt(vUv + ex)) * 1.8, (hgt(vUv - ey) - hgt(vUv + ey)) * 1.8, 1.));
+      float heat = clamp(fs.g / max(f, 1e-4), 0., 1.);
+      vec3 F0 = vec3(1., .71, .29), F = F0 + (1. - F0) * pow(1. - n.z, 5.);
+      vec3 R = reflect(vec3(0., 0., -1.), n), Ls = normalize(vec3(normalize((uStarUv - vUv) * asp + 1e-5), .15));
+      // Metal relies on contrast: deep brown in shadow, overhead fill on upward faces, starlight toward ✻, plus subtle scene reflection
+      vec3 env = lin(vec3(.05, .032, .02)) + lin(vec3(1., .86, .62)) * 1.3 * smoothstep(.15, .85, R.y)
+        + lin(vec3(1., .62, .32)) * 1.6 * pow(max(dot(R, Ls), 0.), 10.) + min(texture2D(tDiffuse, vUv + n.xy * .05).rgb, vec3(1.)) * .3;
+      float spec = pow(max(dot(n, normalize(Ls + vec3(0., 0., 1.))), 0.), 120.);
+      vec3 gold = F * (env + .12) + mix(F0, vec3(1.), .6) * spec * 6. + lin(vec3(1., .5, .15)) * .06;
+      gold *= mix(.4, 1., smoothstep(.36, .8, f));
+      vec3 hot = mix(lin(vec3(1., .36, .06)) * 1.2, lin(vec3(1., .86, .66)) * 2.2, smoothstep(.6, 1., heat));
+      gold = mix(gold, hot + gold * .25, smoothstep(.35, .95, heat));
+      col = mix(col, gold, a);
+    }
+  }
+  // Sky: god rays streaming through gaps in the flock
+  if (uRaysK > 0.) col += texture2D(uRays, vUv).rgb * uRaysK;
+  // High dynamic range underwater: soft-compress highlights to avoid clipping (release in space so sparks and molten gold glare brightly)
+  if (uSoft > 0.) { vec3 e = max(col - .7, 0.); col = mix(col, col - e + e / (1. + e * 1.3), uSoft); }
+  gl_FragColor = vec4(col, 1.);
+}`;
+
+let renderer = null;
+try { renderer = new THREE.WebGLRenderer({ canvas: $('#gl'), antialias: false, powerPreference: 'high-performance' }); }
+catch (e) { document.documentElement.classList.add('nogl'); }
+
+const ui = $('#ui'), gridEl = $('#grid'), cap = $('#cap'), pick = $('#pick') || Object.assign(document.createElement('div'), { hidden: true }), fade = $('#fade'), sndBtn = $('#snd'), skipBtn = $('#skip');
+const links = [...gridEl.children];
+const PICK = links.findIndex(a => a.hasAttribute('data-pick'));
+let mode = 'start';
+let tiles = [], targets = null, shards = [], N = 0, stateArr = null, stateTex = null;
+let tIntro = 0, simT = 0, introSpeed = 1, ignite = 0, time = 0;
+const freezeAt = qs.has('freeze') ? +qs.get('freeze') : -1;
+let hover = -1, exitTile = -1, exitUrl = '', exitT0 = 0, exitGone = false;
+const tilt = { x: 0, y: 0 }, tiltT = { x: 0, y: 0 };
+const gridC = { x: 0, y: 0 };
+const FOV = 40;
+let D = 1;
+const camDist = () => (H / 2) / Math.tan(THREE.MathUtils.degToRad(FOV / 2));
+const RES = 12, TH = 6;
+// Timeline (seconds since first knock): crack & hold for second knock → slow-mo burst → bullet time side orbit → dive into sea → sky → space (in sea.js, sky.js, space.js)
+// → time freezes before the black hole, waiting for the third knock → the void cracks and shatters like glass → burst, molten gold splashes into the 9 tiles to cast the 3x3 grid
+const T_HOLD = .36, T_BURST = .4, T_ORB0 = .78, T_ORB1 = ST.DIVE;
+const T_BANG = SPU.BANG;
+// Simulation clock at t seconds since first knock (with bullet time)
+const simAt = t => { let a = 0; for (let x = 0; x < t; x += 1 / 240) a += Math.min(1 / 240, t - x) * slowmo(x); return a; };
+const SIM_DIVE = simAt(ST.DIVE);
+setCamTail(SKY_KEYS);
+const Q0 = [0, 0, 0, 1];
+
+let camera, composer, scene, bgMat, shardMat, shardMesh, dustMat, termTex = null, atlasTex = null, voidBg = null, dustPts = null, sea = null, sky = null, space = null;
+let comp = null, rays = null, fieldRT = null, liqScene = null, liqPts = null, liqMat = null, sparkPts = null;
+const SW = new THREE.Vector3(), v3 = new THREE.Vector3(), camL = new THREE.Vector3();
+let starR0 = 240, ringR0 = 200, castT = [], castOrder = [], castEnd = 0;
+let drops = [], liqOn = false, sparkOn = false, castOn = false, holding = false, knockP = [0, 0], cueI = 0, reTimer = 0, tilePlayed = null;
+let camYaw = 0, camPitch = 0, shockR = 0, shockA = 0, shockAtStar = false;
+// Third knock: wait3 = paused before the black hole; knock3 = impact coords (screen-centered, y up); pane = the fracturing glass layer
+let wait3 = false, knock3 = null, sayAt = -1, sayTimer = 0, pane = null, paneCam = null;
+const orbit = { yaw: 0, ax: 0, ay: 0, az: 0 };
+
+if (renderer) {
+  renderer.setPixelRatio(DPR);
+  renderer.setSize(W, H, false);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.NoToneMapping;
+  scene = new THREE.Scene();
+  D = camDist();
+  camera = new THREE.PerspectiveCamera(FOV, W / H, 10, 60000);  // Camera sits 20k+ units from the black hole in space
+  camera.position.set(0, 0, D);
+  const rt = new THREE.WebGLRenderTarget(W * DPR, H * DPR, { type: THREE.HalfFloatType, samples: DPR >= 2 ? 2 : 4 });
+  composer = new EffectComposer(renderer, rt);
+  composer.setPixelRatio(DPR); composer.setSize(W, H);
+  composer.addPass(new RenderPass(scene, camera));
+  rays = new RaysPass();
+  composer.addPass(rays);
+  comp = new ShaderPass({
+    uniforms: { tDiffuse: { value: null }, uField: { value: null }, uTexel: { value: new THREE.Vector2() }, uAmt: { value: 0 },
+      uStarUv: { value: new THREE.Vector2(.5, .5) }, uAspect: { value: 1 }, uShockC: { value: new THREE.Vector2(.5, .5) }, uShock: { value: new THREE.Vector3(0, .05, 0) }, uSoft: { value: 0 },
+      uRays: { value: rays.texture }, uRaysK: { value: 0 } },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+    fragmentShader: COMP_FS,
+  });
+  comp.enabled = false;
+  composer.addPass(comp);
+  composer.addPass(new UnrealBloomPass(new THREE.Vector2(W, H), .62, .42, 1.25));
+  composer.addPass(new OutputPass());
+  fieldRT = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
+
+  bgMat = new THREE.ShaderMaterial({
+    uniforms: { uRes: { value: new THREE.Vector2(W * DPR, H * DPR) }, uDpr: { value: DPR }, uStar: { value: new THREE.Vector2(W / 2, H / 2) },
+      uStarR: { value: 240 }, uIgnite: { value: 0 }, uTime: { value: 0 }, uPar: { value: new THREE.Vector2() }, uSky: { value: new THREE.Vector2() } },
+    vertexShader: 'void main(){ gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: BG_FS, depthTest: false, depthWrite: false,
+  });
+  const bgGeo = new THREE.BufferGeometry();
+  bgGeo.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
+  voidBg = new THREE.Mesh(bgGeo, bgMat); voidBg.frustumCulled = false; voidBg.renderOrder = -10; scene.add(voidBg);
+  sea = createSea(renderer, scene, W, H, DPR); sea.on = false;
+  sky = createSky(renderer, sea.U, W, H, DPR);
+  space = createSpace(scene, W, DPR);
+
+  atlasTex = new THREE.CanvasTexture(atlasCanvas);
+  atlasTex.colorSpace = THREE.SRGBColorSpace;
+  atlasTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  const blank = new THREE.DataTexture(new Uint8Array([38, 38, 36, 255]), 1, 1); blank.needsUpdate = true;
+  stateTex = new THREE.DataTexture(new Float32Array(20), 1, 5, THREE.RGBAFormat, THREE.FloatType); stateTex.needsUpdate = true;
+  shardMat = new THREE.ShaderMaterial({
+    uniforms: { ...sea.U, uState: { value: stateTex }, uTerm: { value: blank }, uAtlas: { value: atlasTex }, uStarW: { value: new THREE.Vector3(0, 0, -380) }, uIgnite: { value: 0 }, uSeaOn: { value: 0 } },
+    vertexShader: SHARD_VS, fragmentShader: SHARD_FS, side: THREE.DoubleSide,
+  });
+  shardMesh = new THREE.Mesh(new THREE.BufferGeometry(), shardMat); shardMesh.frustumCulled = false; scene.add(shardMesh);
+
+  const ND = W < 700 ? 1500 : 3200;
+  const dp = new Float32Array(ND * 3), dr = new Float32Array(ND * 4);
+  for (let i = 0; i < ND; i++) {
+    dp[i * 3] = (Math.random() - .5) * (W * 1.9 + 600); dp[i * 3 + 1] = (Math.random() - .5) * 2800; dp[i * 3 + 2] = -1600 + Math.random() * 1750;
+    for (let k = 0; k < 4; k++) dr[i * 4 + k] = Math.random();
+  }
+  const dg = new THREE.BufferGeometry();
+  dg.setAttribute('position', new THREE.BufferAttribute(dp, 3)); dg.setAttribute('aRnd', new THREE.BufferAttribute(dr, 4));
+  dustMat = new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 }, uDpr: { value: DPR }, uD: { value: D }, uTiltPx: { value: new THREE.Vector2() }, uShock: { value: 0 },
+      uImpact: { value: new THREE.Vector2() }, uIgnite: { value: 0 } },
+    vertexShader: DUST_VS, fragmentShader: DUST_FS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  });
+  dustPts = new THREE.Points(dg, dustMat); dustPts.frustumCulled = false; dustPts.renderOrder = 5; scene.add(dustPts);
+
+  liqMat = new THREE.ShaderMaterial({ uniforms: { uScale: { value: 1 }, uMax: { value: 40 } }, vertexShader: LIQ_VS, fragmentShader: LIQ_FS,
+    transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending });
+  liqPts = new THREE.Points(new THREE.BufferGeometry(), liqMat); liqPts.frustumCulled = false;
+  liqScene = new THREE.Scene(); liqScene.add(liqPts);
+  // Sparks and molten gold share the same drops: sparks glow additively in the main pass, molten gold renders separately to the density map
+  sparkPts = new THREE.Points(liqPts.geometry, space.sparkMat); sparkPts.frustumCulled = false; sparkPts.renderOrder = 6; scene.add(sparkPts);
+  sizeField();
+}
+function sizeField() {
+  const fw = Math.max(1, Math.round(W * DPR / 2)), fh = Math.max(1, Math.round(H * DPR / 2));
+  fieldRT.setSize(fw, fh);
+  comp.uniforms.uField.value = fieldRT.texture; comp.uniforms.uTexel.value.set(1 / fw, 1 / fh); comp.uniforms.uAspect.value = W / H;
+  liqMat.uniforms.uScale.value = D * DPR / 2; liqMat.uniforms.uMax.value = fh * .07;
+}
+
+function layout() {
+  W = innerWidth; H = innerHeight;
+  tiles = links.map((a, i) => {
+    const r = a.getBoundingClientRect();
+    return { i, x0: r.left - W / 2, y0: H / 2 - r.bottom, s: r.width, cx: r.left + r.width / 2 - W / 2, cy: H / 2 - (r.top + r.height / 2), lift: 0, doneAt: -1, count: 0, total: 0 };
+  });
+  const g = gridEl.getBoundingClientRect();
+  gridC.x = g.left + g.width / 2 - W / 2; gridC.y = H / 2 - (g.top + g.height / 2);
+  // ✻ sits 380 units behind the 3x3 grid; scaled to project right onto the grid center
+  const kz = (D + 380) / D;
+  SW.set(gridC.x * kz, gridC.y * kz, -380);
+  starR0 = g.width * .84; ringR0 = .48 * Math.min(W, H);
+  layoutSpace(SW, D, W, H, f => fitFov(f, .8));
+  if (shardMat) shardMat.uniforms.uStarW.value.copy(SW);
+  // After the burst, molten gold casts tiles radially: center first, then edges, corners last
+  const dm = Math.max(...tiles.map(T => Math.hypot(T.cx - gridC.x, T.cy - gridC.y))) || 1;
+  castT = tiles.map(T => T_BANG + .12 + .32 * Math.hypot(T.cx - gridC.x, T.cy - gridC.y) / dm);
+  castOrder = tiles.map((T, i) => i).sort((a, b) => castT[a] - castT[b]);
+  castEnd = Math.max(...castT) + 1.1;
+}
+
+function rebuildGeometry() {
+  N = shards.length;
+  const n = N * RES * 12;
+  const pos = new Float32Array(n * 3), dst = new Float32Array(n * 3), brd = new Float32Array(n * 3), ns = new Float32Array(n * 3), nd = new Float32Array(n * 3);
+  const uvs = new Float32Array(n * 2), uvd = new Float32Array(n * 2), ef = new Float32Array(n * 2), ids = new Float32Array(n);
+  let o = 0;
+  for (let id = 0; id < N; id++) {
+    const s = shards[id], A = s.srcR, B = s.dstR, C = s.birdR || B, T = s.tile >= 0 ? tiles[s.tile] : null;
+    const put = (k, z, face, edge, nsx, nsy, nsz, ndx, ndy, ndz) => {
+      const ax = k < 0 ? s.scx || 0 : A[k][0], ay = k < 0 ? 0 : A[k][1], bx = k < 0 ? s.dcx || 0 : B[k][0], by = k < 0 ? 0 : B[k][1];
+      const o3 = o * 3, o2 = o * 2;
+      pos[o3] = ax; pos[o3 + 1] = ay; pos[o3 + 2] = z;
+      dst[o3] = bx; dst[o3 + 1] = by; dst[o3 + 2] = z;
+      brd[o3] = k < 0 ? 0 : C[k][0]; brd[o3 + 1] = k < 0 ? 0 : C[k][1]; brd[o3 + 2] = z;
+      ns[o3] = nsx; ns[o3 + 1] = nsy; ns[o3 + 2] = nsz;
+      nd[o3] = ndx; nd[o3 + 1] = ndy; nd[o3 + 2] = ndz;
+      uvs[o2] = (s.cx + ax + W / 2) / W; uvs[o2 + 1] = (s.cy + ay + H / 2) / H;
+      if (T) {
+        const u = (s.dx + bx - T.x0) / T.s, v = (s.dy + by - T.y0) / T.s, col = T.i % 3, row = (T.i / 3) | 0;
+        uvd[o2] = (col + .006 + u * .988) / 3; uvd[o2 + 1] = (2 - row + .006 + v * .988) / 3;
+      }
+      ef[o2] = edge; ef[o2 + 1] = face; ids[o] = id; o++;
+    };
+    for (let k = 0; k < RES; k++) {
+      const k2 = (k + 1) % RES;
+      put(-1, 0, 0, 1, 0, 0, 1, 0, 0, 1); put(k, 0, 0, 0, 0, 0, 1, 0, 0, 1); put(k2, 0, 0, 0, 0, 0, 1, 0, 0, 1);
+      put(-1, -TH, 1, 1, 0, 0, -1, 0, 0, -1); put(k2, -TH, 1, 0, 0, 0, -1, 0, 0, -1); put(k, -TH, 1, 0, 0, 0, -1, 0, 0, -1);
+      let ex = A[k2][0] - A[k][0], ey = A[k2][1] - A[k][1], el = Math.hypot(ex, ey) || 1;
+      const sx = ey / el, sy = -ex / el;
+      ex = B[k2][0] - B[k][0]; ey = B[k2][1] - B[k][1]; el = Math.hypot(ex, ey) || 1;
+      const dx = ey / el, dy = -ex / el;
+      put(k, -TH, 2, 0, sx, sy, 0, dx, dy, 0); put(k2, -TH, 2, 0, sx, sy, 0, dx, dy, 0); put(k2, 0, 2, 0, sx, sy, 0, dx, dy, 0);
+      put(k, -TH, 2, 0, sx, sy, 0, dx, dy, 0); put(k2, 0, 2, 0, sx, sy, 0, dx, dy, 0); put(k, 0, 2, 0, sx, sy, 0, dx, dy, 0);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('aDstL', new THREE.BufferAttribute(dst, 3));
+  g.setAttribute('aBirdL', new THREE.BufferAttribute(brd, 3));
+  g.setAttribute('aNS', new THREE.BufferAttribute(ns, 3));
+  g.setAttribute('aND', new THREE.BufferAttribute(nd, 3));
+  g.setAttribute('aUvS', new THREE.BufferAttribute(uvs, 2));
+  g.setAttribute('aUvD', new THREE.BufferAttribute(uvd, 2));
+  g.setAttribute('aEF', new THREE.BufferAttribute(ef, 2));
+  g.setAttribute('aId', new THREE.BufferAttribute(ids, 1));
+  shardMesh.geometry.dispose(); shardMesh.geometry = g;
+  stateArr = new Float32Array(Math.max(N, 1) * 20);
+  stateTex.dispose();
+  stateTex = new THREE.DataTexture(stateArr, Math.max(N, 1), 5, THREE.RGBAFormat, THREE.FloatType);
+  stateTex.minFilter = stateTex.magFilter = THREE.NearestFilter; stateTex.needsUpdate = true;
+  shardMat.uniforms.uState.value = stateTex;
+}
+// One column per piece: pos+morph, quat, (texture, crack, gold seam, fog), (scale, heat, cool dir, bird), (wag, phase, flap, half-length)
+function writeState(i, px, py, pz, morph, q, f0, f1, f2, f3, sc = 1, heat = 0, cool = 0, bird = 0) {
+  const a = stateArr;
+  let o = i * 4; a[o] = px; a[o + 1] = py; a[o + 2] = pz; a[o + 3] = morph;
+  o = (N + i) * 4; a[o] = q[0]; a[o + 1] = q[1]; a[o + 2] = q[2]; a[o + 3] = q[3];
+  o = (2 * N + i) * 4; a[o] = f0; a[o + 1] = f1; a[o + 2] = f2; a[o + 3] = f3;
+  o = (3 * N + i) * 4; a[o] = sc; a[o + 1] = heat; a[o + 2] = cool; a[o + 3] = bird;
+}
+function writeFx(i, swim, ph, flap, hl) { const o = (4 * N + i) * 4; stateArr[o] = swim; stateArr[o + 1] = ph; stateArr[o + 2] = flap; stateArr[o + 3] = hl; }
+const randAxis = rng => { const u = rng() * 2 - 1, th = rng() * TAU, s = Math.sqrt(1 - u * u); return [s * Math.cos(th), s * Math.sin(th), u]; };
+
+function buildIntro(P) {
+  const rng = mulberry32(qs.has('seed') ? +qs.get('seed') : (Math.random() * 1e9) | 0);
+  shards = fracture(P, rng).map(poly => {
+    const [a, cx, cy] = areaC(poly), ax = randAxis(rng), srcR = resample(poly, cx, cy, RES);
+    const dist = Math.hypot(cx - P[0], cy - P[1]), near = Math.exp(-dist / 240);
+    return {
+      cx, cy, area: Math.abs(a), srcR, dstR: srcR, tile: -1, dx: cx, dy: cy, cd: dist / 3200, cl: .4 + .6 * Math.exp(-dist / 360),
+      jx: (rng() - .5) * 4 * (.3 + near), jy: (rng() - .5) * 4 * (.3 + near), jz: -rng() * 5 * near, tilt: (rng() - .5) * .07,
+      ax: ax[0], ay: ax[1], az: ax[2], r1: rng(), r2: rng(), r3: rng(), r4: rng(),
+      vx: 0, vy: 0, vz: 0, w: 0, bs: 9,
+    };
+  });
+  // Sea: assign fish/bird sizes to shards, plus a school of small fish swimming in from the dark, each carrying a snippet of terminal text
+  const school = planSea(shards, rng, P, W, H, W < 700 ? 700 : 1300);
+  const outl = (pts, k) => pts.map(([x, y]) => [x * k, y * k]);
+  shards.forEach(s => { s.dstR = outl(FISH, s.hl); s.birdR = outl(BIRD, s.hl * 1.2); s.dcx = FISH_CX * s.hl; });
+  school.forEach(s => { s.srcR = s.dstR = outl(FISH, s.hl); s.birdR = outl(BIRD, s.hl * 1.2); s.scx = s.dcx = FISH_CX * s.hl; s.dx = s.cx; s.dy = s.cy; });
+  shards = shards.concat(school);
+  aimBurst(P);
+  planSky(shards, mulberry32(5), SK.S0 - simAt(SK.S0));
+  buildDrops(rng);
+  rebuildGeometry();
+}
+// Shards explode outward from the second knock point; camera orbits to the opposite side
+function aimBurst(P) {
+  shards.forEach(s => {
+    if (s.school) return;
+    const dist = Math.hypot(s.cx - P[0], s.cy - P[1]), near = Math.exp(-dist / 240), dl = dist || 1;
+    const sp = 110 + 560 * near + s.r1 * 170;
+    s.vx = (s.cx - P[0]) / dl * sp; s.vy = (s.cy - P[1]) / dl * sp + 40 * s.r2;
+    s.vz = -(240 + 720 * near) * (.7 + .6 * s.r3);
+    s.w = (1.4 + 7 * near + s.r4 * 2.6) * (s.r2 < .5 ? -1 : 1);
+    s.bs = T_BURST + dist / 5200;
+  });
+  orbit.yaw = (P[0] > 0 ? -1 : 1) * .82;
+  orbit.ax = (P[0] + SW.x) / 2; orbit.ay = (P[1] + SW.y) / 2; orbit.az = -170;
+  // Dive trajectory and bubbles follow this knock position
+  planCam(P);
+  sea.setBubbles(buildBubbles(shards.filter(s => !s.school), P, simAt, mulberry32(3), shards));
+}
+// Molten gold drops (also sparks): 1–2 per bird, placed near its spot on ✻. They ignite as the bird burns, warp with ✻, and hover before the black hole;
+// as ✻ falls toward the black hole, outer drops stretch into golden threads spiraling into the disk (same spoke to similar radius, forming a stream), core drops shrink with ✻ to a point; after the burst each drop flies to a tile
+const camBase = { p: null, q: null, fov: 48 }, camP = { pos: new THREE.Vector3(), quat: new THREE.Quaternion(), fov: 40 }, SF = newFrame(), sp3 = [0, 0, 0], st3 = [0, 0, 0];
+function buildDrops(rng) {
+  const birds = shards.filter(s => s.sk), MD = W < 700 ? 1000 : 1500;
+  for (let i = birds.length - 1; i > 0; i--) { const j = (rng() * (i + 1)) | 0; [birds[i], birds[j]] = [birds[j], birds[i]]; }
+  birds.forEach(s => { s.sk.tig = igniteTime(s.sk, rng()); });
+  drops = [];
+  for (let i = 0; i < MD && birds.length; i++) {
+    const k = birds[i % birds.length].sk, u = Math.min(.95, Math.max(.06, k.u + (rng() - .5) * .035)), core = u < .27;
+    const vs = Math.min(1, Math.max(0, (.95 - u) / .68 + .06 * (rng() - .5)));
+    drops.push({ sk: { k: k.k, u, v: k.v + (rng() - .5) * .22, dz: k.dz + (rng() - .5) * 30, ph: k.ph }, tig: k.tig + .04 * rng(), core, keep: core && rng() < .2,
+      // Torn into golden threads: one per spoke (st), outer drops peel off first (tq = scene time, tp = real time); jr/jy/ja give each thread slight thickness and trailing spread
+      st: k.k, tq: SPU.FALL0 + .03 + .5 * vs, tp: 0, jr: (rng() - .5) * .18, jy: (rng() - .5) * .05, ja: (rng() - .5) * .025,
+      r: ringR0 * (.04 + .015 * rng()), tx: 0, ty: 0, ta: 0 });
+  }
+  drops.forEach((d, i) => {
+    const T = tiles[i % 9];
+    d.tx = T.x0 + T.s * (.1 + .8 * rng()); d.ty = T.y0 + T.s * (.1 + .8 * rng()); d.ta = castT[T.i] - .02 - .07 * rng();
+  });
+  // Invert scene time tq to real time (tauAt is monotonic, binary search)
+  drops.forEach(d => {
+    let lo = SPU.FALL0, hi = SPU.FREEZE;
+    for (let it = 0; it < 26; it++) { const mid = (lo + hi) / 2; if (tauAt(mid) < d.tq) lo = mid; else hi = mid; }
+    d.tp = hi;
+  });
+  const n = drops.length, g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage));
+  g.setAttribute('aSize', new THREE.BufferAttribute(new Float32Array(n), 1).setUsage(THREE.DynamicDrawUsage));
+  g.setAttribute('aHeat', new THREE.BufferAttribute(new Float32Array(n), 1).setUsage(THREE.DynamicDrawUsage));
+  g.setAttribute('aGlow', new THREE.BufferAttribute(new Float32Array(n), 1).setUsage(THREE.DynamicDrawUsage));
+  liqPts.geometry.dispose(); liqPts.geometry = sparkPts.geometry = g;
+}
+// Golden threads: sparks from the same spoke share one path. Starting from the remaining speck of ✻, they sweep across the black hole's face in disk-local polar coords, then drop and spiral into the disk
+// Angle advances first, height and radius follow, so each thread arcs from upper-left across the shadow down into the lower-right disk; 8 spokes = 8 threads, outer ones sweep wider (completes in AG scene seconds)
+const AG = .55;
+function streamPt(d, age, out) {
+  const [rS, aS, yS, dA] = streamBase(), w = Math.min(1, age / AG), j = d.st;
+  const ea = 1 - (1 - w) * (1 - w), ey = w * w * Math.sqrt(w), er = w * w;
+  const r = rS + (5.4 + .6 * j - rS) * er + d.jr * w, a = aS + (dA * (.8 + .09 * j) + d.ja) * ea, y = yS * (1 - ey) + d.jy * w;
+  return toWorld(r * Math.cos(a), y, r * Math.sin(a), out);
+}
+// While awaiting the third knock, the cursor and the remaining speck of ✻ blink in sync (same cadence as the opening terminal cursor)
+const cursorOn = () => Math.floor(performance.now() / 530) % 2 === 0;
+function updateDrops(t) {
+  sparkOn = drops.length > 0 && t >= SPU.IGN0 - .3 && t < T_BANG;
+  liqOn = drops.length > 0 && t >= T_BANG && t < castEnd;
+  if (!sparkOn && !liqOn) return;
+  const g = liqPts.geometry, P3 = g.attributes.position.array, SZ = g.attributes.aSize.array, HT = g.attributes.aHeat.array, GL = g.attributes.aGlow.array;
+  if (sparkOn) { starFrame(t, camBase, camP, SF); space.sparkMat.uniforms.uSig.value = Math.pow(SF.sigH, .75); }
+  const tau = tauAt(t);
+  // Black hole shadow: occlude sparks behind it
+  const cx = camP.pos.x, cy = camP.pos.y, cz = camP.pos.z, bx = SW.x - cx, by = SW.y - cy, bz = SW.z - cz, bd = Math.hypot(bx, by, bz);
+  const cosS = t >= SPU.STOP ? Math.cos(shadowAng(bd / BH.m)) : 2;
+  const bl = t >= SPU.FREEZE && !knock3 && freezeAt < 0 ? (cursorOn() ? 1 : .08) : 1;
+  for (let i = 0; i < drops.length; i++) {
+    const d = drops[i];
+    let size = 0, heat = 0, glow = 0, sm = 1;
+    if (t < T_BANG) {
+      sparkPt(d.sk, t, SF, sp3);
+      glow = smooth01((t - d.tig + .06) / .14);
+      // Core shrinks with ✻ to a single speck: keep only a few overlapping sparks for one bright point (closest to the horizon, reddest)
+      if (d.core) { glow *= d.keep ? (1 + .8 * SF.pf) * bl : 1 - smooth01(SF.pf / .7); heat = d.keep ? 1 : 0; sm = d.keep ? 1 + .6 * SF.pf : 1; }
+      else if (t > d.tp) {
+        // Golden threads: peel off ✻ (0.12s blend), spiral into the disk along their spoke's path, and fade at the end; freeze mid-flight when time stops
+        const age = tau - d.tq, w = Math.min(1, age / AG), m = smooth01(age / .12);
+        streamPt(d, age, st3);
+        for (let c = 0; c < 3; c++) sp3[c] += (st3[c] - sp3[c]) * m;
+        // Threads brighten only after leaving the speck so the speck stands out as a lone red dot
+        glow *= (1 - .85 * smooth01((.1 - w) / .1) * m) * (1 - smooth01((w - .7) / .3));
+        heat = .35 * (1 - w); sm = 1 + 1.5 * m;   // Sparks shrink with distance from the black hole: scale thread drops up slightly so they read as continuous strands
+      }
+      if (glow > 0 && cosS < 1) {
+        const vx = sp3[0] - cx, vy = sp3[1] - cy, vz = sp3[2] - cz, vd = Math.hypot(vx, vy, vz), along = (vx * bx + vy * by + vz * bz) / bd;
+        if (along > bd) glow *= smooth01((cosS - along / vd) / (1 - cosS) * 4);
+      }
+    } else {
+      // Burst: launch from ✻ along an arc into each drop's target tile
+      const e = clamp01((t - T_BANG) / (d.ta - T_BANG)), ee = 1 - Math.pow(1 - e, 1.6);
+      sp3[0] = SW.x + (d.tx - SW.x) * ee; sp3[1] = SW.y + (d.ty - SW.y) * ee; sp3[2] = SW.z * (1 - ee) + 150 * Math.sin(Math.PI * ee);
+      size = d.r * .55 * smooth01((t - T_BANG) / .04) * (1 - smooth01((t - d.ta) / .06));
+      heat = .45 - .2 * e;
+    }
+    P3[i * 3] = sp3[0]; P3[i * 3 + 1] = sp3[1]; P3[i * 3 + 2] = sp3[2]; SZ[i] = t < T_BANG ? sm : size * 3.1; HT[i] = heat; GL[i] = glow;
+  }
+  g.attributes.position.needsUpdate = g.attributes.aSize.needsUpdate = g.attributes.aHeat.needsUpdate = g.attributes.aGlow.needsUpdate = true;
+}
+const sk = [0, 0, 0, 0, 0, 0, 0], po = {};
+function updateShards(t) {
+  for (let i = 0; i < N; i++) {
+    const s = shards[i];
+    // Sky: leaping fish become birds following the sky trajectory; underwater ones hide. In space, birds burn red from the edges and shrink into sparks
+    if (t >= SK.S0) {
+      if (s.stay || t > SPU.IGN1 + .2) { writeState(i, 0, -9e4, 0, 1, Q0, 0, 0, 0, 0, 0); continue; }
+      skyBirdAt(s, t, po);
+      po.y += riseAt(t) * 1.12;
+      const tg = s.sk.tig, heat = smooth01((t - tg + .26) / .28), gone = smooth01((t - tg + .03) / .15);
+      writeState(i, po.x, po.y, po.z, 1, po.q, 0, 0, 0, 0, po.sc * (1 - gone), heat, 0, po.bird);
+      writeFx(i, po.swim, po.ph, po.flap, s.hl);
+      continue;
+    }
+    if (s.school) {
+      if (t < s.ft - .05) { writeState(i, 0, -9e4, 0, 1, Q0, 0, 0, 0, 0, 0); continue; }
+      pieceAt(s, t, po);
+      writeState(i, po.x, po.y, po.z, 1, po.q, 0, 0, 0, 0, smooth01((t - s.ft) / .5), 0, 0, po.bird);
+      writeFx(i, po.swim, po.ph, po.flap, s.hl);
+      continue;
+    }
+    const ck = smooth01((t - s.cd) / .07);
+    sinkAt(s, simT, SIM_DIVE, sk);
+    let px = s.cx + s.jx * ck + sk[0], py = s.cy + s.jy * ck + sk[1], pz = s.jz * ck + sk[2];
+    const pull = .88 * smooth01(sk[5] / 1.8);
+    if (pull > 0) { const C = cloudAt(t); px += (C[0] + s.ox - px) * pull; py += (C[1] + s.oy - s.vt * .5 * sk[5] - py) * pull; pz += (C[2] + s.oz - pz) * pull; }
+    px += sk[6];
+    let q = qMul(qAxis(0, 0, 1, sk[4]), qAxis(s.ax, s.ay, s.az, s.tilt * ck + sk[3]));
+    // Sea light bleeds through cracks; flares on the second knock before fading
+    let glow = s.cl * ck * (t > T_HOLD + .01 ? 1.8 : 1) * (1 - smooth01((t - T_BURST - .1) / .45)), m = 0;
+    if (t >= s.ft) {
+      // Morph to fish: rim lights up, silhouette contracts into a fish, turns to join the school
+      m = smooth01((t - s.ft) / .55);
+      pieceAt(s, t, po);
+      const j = smooth01((t - s.ft - .25) / 1.5);
+      const qf = qSlerp(headQ([po.x - px, po.y - py, po.z - pz], [0, 1, 0], 0), po.q, j);
+      px += (po.x - px) * j; py += (po.y - py) * j; pz += (po.z - pz) * j;
+      q = qSlerp(q, qf, m);
+      glow = 2.4 * Math.sin(Math.PI * m);
+    }
+    writeState(i, px, py, pz, m, q, 0, glow, 0, 0, 1, 0, 0, m > 0 ? po.bird : 0);
+    writeFx(i, m > 0 ? po.swim * m : 0, m > 0 ? po.ph : 0, m > 0 ? po.flap : 0, s.hl);
+  }
+  stateTex.needsUpdate = true;
+}
+function buildSteady(reuse) {
+  if (!reuse || !targets) targets = makeTargets(mulberry32(7));
+  const rng = mulberry32(11);
+  shards = targets.map(t => {
+    const r = resample(t.poly, t.cx, t.cy, RES), ax = randAxis(rng);
+    return { cx: t.cx, cy: t.cy, srcR: r, dstR: r, dx: t.cx, dy: t.cy, sel: true, tile: t.tile, arrived: true, ax: ax[0], ay: ax[1], az: ax[2], w: (2.5 + rng() * 4) * (rng() < .5 ? -1 : 1) };
+  });
+  tiles.forEach(T => { T.doneAt = 0; });
+  rebuildGeometry();
+}
+// Cast: 9 pieces per tile appear white-hot as molten gold lands, cooling inward to reveal the poster with golden seams
+function startCast() {
+  castOn = true;
+  buildSteady(false);
+  shards.forEach(s => { const T = tiles[s.tile]; s.pd = .07 * Math.hypot(s.dx - T.cx, s.dy - T.cy) / (T.s * .7); });
+  tilePlayed = new Uint8Array(9);
+}
+function updateCast(t, live) {
+  for (let i = 0; i < N; i++) {
+    const s = shards[i], a = t - castT[s.tile] - s.pd;
+    if (a < 0) { writeState(i, s.dx, s.dy, 0, 1, Q0, 1, 0, 0, 0, 0, 0, 1); continue; }
+    writeState(i, s.dx, s.dy, -70 * Math.exp(-a / .12), 1, Q0, 1, 0, 1.5 * Math.exp(-a / .3) + .5 * smooth01(a / .4), 0,
+      1 - .42 * Math.exp(-a / .07), .75 * (1 - smooth01(a / .75)), 1);
+  }
+  stateTex.needsUpdate = true;
+  castOrder.forEach((j, r) => { if (!tilePlayed[j] && t >= castT[j]) { tilePlayed[j] = 1; if (live) tileDone(r); } });
+}
+// ✻ brightness: faint bleed through cracks → ignites on shatter (sunlight flooding the sea) → burst
+const igniteAt = t => {
+  if (t >= T_BANG) return 1 + 1.2 * Math.exp(-(t - T_BANG) / .2);
+  if (t < T_BURST + .03) return .16 * smooth01(t / .3);
+  return t < .62 ? .16 + 1.59 * smooth01((t - T_BURST - .03) / .19) : 1 + .75 * Math.exp(-(t - .62) / .28);
+};
+function setCam(yaw, pitch, dk, lx, ly, lz, jx = 0, jy = 0) {
+  const r = D * dk, cp = Math.cos(pitch);
+  camYaw = yaw; camPitch = pitch;
+  camera.position.set(lx + r * Math.sin(yaw) * cp + jx, ly + r * Math.sin(pitch) + jy, lz + r * Math.cos(yaw) * cp);
+  camL.set(lx + jx, ly + jy, lz);
+  camera.lookAt(camL);
+}
+const resetCam = () => setCam(0, 0, 1, 0, 0, 0);
+const CUES = [
+  [T_BURST, () => play('shatter', .8)],
+  [.52, () => play('ignite', .6)],
+  [SPU.IGN0, () => play('ignite', .45)],
+  [T_BANG, () => { play('boom', .9); play('shatter', .75); vibrate(60); if (snd && sndOn) snd.bang(); }],
+];
+
+// Bullet time camera pose: dolly forward and orbit sideways (knock right → orbit left)
+function orbitPose(t) {
+  const k = easeIO(clamp01((t - T_ORB0) / (T_ORB1 - T_ORB0))), push = smooth01((t - T_BURST) / .6) * 150;
+  const yaw = orbit.yaw * k, pitch = .22 * k, r = D - push - .08 * k * D, cp = Math.cos(pitch);
+  const lx = orbit.ax * k, ly = orbit.ay * k, lz = orbit.az * k;
+  return [[lx + r * Math.sin(yaw) * cp, ly + r * Math.sin(pitch), lz + r * Math.cos(yaw) * cp], [lx, ly, lz], yaw, pitch];
+}
+const setFov = f => { if (Math.abs(camera.fov - f) > 1e-3) { camera.fov = f; camera.updateProjectionMatrix(); } };
+// Sea camera is framed for 4:3 landscape; widen FOV on portrait screens to preserve at least 60% horizontal FOV (capped at 95°)
+// Widen portrait FOV further for the sky ✻ formation (k up to .94) so side spokes don't clip the screen edges
+const fitFov = (f, k = .8) => { const t = Math.tan(f * Math.PI / 360), t2 = Math.max(t, t * k * H / W); return Math.min(95, Math.atan(t2) * 360 / Math.PI); };
+let seaOn = false;
+
+function updateIntro(live) {
+  const t = tIntro;
+  while (cueI < CUES.length && t >= CUES[cueI][0]) { if (live) CUES[cueI][1](); cueI++; }
+  ignite = igniteAt(t);
+  const shB = t > T_BANG ? smooth01((t - T_BANG) / .28) * (1 - smooth01((t - T_BANG - .5) / 1.3)) : 0;
+  dustMat.uniforms.uShock.value = shB;
+  if (t > T_BANG) dustMat.uniforms.uImpact.value.set(SW.x, SW.y);
+  const sh = !live ? 0 : 3 * Math.exp(-t / .08) + (t > T_HOLD && !holding ? 8 * Math.exp(-(t - T_HOLD) / .1) : 0)
+    + (t > ST.SPLASH ? 9 * Math.exp(-(t - ST.SPLASH) / .16) : 0) + (t > T_BANG ? 12 * Math.exp(-(t - T_BANG) / .14) : 0);
+  const jx = (Math.random() - .5) * sh, jy = (Math.random() - .5) * sh;
+  seaOn = t < T_BANG;
+  // Camera: bullet time side orbit → dive through the breach → sea.js & sky.js paths → space.js path, ending head-on awaiting the burst
+  if (seaOn) {
+    const [p, q, fov] = t < ST.DIVE ? orbitPose(t) : seaCam(t, orbitPose(ST.DIVE));
+    const f = t < ST.DIVE ? FOV : fov + (fitFov(fov, .8 + .14 * smooth01((t - SK.FORM0) / 1.2)) - fov) * smooth01((t - ST.DIVE) / (ST.SPLASH - ST.DIVE));
+    if (t < SPU.RISE0) { camera.position.set(p[0] + jx, p[1] + jy, p[2]); camL.set(q[0] + jx, q[1] + jy, q[2]); camera.lookAt(camL); setFov(f); }
+    else {
+      camBase.p = p; camBase.q = q; camBase.fov = f;
+      spaceCam(t, camBase, camP);
+      camera.position.set(camP.pos.x + jx, camP.pos.y + jy, camP.pos.z); camera.quaternion.copy(camP.quat); setFov(camP.fov);
+    }
+  } else { setFov(FOV); setCam(0, 0, 1, 0, 0, 0, jx, jy); }
+  if (t >= T_BANG && !castOn) startCast();
+  if (castOn) updateCast(t, live); else if (seaOn) updateShards(t);
+  updateDrops(t);
+  // Third knock: Claude types a line while time is frozen waiting for a knock; in freeze-frame debug, auto-knock on the ✻ speck on schedule
+  if (t >= SPU.FREEZE && !knock3) {
+    if (!live && t >= SPU.WAIT) knockThird(null, false);
+    else if (live && sayAt < 0) { sayAt = t; typeSay(); }
+    sayEl.classList.toggle('blink', !cursorOn());
+  }
+  if (pane) {
+    const pu = pane.mat.uniforms;
+    pu.uT.value = t - SPU.WAIT; pu.uB.value = t - T_BANG;
+    if (t - T_BANG > 1.8) disposePane();
+  }
+  if (snd && sndOn && live) snd.update(t, 1 / 60);
+  // Shockwave: expands from the impact point on shatter, and from ✻ on burst
+  shockAtStar = t > T_BANG;
+  const ta = shockAtStar ? t - T_BANG : t - T_BURST;
+  shockR = ta > 0 ? ta * (shockAtStar ? 1.25 : 1.1) : 0;
+  shockA = ta > 0 ? (shockAtStar ? 1 : .7) * Math.exp(-ta / (shockAtStar ? .45 : .3)) : 0;
+  // Sea light: bleeds through cracks on first knock, sunlight pours in on shatter
+  const U = sea.U;
+  U.uGlow.value = t < T_BURST + .03 ? .5 : .55 + .45 * Math.min(ignite, 1.75);
+  U.uWall.value = t < ST.SPLASH ? 1 : 0;
+  // Atmospheric haze: distant birds fade into sunrise haze near the sea; above the clouds air clears so the ✻ flock silhouettes crisply
+  U.uHaze.value = 9000 + 41000 * smooth01((t - SK.S0) / 1.6);
+  if (castOn && t > castEnd) enterSteady(true);
+}
+
+function updateSteady(dt) {
+  const k = Math.min(1, dt * 7);
+  tilt.x += (tiltT.x - tilt.x) * k; tilt.y += (tiltT.y - tilt.y) * k;
+  const Qt = qMul(qAxis(0, 1, 0, tilt.y), qAxis(1, 0, 0, tilt.x));
+  tiles.forEach((T, i) => { T.lift += ((hover === i ? 1 : 0) - T.lift) * Math.min(1, dt * 9); });
+  for (let i = 0; i < N; i++) {
+    const s = shards[i], T = tiles[s.tile], L = T.lift;
+    const v = qRot(Qt, [s.dx + (s.dx - T.cx) * .04 * L - gridC.x, s.dy + (s.dy - T.cy) * .04 * L - gridC.y, 26 * L]);
+    writeState(i, gridC.x + v[0], gridC.y + v[1], v[2], 1, Qt, 1, 0, .5 + .75 * L, 0);
+  }
+  stateTex.needsUpdate = true;
+  ignite = 1;
+}
+
+function updateExit() {
+  const te = (performance.now() - exitT0) / 1000;
+  const Qt = qMul(qAxis(0, 1, 0, tilt.y), qAxis(1, 0, 0, tilt.x));
+  for (let i = 0; i < N; i++) {
+    const s = shards[i];
+    if (s.tile === exitTile) {
+      const T = tiles[s.tile], ex = s.dx - T.cx, ey = s.dy - T.cy, el = Math.hypot(ex, ey) || 1;
+      writeState(i, s.dx + (ex / el * 260 + ex * 1.2) * te, s.dy + (ey / el * 260 + ey * 1.2) * te - 200 * te * te, 30 + 1300 * te + 1500 * te * te,
+        1, qAxis(s.ax, s.ay, s.az, s.w * te * 1.4), 1, 0, 2.2 * Math.exp(-te / .25) + .4, 0);
+    } else {
+      const v = qRot(Qt, [s.dx - gridC.x, s.dy - gridC.y, -420 * te * te]);
+      writeState(i, gridC.x + v[0], gridC.y + v[1], v[2], 1, Qt, 1, 0, .5, clamp01(te * 1.8));
+    }
+  }
+  stateTex.needsUpdate = true;
+  ignite = 1 + .6 * smooth01(te / .3);
+  if (te > .36) fade.style.opacity = '1';
+  if (te > .62 && !exitGone) { exitGone = true; location.href = exitUrl; }
+}
+
+function enterSteady(fromIntro) {
+  buildSteady(fromIntro);
+  mode = 'steady'; ignite = 1; castOn = liqOn = sparkOn = holding = wait3 = false;
+  clearTimeout(reTimer); hideSay(); disposePane();
+  if (snd) snd.stop();
+  comp.enabled = false; dustMat.uniforms.uShock.value = 0;
+  seaOn = false;
+  setFov(FOV); resetCam();
+  skipBtn.hidden = true;
+  termCanvas.classList.add('gone'); ui.classList.add('on');
+  setCaption(-1);
+}
+function skipIntro() { if (mode === 'intro') enterSteady(false); }
+
+function crack(sx, sy) {
+  if (mode !== 'start' || !renderer) return;
+  clearTimeout(autoTimer); clearTimeout(typingTimer); clearInterval(thinkTimer);
+  const frozen = freezeAt >= 0;
+  Object.assign(term, { typed: Q.length, think: -1, rt: RT.length, re: frozen ? RE.length : 0, cursor: true });
+  drawTerm();
+  layout();
+  if (termTex) termTex.dispose();
+  termTex = new THREE.CanvasTexture(termCanvas);
+  termTex.colorSpace = THREE.SRGBColorSpace; termTex.generateMipmaps = false; termTex.minFilter = THREE.LinearFilter;
+  shardMat.uniforms.uTerm.value = termTex;
+  knockP = [sx - W / 2, H / 2 - sy];
+  buildIntro(knockP);
+  dustMat.uniforms.uImpact.value.set(knockP[0], knockP[1]);
+  mode = 'intro'; tIntro = 0; simT = 0; introSpeed = 1; ignite = 0; cueI = 0; castOn = false; holding = !frozen;
+  knock3 = null; wait3 = !frozen; sayAt = -1; hideSay(); disposePane();
+  sndBtn.classList.remove('lead'); sndLabel();
+  skipBtn.hidden = false;
+  play('crack', .9); vibrate(30);
+  if (frozen) {
+    while (tIntro < freezeAt) { const st = Math.min(1 / 120, freezeAt - tIntro); tIntro += st; simT += st * slowmo(tIntro); }
+    updateIntro(false);
+    introSpeed = 0;
+  } else { updateIntro(true); typeRE(); }
+  renderFrame();
+  termCanvas.classList.add('gone');
+}
+// First knock: screen cracks and holds while Claude appends a line; auto-shatters after a delay if no second knock
+function typeRE() {
+  let i = 0;
+  const step = () => {
+    if (!holding) return;
+    term.re = ++i; drawTerm(); termTex.needsUpdate = true;
+    reTimer = i < RE.length ? setTimeout(step, beat(RE[i - 1], 300, 70, 70)) : setTimeout(() => release(knockP), 2400);
+  };
+  reTimer = setTimeout(step, 450);
+}
+function release(P) {
+  if (!holding) return;
+  holding = false; clearTimeout(reTimer);
+  knockP = P;
+  aimBurst(P);
+  dustMat.uniforms.uImpact.value.set(P[0], P[1]);
+  play('crack', 1); vibrate(40);
+}
+
+// ———————————————— Third knock: time freezes before the black hole, Claude types a line; knocking cracks and shatters the void like glass, leading into the burst ————————————————
+const SAY = TEXT.say;
+const sayEl = $('#say');
+function typeSay() {
+  let i = 0;
+  sayEl.innerHTML = '<b>●</b><span></span><i></i>'; sayEl.classList.add('on');
+  const sp = sayEl.querySelector('span');
+  const step = () => {
+    if (knock3 || mode !== 'intro') return;
+    sp.textContent = SAY.slice(0, ++i);
+    // If no knock within 3s after typing finishes, auto-crack from the ✻ speck
+    sayTimer = i < SAY.length ? setTimeout(step, beat(SAY[i - 1], 380, 52, 52)) : setTimeout(() => knockThird(null), 3200);
+  };
+  sayTimer = setTimeout(step, 260);
+}
+function hideSay() { clearTimeout(sayTimer); sayEl.classList.remove('on'); }
+// Default knock target is the remaining speck of ✻ (for auto-crack or Enter key)
+function speckP() { v3.copy(rimPoint()).project(camera); return [v3.x * W / 2, v3.y * H / 2]; }
+function knockThird(P, live = true) {
+  if (mode !== 'intro' || knock3 || holding || tIntro < SPU.FREEZE) return;
+  knock3 = P || speckP(); wait3 = false;
+  hideSay();
+  buildPane(knock3);
+  if (live) { play('crack', 1); vibrate(40); }
+}
+// Glass: same cobweb fracture as opening. Each shard is triangle-fanned with aE = (center weight, center-to-edge dist); their product gives pixel distance to the crack
+const PANE_VS = `
+attribute vec2 aC; attribute vec2 aE; attribute vec4 aR;
+uniform float uT, uB; uniform vec2 uP, uWH;
+varying vec2 vUv, vP; varying float vE, vB, vS;
+vec3 rot(vec3 v, vec3 k, float a){ float c = cos(a), s = sin(a); return v * c + cross(k, v) * s + k * dot(k, v) * (1. - c); }
+void main(){
+  float dist = length(aC - uP), near = exp(-dist / 320.), tb = uB - dist / 3600.;
+  vec3 p = vec3(position.xy - aC, 0.);
+  vB = max(tb, 0.);
+  // Shatter: shards near the impact fly first, tumbling toward the camera and outward
+  if (tb > 0.) {
+    p = rot(p, normalize(aR.xyz - .5), (aR.w - .5) * 10. * tb);
+    p.xy += (aC - uP) / max(dist, 1.) * (220. + 980. * near) * tb * (1. + 1.2 * tb);
+    p.z += (420. + 1500. * near) * tb * (1. + 2.4 * tb);
+  }
+  p.xy += aC;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.);
+  // Once the crack passes, offset each shard's UV by a few pixels and tweak brightness so the break feels real
+  float k = smoothstep(0., .1, uT - dist / 2400.);
+  vUv = (position.xy + (aR.xy - .5) * 6. * k) / uWH + .5;
+  vS = 1. + (aR.z - .5) * .24 * k;
+  vP = position.xy;
+  vE = aE.x * aE.y;
+}`;
+const PANE_FS = `
+uniform sampler2D uImg; uniform float uT; uniform vec2 uP;
+varying vec2 vUv, vP; varying float vE, vB, vS;
+void main(){
+  // Cracks propagate outward from the impact (by per-pixel distance), thin lines glowing gold; edges flare brighter as shards fly off
+  float k = smoothstep(0., .03, uT - length(vP - uP) / 2400.), line = exp(-vE * vE * 1.3) * k, glow = exp(-vE / 7.) * k;
+  vec3 c = texture2D(uImg, vUv).rgb * vS + vec3(1., .8, .45) * (line * 1.25 + glow * .3) * (1. + 2.5 * smoothstep(0., .12, vB));
+  gl_FragColor = vec4(c, 1.);
+}`;
+const v2b = new THREE.Vector2();
+function buildPane(P) {
+  disposePane();
+  const polys = fracture(P, mulberry32(1234)), rng = mulberry32(77);
+  let nv = 0; polys.forEach(q => { nv += q.length * 3; });
+  const pos = new Float32Array(nv * 3), aC = new Float32Array(nv * 2), aE = new Float32Array(nv * 2), aR = new Float32Array(nv * 4);
+  let o = 0;
+  polys.forEach(poly => {
+    const [, cx, cy] = areaC(poly), r4 = [rng(), rng(), rng(), rng()];
+    for (let k = 0; k < poly.length; k++) {
+      const a = poly[k], b = poly[(k + 1) % poly.length], ex = b[0] - a[0], ey = b[1] - a[1], el = Math.hypot(ex, ey) || 1;
+      const apo = Math.abs((cx - a[0]) * ey - (cy - a[1]) * ex) / el;
+      for (const [x, y, e] of [[cx, cy, 1], [a[0], a[1], 0], [b[0], b[1], 0]]) {
+        pos[o * 3] = x; pos[o * 3 + 1] = y; aC[o * 2] = cx; aC[o * 2 + 1] = cy; aE[o * 2] = e; aE[o * 2 + 1] = apo; aR.set(r4, o * 4); o++;
+      }
+    }
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('aC', new THREE.BufferAttribute(aC, 2));
+  g.setAttribute('aE', new THREE.BufferAttribute(aE, 2)); g.setAttribute('aR', new THREE.BufferAttribute(aR, 4));
+  renderer.getDrawingBufferSize(v2b);
+  const tex = new THREE.FramebufferTexture(v2b.x, v2b.y); tex.minFilter = tex.magFilter = THREE.LinearFilter;
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { uImg: { value: tex }, uT: { value: 0 }, uB: { value: -1 }, uP: { value: new THREE.Vector2(P[0], P[1]) }, uWH: { value: new THREE.Vector2(W, H) } },
+    vertexShader: PANE_VS, fragmentShader: PANE_FS, side: THREE.DoubleSide, depthTest: false, depthWrite: false,
+  });
+  const mesh = new THREE.Mesh(g, mat); mesh.frustumCulled = false;
+  const sc = new THREE.Scene(); sc.add(mesh);
+  if (!paneCam) paneCam = new THREE.PerspectiveCamera(FOV, W / H, 1, 20000);
+  paneCam.aspect = W / H; paneCam.position.set(0, 0, D); paneCam.lookAt(0, 0, 0); paneCam.updateProjectionMatrix();
+  pane = { sc, mesh, mat, tex, cap: false };
+}
+function disposePane() { if (!pane) return; pane.mesh.geometry.dispose(); pane.mat.dispose(); pane.tex.dispose(); pane = null; }
+
+// ———————————————— Audio (off by default; button placed at bottom center on entry to prompt enabling sound) ————————————————
+let ac = null, sndOn = false, snd = null;
+const buf = {};
+function initAudio() {
+  ac = new (window.AudioContext || window.webkitAudioContext)();
+  for (const n of SFX) {
+    fetch('sfx/' + n + '.mp3').then(r => r.arrayBuffer()).then(b => ac.decodeAudioData(b)).then(d => { buf[n] = d; }).catch(() => {});
+  }
+  snd = createSound(ac, ac.destination);
+}
+const sndLabel = () => {
+  const t = TEXT.sound;
+  sndBtn.textContent = sndBtn.classList.contains('lead') ? (sndOn ? t.leadOn : t.lead) : sndOn ? t.on : t.off;
+};
+function play(n, gain) {
+  if (!sndOn || !ac || !buf[n]) return;
+  const s = ac.createBufferSource(), g = ac.createGain();
+  s.buffer = buf[n]; g.gain.value = gain; s.connect(g).connect(ac.destination); s.start();
+}
+const NOTES = [659, 784, 880, 1047, 1175, 1319, 1568, 1760, 2093];
+function tileDone(i) {
+  vibrate(8);
+  if (!sndOn || !ac) return;
+  const t0 = ac.currentTime, g = ac.createGain();
+  g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(.08, t0 + .005); g.gain.exponentialRampToValueAtTime(.0001, t0 + 1.1);
+  g.connect(ac.destination);
+  [[1, 1], [2.76, .35], [5.4, .12]].forEach(([m, v]) => {
+    const o = ac.createOscillator(), og = ac.createGain();
+    o.frequency.value = NOTES[i] * m; og.gain.value = v; o.connect(og).connect(g); o.start(t0); o.stop(t0 + 1.2);
+  });
+}
+const vibrate = ms => { if (navigator.vibrate && navigator.userActivation && navigator.userActivation.hasBeenActive) navigator.vibrate(ms); };
+sndBtn.addEventListener('click', async () => {
+  if (!ac) initAudio();
+  try { await ac.resume(); } catch (e) { /* ignore */ }
+  sndOn = !sndOn;
+  if (!sndOn && snd) snd.stop();
+  sndLabel();
+  sndBtn.setAttribute('aria-pressed', String(sndOn));
+});
+
+// ———————————————— Interaction ————————————————
+function setCaption(i) {
+  if (i < 0) {
+    cap.innerHTML = TEXT.pick[HOVER ? 0 : 1];
+    return;
+  }
+  const [n, d] = SITES[i];
+  cap.innerHTML = `<i>❯</i> <b>${i + 1} ${n}</b><small>${d}</small>`;
+}
+function setHover(i) { hover = i; if (mode === 'steady') setCaption(i); }
+function showPick() {
+  const r = links[PICK].getBoundingClientRect();
+  pick.hidden = false;
+  const pw = pick.offsetWidth, ph = pick.offsetHeight;
+  const left = Math.min(Math.max(12, r.left + r.width / 2 - pw / 2), W - pw - 12);
+  let top = r.bottom + 10; if (top + ph > H - 12) top = r.top - ph - 10;
+  pick.style.left = left + 'px'; pick.style.top = Math.max(12, top) + 'px';
+  pick.querySelector('a').focus();
+}
+function startExit(i, url) {
+  mode = 'exit'; exitTile = i; exitUrl = url; exitT0 = performance.now(); exitGone = false; hover = -1;
+  fade.style.background = SITES[i][2];
+  play('shatter', .45); vibrate(18);
+}
+function activate(i) {
+  if (mode !== 'steady') return;
+  if (i === PICK) { if (pick.hidden) showPick(); else pick.hidden = true; return; }
+  startExit(i, links[i].href);
+}
+
+if (renderer) {
+  links.forEach((a, i) => {
+    a.addEventListener('mouseenter', () => setHover(i));
+    a.addEventListener('mouseleave', () => setHover(-1));
+    a.addEventListener('focus', () => setHover(i));
+    a.addEventListener('blur', () => setHover(-1));
+    a.addEventListener('click', e => { e.preventDefault(); activate(i); });
+  });
+  pick.querySelectorAll('a').forEach(a => a.addEventListener('click', e => { e.preventDefault(); pick.hidden = true; startExit(PICK, a.href); }));
+  document.addEventListener('pointerdown', e => { if (!pick.hidden && !pick.contains(e.target) && e.target !== links[PICK]) pick.hidden = true; });
+  termCanvas.addEventListener('pointerdown', e => crack(e.clientX, e.clientY));
+  addEventListener('pointerdown', e => {
+    if (mode !== 'intro' || e.target === termCanvas || e.target.closest('button')) return;
+    if (holding) release([e.clientX - W / 2, H / 2 - e.clientY]);
+    else knockThird([e.clientX - W / 2, H / 2 - e.clientY]);
+  });
+  skipBtn.addEventListener('click', skipIntro);
+  addEventListener('pointermove', e => {
+    if (mode !== 'steady') return;
+    if (e.pointerType === 'mouse' || e.buttons) { tiltT.x = (e.clientY / H - .5) * .26; tiltT.y = (e.clientX / W - .5) * .34; }
+  }, { passive: true });
+  addEventListener('pointerup', e => { if (e.pointerType !== 'mouse') tiltT.x = tiltT.y = 0; });
+  document.documentElement.addEventListener('mouseleave', () => { tiltT.x = tiltT.y = 0; });
+  addEventListener('keydown', e => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const go = (e.key === 'Enter' || e.key === ' ') && !e.target.closest('button, a');
+    if (mode === 'start') { if (go) { e.preventDefault(); crack(term.cur[0], term.cur[1]); } return; }
+    if (mode === 'intro') {
+      if (e.key === 'Escape') skipIntro();
+      else if (go && holding) { e.preventDefault(); release(knockP); }
+      else if (go && tIntro >= SPU.FREEZE && !knock3) { e.preventDefault(); knockThird(null); }
+      return;
+    }
+    if (mode !== 'steady') return;
+    if (e.key === 'Escape') { pick.hidden = true; return; }
+    const n = '123456789'.indexOf(e.key);
+    if (n >= 0 && e.key.length === 1) { e.preventDefault(); links[n].focus(); activate(n); return; }
+    const mv = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 3, ArrowUp: -3 }[e.key];
+    if (mv !== undefined) { e.preventDefault(); const cur = links.indexOf(document.activeElement); links[cur < 0 ? 0 : (cur + mv + 9) % 9].focus(); }
+  });
+  $('#again').addEventListener('click', () => {
+    if (mode !== 'steady') return;
+    ui.classList.remove('on'); pick.hidden = true; hover = -1;
+    mode = 'start';
+    Object.assign(term, { typed: Q.length, think: -1, rt: RT.length, re: 0, hint: true, cursor: true });
+    sizeTerm(); drawTerm(); termCanvas.classList.remove('gone');
+  });
+  addEventListener('pageshow', e => { if (e.persisted && mode === 'exit') { fade.style.opacity = '0'; mode = 'steady'; } });
+  addEventListener('resize', () => {
+    W = innerWidth; H = innerHeight; D = camDist();
+    camera.aspect = W / H; camera.updateProjectionMatrix();
+    renderer.setSize(W, H, false); composer.setSize(W, H);
+    bgMat.uniforms.uRes.value.set(W * DPR, H * DPR);
+    sizeField(); sea.resize(W, H, DPR); sky.resize(W, H, DPR); layout();
+    if (mode === 'start') { sizeTerm(); drawTerm(); }
+    else if (mode === 'steady') { buildSteady(false); resetCam(); }
+  });
+  let gi = 0;
+  setInterval(() => { if (mode === 'steady') $('#spin').textContent = G[gi = (gi + 1) % G.length]; }, 120);
+}
+
+function renderFrame() {
+  const sOn = mode === 'intro' && seaOn;
+  sea.on = sOn; voidBg.visible = dustPts.visible = !sOn;
+  shardMesh.visible = (sOn && tIntro < SPU.IGN1 + .2) || castOn || mode !== 'intro';
+  sparkPts.visible = mode === 'intro' && sparkOn;
+  shardMat.uniforms.uSeaOn.value = sOn ? 1 : 0;
+  camera.updateMatrixWorld();
+  space.frame(camera, renderer, tIntro, sOn);
+  if (sOn && !space.opaque) { sea.frame(camera, simT, simT, H, DPR); sky.frame(camera, tIntro); } else sea.U.uCloudOn.value = 0;
+  if (space.opaque) sea.on = false;
+  camera.updateMatrixWorld();
+  // Project ✻'s 3D position to screen space so the background star tracks and scales as the camera orbits
+  v3.copy(SW).project(camera);
+  const sx = (v3.x * .5 + .5) * W, sy = (.5 - v3.y * .5) * H;
+  v3.copy(SW).applyMatrix4(camera.matrixWorldInverse);
+  const bu = bgMat.uniforms;
+  bu.uStar.value.set(sx, sy); bu.uStarR.value = starR0 * (D - SW.z) / Math.max(60, -v3.z);
+  bu.uSky.value.set(-camYaw * D, camPitch * D);
+  bu.uTime.value = time; bu.uIgnite.value = ignite;
+  bu.uPar.value.set(tilt.y * 70, -tilt.x * 70);
+  shardMat.uniforms.uIgnite.value = Math.min(ignite, 1.3);
+  dustMat.uniforms.uTime.value = time; dustMat.uniforms.uIgnite.value = ignite; dustMat.uniforms.uD.value = D;
+  dustMat.uniforms.uTiltPx.value.set(tilt.y * 90, -tilt.x * 90);
+  comp.enabled = mode === 'intro' && (liqOn || shockA > .003 || sOn);
+  // God rays: fade in after breaking through the clouds, peak as birds form ✻, and fade out as ✻ ignites in space
+  const rk = sOn ? (smooth01((tIntro - SK.OUT) / .6) * .35 + smooth01((tIntro - SK.FORM0) / 1.1) * .95) * (1 - smooth01((tIntro - SPU.AIM0) / .5)) : 0;
+  rays.enabled = rk > .001;
+  comp.uniforms.uRaysK.value = rk;
+  if (rays.enabled) { v3.copy(camera.position).addScaledVector(SUNA, 5e4).project(camera); rays.sun.set(v3.x * .5 + .5, v3.y * .5 + .5); }
+  if (comp.enabled) {
+    const cu = comp.uniforms;
+    cu.uSoft.value = sOn ? 1 - smooth01((tIntro - SPU.IGN0) / .4) : 0;
+    cu.uAmt.value = liqOn ? 1 : 0;
+    cu.uStarUv.value.set(sx / W, 1 - sy / H);
+    if (shockAtStar) cu.uShockC.value.set(sx / W, 1 - sy / H); else cu.uShockC.value.set(knockP[0] / W + .5, knockP[1] / H + .5);
+    cu.uShock.value.set(shockR, .05, shockA);
+    if (liqOn) { renderer.setRenderTarget(fieldRT); renderer.render(liqScene, camera); renderer.setRenderTarget(null); }
+  }
+  composer.render();
+  // Third knock: snapshot the frame onto the glass shards on impact, then composite shards on top (the burst happens behind them)
+  if (pane) {
+    renderer.setRenderTarget(null);
+    if (!pane.cap) { renderer.copyFramebufferToTexture(pane.tex); pane.cap = true; }
+    renderer.autoClear = false; renderer.render(pane.sc, paneCam); renderer.autoClear = true;
+  }
+}
+let last = performance.now();
+function loop(now) {
+  requestAnimationFrame(loop);
+  const dt = Math.min((now - last) / 1000, .05); last = now;
+  if (mode === 'start') return;
+  time += dt;
+  if (mode === 'intro') {
+    if (introSpeed > 0) {
+      const st = holding ? Math.min(dt, Math.max(0, T_HOLD - tIntro)) : wait3 ? Math.min(dt * introSpeed, Math.max(0, SPU.WAIT - tIntro)) : dt * introSpeed;
+      tIntro += st; simT += st * slowmo(tIntro); updateIntro(true);
+    }
+  } else if (mode === 'steady') updateSteady(dt);
+  else if (mode === 'exit') updateExit();
+  renderFrame();
+}
+
+// Debug: with ?freeze, call __seek(sec) in console to jump to any timestamp (only steps forward past the burst)
+if (renderer && freezeAt >= 0) {
+  window.__seek = t => { tIntro = t; simT = simAt(t); updateIntro(false); renderFrame(); return renderer.domElement.toDataURL('image/jpeg', .82); };
+  window.__dbg = () => ({ N, stateArr, shards, camera, composer, sky, space, renderer, drops, sparkPts, pane });
+  // Resume live playback from a timestamp (for testing the third knock: typing, waiting, auto-crack)
+  window.__go = t => { tIntro = t; simT = simAt(t); wait3 = true; knock3 = null; sayAt = -1; introSpeed = 1; };
+}
+if (renderer) {
+  layout();
+  drawAtlas();
+  renderFrame();
+  if (REDUCE || qs.has('steady')) { imgReady.then(() => enterSteady(false)); }
+  else { sndBtn.classList.add('lead'); sndLabel(); startTyping(qs.has('fast')); }
+  requestAnimationFrame(loop);
+}

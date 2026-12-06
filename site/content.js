@@ -1,0 +1,265 @@
+// Everything this page says and shows lives here: the terminal script, the nine tiles and their posters.
+// The engine (main.js and the scene files) never changes per site. To make the page yours, edit this file,
+// the nine links in index.html, and nothing else.
+//
+// Each poster is drawn once into a 512 x 512 square of a canvas atlas, using system fonts only.
+// Keep the top-left 80 x 80 corner quiet: the engine draws the tile number there.
+
+const MONO = '"SF Mono", ui-monospace, Menlo, Consolas, "Roboto Mono", monospace';
+const SANS = '"Helvetica Neue", Helvetica, Arial, Roboto, sans-serif';
+const THIN = '"Avenir Next", Avenir, "Segoe UI", Roboto, "Helvetica Neue", sans-serif';
+const SCRIPT = '"Snell Roundhand", "Segoe Script", "Brush Script MT", cursive';
+const HAND = '"Bradley Hand", "Segoe Print", "Ink Free", "Comic Sans MS", casual, cursive';
+const SERIF = '"Hoefler Text", Baskerville, "Baskerville Old Face", Georgia, "Noto Serif", serif';
+const TYPE = '"American Typewriter", "Courier New", Courier, monospace';
+const TAU = Math.PI * 2;
+
+function mulberry32(a) {
+  return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+}
+function rr(c, x, y, w, h, r) { c.beginPath(); c.roundRect(x, y, w, h, r); }
+
+export const TEXT = {
+  name: '✻ Claude', model: 'Opus 5.5 · guide mode', dir: '~/Tsibec',
+  ask: "Heard there's something behind the screen?",
+  answer: ['Yep. Nine sites, all right back here.', 'Give it a knock.'],
+  think: 'Pondering…',
+  cracked: 'It cracked. Knock again.',
+  say: "It's right behind this. One more knock.",
+  hint: ['Click anywhere, or press Enter', 'Tap anywhere'],          // [mouse, touch]
+  sound: { lead: 'Headphones on, sound up, then knock', leadOn: 'Sound is on. Knock on the screen.', on: 'Sound: on', off: 'Sound: off' },
+  pick: ['Pick one and click to break it open.<small>1–9 opens a tile, arrow keys move, Enter goes</small>',
+    'Pick one and tap to break it open.<small>Coded alongside Claude, Gemini and ChatGPT</small>'],
+};
+
+// [name, one line shown under the grid, the color that floods the screen on the way out]
+export const SITES = [
+  ['Fluid & Shinjuku', 'WebGL fluid toy + neon rain corridor with live audio synthesis', '#140b24'],
+  ['Dopamine Schedule', 'Timetable & spaced-repetition study app with WebGL showcase', '#0d1b3e'],
+  ['Desktop Companion', 'Borderless Swift macOS companion watching AI quota limits', '#fff3f6'],
+  ['Drop', 'Cross-device clipboard & file relay on Cloudflare Workers + R2', '#0b192c'],
+  ['Skill Showcase', 'Zero-dependency interactive guide for building agent skills', '#1e1b18'],
+  ['QuickBall', 'Zero-permission pure Java Android floating shortcut ball', '#10251c'],
+  ['Quota Log', 'Claude Code plugin logging 5h & weekly usage limits to CSV', '#231f20'],
+  ['Chat Exporters', 'macOS menu bar apps exporting Claude & ChatGPT logs cleanly', '#1a2436'],
+  ['Make your own', 'Fork it on GitHub and put your nine links here', '#1f1e1c'],
+];
+
+// Images the posters may draw, loaded before the atlas is painted: { key: 'img/file.webp' }
+export const IMAGES = {};
+// Recorded sound effects in sfx/<name>.mp3. Empty: the engine synthesizes them live.
+export const SFX = [];
+
+// ———— poster helpers ————
+function neon(c, draw, glow, core) {
+  c.save(); c.shadowColor = glow;
+  c.shadowBlur = 36; draw(glow); c.shadowBlur = 14; draw(glow);
+  c.shadowBlur = 0; draw(core);
+  c.restore();
+}
+// A crescent: circle (cx, cy, R) minus circle (cx + ox, cy + oy, r)
+function crescent(c, cx, cy, R, ox, oy, r) {
+  const d = Math.hypot(ox, oy), base = Math.atan2(oy, ox);
+  const a = Math.acos((R * R + d * d - r * r) / (2 * R * d));
+  const b = Math.acos((r * r + d * d - R * R) / (2 * r * d));
+  c.beginPath();
+  c.arc(cx, cy, R, base + a, base - a + TAU, false);
+  c.arc(cx + ox, cy + oy, r, base + Math.PI + b, base + Math.PI - b, true);
+  c.closePath();
+}
+// 5 x 7 bitmap letters for the pixel poster
+const GLYPH = {
+  A: ['.###.', '#...#', '#...#', '#####', '#...#', '#...#', '#...#'],
+  D: ['####.', '#...#', '#...#', '#...#', '#...#', '#...#', '####.'],
+  E: ['#####', '#....', '#....', '####.', '#....', '#....', '#####'],
+  G: ['.###.', '#...#', '#....', '#.###', '#...#', '#...#', '.###.'],
+  I: ['#####', '..#..', '..#..', '..#..', '..#..', '..#..', '#####'],
+  L: ['#....', '#....', '#....', '#....', '#....', '#....', '#####'],
+  N: ['#...#', '##..#', '#.#.#', '#..##', '#...#', '#...#', '#...#'],
+  O: ['.###.', '#...#', '#...#', '#...#', '#...#', '#...#', '.###.'],
+  P: ['####.', '#...#', '#...#', '####.', '#....', '#....', '#....'],
+  R: ['####.', '#...#', '#...#', '####.', '#.#..', '#..#.', '#...#'],
+  T: ['#####', '..#..', '..#..', '..#..', '..#..', '..#..', '..#..'],
+  W: ['#...#', '#...#', '#...#', '#.#.#', '#.#.#', '##.##', '#...#'],
+  X: ['#...#', '#...#', '.#.#.', '..#..', '.#.#.', '#...#', '#...#'],
+};
+function pixelText(c, str, x0, y0, u, col) {
+  c.fillStyle = col;
+  [...str].forEach((ch, k) => (GLYPH[ch] || []).forEach((row, ry) => [...row].forEach((v, rx) => {
+    if (v === '#') c.fillRect(x0 + (k * 6 + rx) * u, y0 + ry * u, u, u);
+  })));
+}
+const pixelW = (str, u) => (str.length * 6 - 1) * u;
+function ruledText(c, t, x, y, w, col) { c.fillText(t, x, y); c.fillStyle = col; c.fillRect(x, y + 10, w, 2); }
+
+export const POSTERS = [
+  // 1 Fluid & Shinjuku: iridescent fluid swirl + neon rain skyline
+  (c, x, y, S) => {
+    c.save(); c.translate(x, y);
+    const bg = c.createLinearGradient(0, 0, S, S);
+    bg.addColorStop(0, '#0a0616'); bg.addColorStop(.55, '#190e38'); bg.addColorStop(1, '#081b2e');
+    c.fillStyle = bg; c.fillRect(0, 0, S, S);
+    for (const [cx, cy, r, col] of [
+      [310, 175, 160, 'rgba(255,58,165,.34)'],
+      [185, 250, 150, 'rgba(47,212,255,.32)'],
+      [270, 290, 130, 'rgba(167,107,255,.28)'],
+    ]) {
+      const g = c.createRadialGradient(cx, cy, 10, cx, cy, r);
+      g.addColorStop(0, col); g.addColorStop(1, 'rgba(0,0,0,0)');
+      c.fillStyle = g; c.fillRect(0, 0, S, S);
+    }
+    const rnd = mulberry32(19);
+    c.strokeStyle = 'rgba(140,220,255,.25)'; c.lineWidth = 1.5;
+    for (let i = 0; i < 42; i++) {
+      const rx = 40 + rnd() * 430, ry = 100 + rnd() * 240;
+      c.beginPath(); c.moveTo(rx, ry); c.lineTo(rx - 6, ry + 26 + rnd() * 22); c.stroke();
+    }
+    c.textAlign = 'center';
+    c.font = `italic 700 66px ${SCRIPT}`;
+    neon(c, col => { c.fillStyle = col; c.fillText('Fluid Lab', 268, 224); }, '#ff3d9a', '#ffe3f2');
+    c.font = `600 34px ${THIN}`; c.letterSpacing = '10px';
+    neon(c, col => { c.fillStyle = col; c.fillText('SHINJUKU', 268, 294); }, '#2fd4ff', '#dcf8ff');
+    c.letterSpacing = '0px';
+    c.fillStyle = '#a8c7e6'; c.font = `500 20px ${MONO}`;
+    c.fillText('WebGL · Procedural Synth', 256, 444);
+    c.restore();
+  },
+  // 2 Dopamine Schedule: glowing timetable cards + dark showcase pill
+  (c, x, y, S) => {
+    c.save(); c.translate(x, y);
+    const bg = c.createLinearGradient(0, 0, 0, S);
+    bg.addColorStop(0, '#0c1836'); bg.addColorStop(1, '#182b5c');
+    c.fillStyle = bg; c.fillRect(0, 0, S, S);
+    const cols = ['#4F7DFF', '#12B76A', '#F59E0B', '#EC4899'];
+    const labels = ['08:00 Calc', '10:00 Eng', '14:00 Lab', '16:00 Review'];
+    for (let i = 0; i < 4; i++) {
+      const bx = 54 + (i % 2) * 208, by = 112 + ((i / 2) | 0) * 84;
+      rr(c, bx, by, 192, 68, 14); c.fillStyle = 'rgba(255,255,255,.09)'; c.fill();
+      rr(c, bx, by, 10, 68, 5); c.fillStyle = cols[i]; c.fill();
+      c.fillStyle = '#f3f6ff'; c.font = `600 20px ${SANS}`; c.fillText(labels[i], bx + 22, by + 41);
+    }
+    rr(c, 54, 296, 404, 54, 27); c.fillStyle = 'rgba(79,125,255,.22)'; c.fill();
+    c.strokeStyle = '#6ea0ff'; c.lineWidth = 2; c.stroke();
+    c.fillStyle = '#dbe8ff'; c.font = `600 20px ${MONO}`; c.textAlign = 'center';
+    c.fillText('FSRS Study · WebGL Warp', 256, 330);
+    c.textAlign = 'left'; c.fillStyle = '#ffffff'; c.font = `700 50px ${SANS}`;
+    c.fillText('Dopamine', 54, 424); c.fillText('Schedule', 54, 476);
+    c.restore();
+  },
+  // 3 Desktop Companion: soft pastel card with speech bubble & quota meter
+  (c, x, y, S) => {
+    c.save(); c.translate(x, y);
+    c.fillStyle = '#fff3f6'; c.fillRect(0, 0, S, S);
+    rr(c, 130, 82, 296, 84, 22); c.fillStyle = '#ffffff'; c.fill();
+    c.strokeStyle = '#f4b6c8'; c.lineWidth = 3; c.stroke();
+    c.fillStyle = '#5c2d3d'; c.font = `600 24px ${SANS}`;
+    c.fillText('5h Quota: 24% · Keep going!', 154, 132);
+    c.beginPath(); c.arc(256, 266, 70, 0, TAU); c.fillStyle = '#ffd9e4'; c.fill();
+    c.fillStyle = '#d94873'; c.font = `700 54px ${THIN}`; c.textAlign = 'center';
+    c.fillText('✿', 256, 285);
+    c.fillStyle = '#3d1c27'; c.font = `700 44px ${SERIF}`; c.fillText('Desktop Pet', 256, 412);
+    c.fillStyle = '#8b5163'; c.font = `500 20px ${MONO}`; c.fillText('Swift · CoreAnimation · macOS', 256, 456);
+    c.restore();
+  },
+  // 4 Drop: crisp relay arrow & 6-digit pickup code
+  (c, x, y, S) => {
+    c.save(); c.translate(x, y);
+    c.fillStyle = '#0b192c'; c.fillRect(0, 0, S, S);
+    c.strokeStyle = 'rgba(110,180,255,.15)'; c.lineWidth = 1.5;
+    for (let g = 80; g < S; g += 44) { c.beginPath(); c.moveTo(0, g); c.lineTo(S, g); c.stroke(); }
+    rr(c, 92, 118, 328, 112, 18); c.fillStyle = '#132b4a'; c.fill();
+    c.strokeStyle = '#3b9eff'; c.lineWidth = 2.5; c.stroke();
+    c.textAlign = 'center'; c.fillStyle = '#7cd4ff'; c.font = `700 54px ${MONO}`;
+    c.fillText('4 8 2 - 9 1 0', 256, 192);
+    c.fillStyle = '#ffffff'; c.font = `700 72px ${SANS}`; c.fillText('Drop', 256, 368);
+    c.fillStyle = '#8fb6db'; c.font = `500 21px ${MONO}`; c.fillText('Workers · D1 · R2 Relay', 256, 420);
+    c.restore();
+  },
+  // 5 Skill Showcase: structured blueprint cards
+  (c, x, y, S) => {
+    c.save(); c.translate(x, y);
+    c.fillStyle = '#1e1b18'; c.fillRect(0, 0, S, S);
+    rr(c, 58, 108, 396, 198, 14); c.fillStyle = '#2a2621'; c.fill();
+    c.strokeStyle = '#d9825b'; c.lineWidth = 2; c.stroke();
+    c.fillStyle = '#d9825b'; c.font = `700 20px ${MONO}`; c.fillText('SKILL.md', 84, 148);
+    c.fillStyle = '#e8e2d8'; c.font = `500 21px ${MONO}`;
+    c.fillText('---', 84, 186);
+    c.fillText('name: deploy-check', 84, 218);
+    c.fillText('trigger: pre-release', 84, 250);
+    c.fillText('---', 84, 282);
+    c.fillStyle = '#f5f0e8'; c.font = `700 54px ${SANS}`; c.fillText('Skill Guide', 58, 398);
+    c.fillStyle = '#a89f94'; c.font = `500 21px ${MONO}`; c.fillText('Interactive Zero-Dep Reference', 58, 444);
+    c.restore();
+  },
+  // 6 QuickBall: floating emerald orb + radial shortcut ring
+  (c, x, y, S) => {
+    c.save(); c.translate(x, y);
+    c.fillStyle = '#10251c'; c.fillRect(0, 0, S, S);
+    c.strokeStyle = 'rgba(74,222,128,.25)'; c.lineWidth = 3;
+    c.beginPath(); c.arc(256, 214, 118, 0, TAU); c.stroke();
+    for (let k = 0; k < 5; k++) {
+      const a = -Math.PI / 2 + k * TAU / 5;
+      c.beginPath(); c.arc(256 + Math.cos(a) * 118, 214 + Math.sin(a) * 118, 18, 0, TAU);
+      c.fillStyle = '#22c55e'; c.fill();
+    }
+    const orb = c.createRadialGradient(244, 200, 8, 256, 214, 52);
+    orb.addColorStop(0, '#a7f3d0'); orb.addColorStop(1, '#16a34a');
+    c.beginPath(); c.arc(256, 214, 48, 0, TAU); c.fillStyle = orb; c.fill();
+    c.textAlign = 'center'; c.fillStyle = '#ecfdf5'; c.font = `700 58px ${SANS}`;
+    c.fillText('QuickBall', 256, 412);
+    c.fillStyle = '#86efac'; c.font = `500 20px ${MONO}`;
+    c.fillText('Pure Java · Zero Permissions', 256, 456);
+    c.restore();
+  },
+  // 7 Quota Log: crisp CSV ledger rows
+  (c, x, y, S) => {
+    c.save(); c.translate(x, y);
+    c.fillStyle = '#231f20'; c.fillRect(0, 0, S, S);
+    rr(c, 50, 108, 412, 206, 12); c.fillStyle = '#2f2a2b'; c.fill();
+    const rows = [
+      ['18:00', '5h 34%', 'wk 62%', '#4ade80'],
+      ['18:10', '5h 49%', 'wk 64%', '#facc15'],
+      ['18:20', '5h 82%', 'wk 68%', '#f87171'],
+    ];
+    rows.forEach(([t, h, w, col], i) => {
+      const ry = 158 + i * 56;
+      c.fillStyle = '#a8a29e'; c.font = `500 22px ${MONO}`; c.fillText(t, 76, ry);
+      c.fillStyle = '#fafaf9'; c.fillText(`${h} · ${w}`, 170, ry);
+      c.beginPath(); c.arc(426, ry - 7, 8, 0, TAU); c.fillStyle = col; c.fill();
+    });
+    c.fillStyle = '#fafaf9'; c.font = `700 56px ${SANS}`; c.fillText('Quota Log', 50, 404);
+    c.fillStyle = '#d6d3d1'; c.font = `500 21px ${MONO}`; c.fillText('Claude Code Hook -> CSV', 50, 448);
+    c.restore();
+  },
+  // 8 Chat Exporters: stacked markdown / JSON export cards
+  (c, x, y, S) => {
+    c.save(); c.translate(x, y);
+    c.fillStyle = '#1a2436'; c.fillRect(0, 0, S, S);
+    rr(c, 84, 104, 344, 112, 14); c.fillStyle = '#26354d'; c.fill();
+    c.strokeStyle = '#60a5fa'; c.lineWidth = 2; c.stroke();
+    c.fillStyle = '#93c5fd'; c.font = `700 22px ${MONO}`; c.fillText('claude-export.app', 112, 148);
+    c.fillStyle = '#dbeafe'; c.font = `400 20px ${MONO}`; c.fillText('SQLite / JSONL -> .md', 112, 184);
+    rr(c, 84, 232, 344, 112, 14); c.fillStyle = '#243c3a'; c.fill();
+    c.strokeStyle = '#34d399'; c.lineWidth = 2; c.stroke();
+    c.fillStyle = '#6ee7b7'; c.font = `700 22px ${MONO}`; c.fillText('chatgpt-export.app', 112, 276);
+    c.fillStyle = '#d1fae5'; c.font = `400 20px ${MONO}`; c.fillText('conversations.json -> .md', 112, 312);
+    c.fillStyle = '#ffffff'; c.font = `700 48px ${SANS}`; c.fillText('Chat Exporters', 68, 424);
+    c.fillStyle = '#94a3b8'; c.font = `500 20px ${MONO}`; c.fillText('macOS Menu Bar · Swift + Python', 68, 466);
+    c.restore();
+  },
+  // 9 Make your own: the page's own terminal, pointing at the source
+  (c, x, y, S) => {
+    c.save(); c.translate(x, y);
+    c.fillStyle = '#1f1e1c'; c.fillRect(0, 0, S, S);
+    rr(c, 26, 92, S - 52, 176, 12); c.strokeStyle = '#D77757'; c.lineWidth = 2; c.stroke();
+    c.font = `22px ${MONO}`; c.textBaseline = 'middle';
+    c.fillStyle = '#9DB8D9'; c.fillText('>', 50, 132); c.fillText('fork behind-the-screen', 82, 132);
+    c.fillStyle = '#F2F0E8'; c.fillText('●', 50, 180); c.fillText('Edit content.js:', 82, 180);
+    c.fillStyle = '#A39F94'; c.fillText('nine names, colors, links', 82, 212);
+    c.fillStyle = '#D77757'; c.fillText('✻', 50, 244); c.fillStyle = '#F2F0E8'; c.fillText('Knock to test.', 82, 244);
+    c.textBaseline = 'alphabetic';
+    c.fillStyle = '#F2F0E8'; c.font = `700 66px ${SANS}`; c.letterSpacing = '-1px'; c.fillText('Make your', 40, 370); c.fillText('own', 40, 438);
+    c.letterSpacing = '0px'; c.fillStyle = '#A39F94'; c.font = `22px ${MONO}`; c.fillText('MIT licensed, on GitHub', 42, 480);
+    c.restore();
+  },
+];

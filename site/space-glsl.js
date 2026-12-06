@@ -1,0 +1,215 @@
+// Space backdrop: starfield depends only on ray direction (position-independent, hiding the warp relocation); black hole ray-traced from local camera position
+// Earth is a unit sphere (R = 1), uAlt is camera altitude above cloud tops (in Earth radii); the sphere surface represents cloud tops
+export const SPACE_FS = `
+uniform mat4 uInvProj; uniform mat4 uCamMat; uniform vec2 uRes;
+uniform float uK, uAlt, uA0, uPix, uStars, uSunI, uMWk, uWarp, uWS, uBHon, uTau, uSpin;
+uniform vec3 uSun, uMW, uBHc; uniform mat3 uBHm;
+vec3 rayDir(vec2 ndc){ vec4 v = uInvProj * vec4(ndc, 1., 1.); return normalize(mat3(uCamMat) * (v.xyz / v.w)); }
+float h13(vec3 p){ p = fract(p * vec3(.1031, .1030, .0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
+vec3 h33(vec3 p){ p = fract(p * vec3(.1031, .1030, .0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx); }
+float vn(vec3 x){
+  vec3 i = floor(x), f = fract(x); f = f * f * (3. - 2. * f);
+  return mix(mix(mix(h13(i), h13(i + vec3(1., 0., 0.)), f.x), mix(h13(i + vec3(0., 1., 0.)), h13(i + vec3(1., 1., 0.)), f.x), f.y),
+             mix(mix(h13(i + vec3(0., 0., 1.)), h13(i + vec3(1., 0., 1.)), f.x), mix(h13(i + vec3(0., 1., 1.)), h13(i + vec3(1., 1., 1.)), f.x), f.y), f.z);
+}
+// Stars: project ray onto a cube face and hash grid cells, at most one star per cell
+vec3 stars(vec3 d){
+  vec3 col = vec3(0.), a = abs(d);
+  float bb = dot(d, uMW), band = exp(-bb * bb / .02);   // Much denser stars along the Milky Way
+  for (int L = 0; L < 2; L++) {
+    float n = L == 0 ? 60. : 170.;
+    vec2 uv; vec3 q;
+    if (a.x >= a.y && a.x >= a.z) { uv = d.yz / a.x; q = vec3(sign(d.x), 0., 0.); }
+    else if (a.y >= a.z) { uv = d.xz / a.y; q = vec3(0., sign(d.y), 0.); }
+    else { uv = d.xy / a.z; q = vec3(0., 0., sign(d.z)); }
+    vec2 c = floor(uv * n);
+    vec3 r = h33(vec3(c, dot(q, vec3(1., 2., 3.)) + float(L) * 7.));
+    if (r.z > (L == 0 ? .24 : .13) * (1. + 2.2 * band)) continue;
+    vec2 sp = (c + .2 + .6 * r.xy) / n;
+    vec3 sd = q.x != 0. ? vec3(q.x, sp) : q.y != 0. ? vec3(sp.x, q.y, sp.y) : vec3(sp, q.z);
+    float ang = length(cross(d, normalize(sd)));
+    float b = pow(h13(vec3(c, 9.1 + float(L))), 9.);
+    float sg = uPix * (.65 + 1.6 * b);
+    vec3 tint = mix(vec3(.62, .76, 1.), vec3(1., .8, .58), h13(vec3(c.yx, 3.3 + float(L))));
+    col += tint * (.06 + 3.2 * b) * exp(-ang * ang / (2. * sg * sg));
+  }
+  return col;
+}
+// Milky Way: tilted band with dark dust lanes; uMW is its galactic pole, swapped across warp (new sky)
+vec3 milky(vec3 d){
+  float b = dot(d, uMW);
+  float n = vn(d * 7.) * .55 + vn(d * 19.) * .3 + vn(d * 53.) * .15;
+  float dust = smoothstep(.48, .72, vn(d * 13. + 3.)) * exp(-b * b / .004);
+  return vec3(.5, .55, .78) * exp(-b * b / .03) * (.2 + n) * (1. - .45 * dust) * .22 * uMWk;
+}
+// Accretion disk (in units of M, radius RIN–ROUT): Keplerian differential rotation shears texture into golden filaments;
+// approaching side beams bright white, receding side dims to deep orange (Doppler), hotter toward the inner edge
+const float RIN = 4.2, ROUT = 15.;
+vec4 disk(vec3 p, float r, vec3 k){
+  float a = atan(p.z, p.x) - uSpin * 9. * pow(r, -1.5) * uTau;
+  vec2 q = vec2(cos(a), sin(a));
+  float n1 = vn(vec3(q * 2.3, r * .9)), n2 = vn(vec3(q * 7., r * 4.2) + 4.1), n3 = vn(vec3(q * 21., r * 12.) + 9.3);
+  float edge = smoothstep(RIN, RIN + 1.1, r) * (1. - smoothstep(ROUT * .5, ROUT, r));
+  float tex = .35 + .9 * n1 * (.55 + .45 * n2) + .22 * n3;
+  float beta = inversesqrt(max(r - 2., .4));
+  float g = sqrt(max(1. - beta * beta, .05)) / (1. - beta * uSpin * dot(vec3(-p.z, 0., p.x) / r, k)) * sqrt(1. - 2. / r);
+  float T = pow(RIN / r, .7) * g;
+  vec3 col = mix(vec3(.62, .17, .035), vec3(1., .58, .2), smoothstep(.25, .7, T));
+  col = mix(col, vec3(1., .84, .58), smoothstep(.75, 1.35, T));
+  // Approaching side bright, receding side dim, with soft highlight compression so disk texture never clips to flat white
+  vec3 x = col * pow(g, 1.5) * pow(RIN / r, 1.2) * 1.15 * tex;
+  return vec4(1.6 * (1. - exp(-x / 1.6)), clamp(edge * (.5 + .5 * n2 + .3 * n1), 0., .96));
+}
+// Black hole: trace rays backward from camera. Geodesics stay in the camera-BH-ray plane, integrating Schwarzschild u'' = 3u² − u (u = 1/r) over deflection angle φ;
+// accumulate disk color on each equatorial crossing (back side bends into arches above and below the shadow); rays hitting the horizon turn black, escaping ones sample the starfield along final direction
+bool trace(vec3 O, vec3 d, inout vec3 acc, inout float tr, out vec3 dir){
+  float r0 = length(O); vec3 e1 = O / r0;
+  vec3 dp = d - dot(d, e1) * e1; float L = length(dp);
+  vec3 e2 = L > 1e-5 ? dp / L : normalize(cross(e1, vec3(.31, .87, .17)));
+  float b = r0 * L;
+  dir = d;
+  // Far rays missing the disk: apply weak-field gravitational deflection only
+  if (b > 60.) {
+    float ts = -dot(O, d), al = 2. / b * (1. + ts / sqrt(ts * ts + b * b)) + 11.8 / (b * b) * step(0., ts);
+    dir = normalize(d - normalize(O + d * ts) * al);
+    return false;
+  }
+  float u = 1. / r0, up = -dot(d, e1) / max(r0 * L, 1e-6), ph = 0.;
+  float pc = atan(-e1.y, e2.y); if (pc < 1e-4) pc += 3.14159265;
+  for (int i = 0; i < 120; i++) {
+    float h = mix(.1, .022, smoothstep(.12, .3, u));
+    float k1 = up, l1 = 3. * u * u - u;
+    float u2 = u + .5 * h * k1, k2 = up + .5 * h * l1, l2 = 3. * u2 * u2 - u2;
+    float u3 = u + .5 * h * k2, k3 = up + .5 * h * l2, l3 = 3. * u3 * u3 - u3;
+    float u4 = u + h * k3, k4 = up + h * l3, l4 = 3. * u4 * u4 - u4;
+    float un = u + h / 6. * (k1 + 2. * k2 + 2. * k3 + k4), pn = up + h / 6. * (l1 + 2. * l2 + 2. * l3 + l4);
+    if (ph + h >= pc) {
+      float f = (pc - ph) / h, uc = mix(u, un, f);
+      if (uc > 1. / ROUT && uc < 1. / (RIN * .85)) {
+        float rc = 1. / uc;
+        vec3 rad = cos(pc) * e1 + sin(pc) * e2, tg = -sin(pc) * e1 + cos(pc) * e2;
+        // True photon direction is opposite to backward trace (toward camera)
+        vec4 c = disk(rad * rc, rc, normalize(mix(up, pn, f) * rad - uc * tg));
+        acc += tr * c.rgb * c.a; tr *= 1. - c.a;
+        if (tr < .02) return true;
+      }
+      pc += 3.14159265;
+    }
+    ph += h;
+    if (un > .5) { tr = 0.; return true; }
+    if (un < 0.) { float pf = ph + h * un / (u - un); dir = cos(pf) * e1 + sin(pf) * e2; return false; }
+    u = un; up = pn;
+  }
+  tr = 0.; return true;
+}
+void main(){
+  vec3 rd = rayDir(gl_FragCoord.xy / uRes * 2. - 1.);
+  vec3 rl = rd, acc = vec3(0.); float tr = 1.;
+  if (uBHon > 0.) {
+    vec3 dl;
+    if (!trace(uBHc, uBHm * rd, acc, tr, dl)) rl = normalize(dl * uBHm);   // Local → world (right-multiply by orthonormal matrix = transpose)
+  }
+  vec3 S = normalize(uSun), col = vec3(0.);
+  float mu = dot(rd, S), a = uAlt, up = 0., od = 0.;
+  bool earth = false;
+  // Earth: shrinks to a speck once warp starts (huge uAlt), skip shading beyond threshold
+  if (a < 30.) {
+    float by = (1. + a) * rd.y, disc = by * by - a * (2. + a), tHit = disc > 0. && rd.y < 0. ? -by - sqrt(disc) : -1.;
+    float hT = rd.y < 0. ? max((1. + a) * sqrt(1. - rd.y * rd.y) - 1., 0.) : a;   // Minimum ray altitude (tangent height)
+    up = exp(-(a - uA0) / 1.6e-3);                                               // Remaining atmosphere overhead (1 at start)
+    od = rd.y < 0. ? exp(-hT / 2.2e-3) : up;
+    // Sky glow: violet dusk and golden sunward glow at low altitude; fades to black higher up, leaving only Earth's atmospheric limb (blue, orange sunward)
+    vec3 low = mix(vec3(.3, .2, .42), vec3(1., .52, .24), pow(max(mu, 0.), 3.));
+    vec3 rim = mix(vec3(.12, .32, 1.), vec3(1., .45, .16), pow(max(mu, 0.), 5.));
+    col = mix(rim * 1.6, low, min(up, 1.)) * od + rim * .08 * exp(-hT / 1.2e-2) * (1. - up);
+    if (tHit > 0.) {
+      earth = true;
+      vec3 P = vec3(0., 1. + a, 0.) + rd * tHit, N = normalize(P);
+      float nl = dot(N, S), day = smoothstep(-.1, .15, nl), fp = tHit * uPix * 2600.;
+      vec3 q = P * 900.;
+      q += vec3(vn(P * 160.), vn(P * 160. + 5.2), vn(P * 160. + 9.7)) * 2.4;
+      float f = 0., w = .5, fr = 1., tw = 0.;
+      fp *= 900. / 2600.;
+      for (int k = 0; k < 6; k++) { float lod = 1. - smoothstep(.3, .7, fp * fr); f += w * mix(.5, vn(q * fr + float(k) * 7.3), lod); tw += w; w *= .52; fr *= 2.07; }
+      f /= tw;
+      float cov = .46 + .34 * (vn(P * 55.) - .5) + .16 * (vn(P * 18. + 2.) - .5) - .14 * min(up, 1.), cl = smoothstep(cov, cov + .2, f);
+      float spec = pow(max(dot(reflect(rd, N), S), 0.), 1600.) * day;
+      vec3 sea = vec3(.01, .028, .07) * (.3 + .7 * day) + vec3(1., .8, .6) * spec * 1.6;
+      vec3 cloud = mix(vec3(1., .68, .55), vec3(1., .93, .86), smoothstep(.05, .45, nl)) * (.1 + 1.05 * day * (.5 + .5 * f));
+      vec3 g = mix(sea, cloud, cl);
+      float vz = max(dot(N, -rd), 0.), hz = exp(-vz * 6.5);                 // Grazing view occluded by atmospheric haze
+      g = mix(g, mix(vec3(.4, .42, .85), vec3(1., .58, .32), pow(max(mu, 0.), 2.)) * (.25 + .9 * day), hz * .8);
+      col = g + rim * .15 * hz;
+    }
+  }
+  if (!earth) {
+    float sd = length(cross(rd, S));
+    vec3 sunC = mix(vec3(1., .93, .85), vec3(1., .6, .32), min(up, 1.));
+    col += step(0., mu) * sunC * (smoothstep(.0072, .0058, sd) * 9. + exp(-sd * 70.) * .7 + exp(-sd * 10.) * .1 * (1. + 2. * min(up, 1.))) * uSunI;
+    col += (stars(rl) + milky(rl)) * uStars * smoothstep(.3, .03, up) * (1. - min(od * 3., 1.) * (1. - up));
+  }
+  col = acc + col * tr;
+  // Warp: blue-white core glow dead ahead with radial streaks rushing outward
+  if (uWarp > 0.) {
+    vec2 q = (gl_FragCoord.xy - .5 * uRes) / uRes.y;
+    float r = length(q), ph = atan(q.y, q.x);
+    float n = vn(vec3(cos(ph) * 40., sin(ph) * 40., log(r + 1e-3) * 2.4 - uWS));
+    col += vec3(.42, .58, 1.) * uWarp * (exp(-r * 16.) * .3 + exp(-r * 3.5) * .06 + smoothstep(.8, .97, n) * .1 * smoothstep(.04, .5, r));
+  }
+  gl_FragColor = vec4(col, uK);
+}`;
+
+// Warp streaks: camera-space line segments flying in from afar (head leading, tail trailing), projecting radially outward from screen center
+export const WARP_VS = `
+attribute vec4 aP;
+uniform float uS, uLen, uZf, uW; uniform vec2 uRes;
+varying vec2 vC; varying float vB; varying float vH; varying vec2 vQ;
+void main(){
+  float z = -uZf + mod(aP.z * uZf + uS, uZf);
+  vec3 h = vec3(aP.y * cos(aP.x), aP.y * sin(aP.x), min(z, -40.)), tl = vec3(h.xy, z - uLen);
+  vec4 ch = projectionMatrix * vec4(h, 1.), ct = projectionMatrix * vec4(tl, 1.);
+  vec2 sh = ch.xy / ch.w * .5 * uRes, st = ct.xy / ct.w * .5 * uRes, dv = sh - st;
+  float L = length(dv);
+  vec2 dir = L > 1e-3 ? dv / L : vec2(1., 0.), nr = vec2(-dir.y, dir.x);
+  vec2 p = mix(sh + dir * uW, st - dir * uW, position.x) + nr * position.y * uW;
+  gl_Position = vec4(p / (.5 * uRes), 0., 1.);
+  vC = position.xy; vQ = p / uRes.y;
+  float zf = -z / uZf;
+  vB = smoothstep(1., .8, zf) * (.3 + .7 * fract(aP.w * 7.31)) * 1.6 / (1. + zf * 4.);
+  vH = aP.w;
+}`;
+export const WARP_FS = `
+uniform float uK;
+varying vec2 vC; varying float vB; varying float vH; varying vec2 vQ;
+void main(){
+  // Interpolation can overshoot 1 causing NaN from negative pow (which turns bloom black); clear the center so ✻ stays visible ahead
+  float a = exp(-vC.y * vC.y * 2.6) * pow(clamp(1. - vC.x, 0., 1.), 1.6) * smoothstep(.05, .22, length(vQ));
+  vec3 c = vH > .82 ? vec3(1., .74, .42) : mix(vec3(.66, .78, 1.), vec3(1.), vH);
+  gl_FragColor = vec4(c * a * vB * uK, 1.);
+}`;
+
+// Golden sparks (burned birds, warp cluster, black hole golden threads): one per molten gold drop, brightness in aGlow
+export const SPARK_VS = `
+attribute float aGlow, aHeat, aSize;
+uniform float uPx, uSz, uSig, uT;
+varying float vG, vR;
+void main(){
+  vec4 mv = modelViewMatrix * vec4(position, 1.);
+  vG = aGlow * (.78 + .22 * sin(uT * 11. + position.x * .17 + position.y * .11));
+  gl_Position = aGlow < .002 ? vec4(2., 2., 2., 1.) : projectionMatrix * mv;
+  vR = aHeat;
+  gl_PointSize = clamp(uSz * uSig * max(aSize, 1.) * uPx / max(1., -mv.z), 2.5, 48.);
+}`;
+export const SPARK_FS = `
+uniform float uRed;
+varying float vG, vR;
+void main(){
+  vec2 p = gl_PointCoord * 2. - 1.;
+  float r2 = dot(p, p);
+  if (r2 > 1.) discard;
+  float core = exp(-r2 * 18.), halo = exp(-r2 * 4.) * (1. - r2);
+  vec3 c = vec3(1., .58, .22) * halo * .9 + vec3(1., .8, .48) * core * 2.6;
+  // Near the black hole: time slows and light redshifts
+  c = mix(c, vec3(1., .2, .06) * (halo * .9 + core * 1.7), uRed * vR);
+  gl_FragColor = vec4(c * vG, 1.);
+}`;
