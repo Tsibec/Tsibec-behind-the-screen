@@ -409,7 +409,7 @@ void main(){
     vec3 base = mix(texture2D(uTerm, vUvS).rgb, texture2D(uAtlas, vUvD).rgb * .93, vFx.x);
     base *= mix(.22, 1., smoothstep(.12, .96, ndv));
     col = base + env * F + glint;
-    float e = vEF.x / max(fwidth(vEF.x), 1e-5);
+    float e = max(vEF.x, 0.) / max(fwidth(vEF.x), 1e-5);
     float line = 1. - smoothstep(.3, 1.25, e), glow = exp(-e * .9);
     col += (line * 1.9 + glow * .3) * vFx.y * (sea ? vec3(.2, .74, 1.) : lin(vec3(1., .72, .5)));
     if (!sea) col += (line * 1.7 + glow * .55) * vFx.z * lin(vec3(.93, .6, .34)) * 1.5;
@@ -435,7 +435,7 @@ void main(){
     vec2 suv = gl_FragCoord.xy / uRes, o = (mat3(viewMatrix) * Ng).xy * (vEF.y > 1.5 ? .025 : mix(.03, .06, ff));
     vec3 tr = vec3(texture2D(uRefr, suv - o).r, texture2D(uRefr, suv - o * 1.1).g, texture2D(uRefr, suv - o * 1.2).b);
     // Outline: a hairline of piped light on the very edge, then a darker band where the view bends off into the deep
-    float e = vEF.x / max(fwidth(vEF.x), 1e-5);
+    float e = max(vEF.x, 0.) / max(fwidth(vEF.x), 1e-5);
     float rimB = vEF.y < 1.5 ? exp(-e * .7) : 0., rimD = vEF.y < 1.5 ? smoothstep(.8, 2.5, e) * (1. - smoothstep(3., 9., e)) : 0.;
     vec3 up = waterCol(vW, vec3(0., 1., 0.));
     vec3 g;
@@ -463,7 +463,7 @@ void main(){
         + SUNC * uGlow * pow(max(dot(-V, uSunA), 0.), 4.) * pow(1. - ndv, 6.) * 1.6) * (1. - .9 * uIn);
       // Backlit feather edges: light comes through the thin outline in gold when the bird is between camera and sun.
       // Only birds big enough on screen (radius > ~10 px) get it, so distant ones stay dark silhouettes
-      float px = 1. / max(fwidth(vEF.x), 1e-5), eR = vEF.y < 1.5 ? vEF.x * px : 99.;
+      float px = 1. / max(fwidth(vEF.x), 1e-5), eR = vEF.y < 1.5 ? max(vEF.x, 0.) * px : 99.;
       fc += SUNC * vec3(1., .6, .3) * uGlow * pow(max(dot(-V, uSunA), 0.), 3.) * (exp(-eR * .6) * 1.8 + exp(-eR * .18) * .2)
         * smoothstep(8., 18., px) * (1. - .9 * uIn);
     }

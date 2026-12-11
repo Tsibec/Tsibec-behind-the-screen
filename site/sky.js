@@ -93,14 +93,16 @@ export function planSky(birds, rng, off) {
     const k = s.sk;
     pieceAt(s, K.S0, o); P[0] = o.x; P[1] = o.y; P[2] = o.z;
     pieceAt(s, K.S0 - .02, o); V[0] = (P[0] - o.x) / .02; V[1] = (P[1] - o.y) / .02; V[2] = (P[2] - o.z) / .02;
-    const f0 = (P[0] - O[0]) * HDIR.x + (P[2] - O[2]) * HDIR.z, r0 = (P[0] - O[0]) * LAT[0] + (P[2] - O[2]) * LAT[2];
-    // Enter cloud base: continue along heading while converging inward
-    const t1 = 12.3 + .32 * rng(), w1 = sp(Math.min(f0 + 250 + 350 * rng(), 2200), r0 * .4 + (rng() - .5) * 700, 2330 + 220 * rng());
-    // Exit cloud top: fan out around the camera
-    const t2 = 13.02 + .36 * rng(), w2 = sp(160 + 3100 * rng(), (rng() < .5 ? -1 : 1) * (450 + 1700 * rng()) - 80, 3900 + 380 * rng());
+    // Climb inside the cloud just above the camera's ascent column, close enough to read as dark silhouettes in the white
+    const t1 = 12.8 + .12 * rng(), w1 = sp(820 + 380 * rng(), -60 + (rng() - .5) * 800, 2330 + 1570 * (t1 - K.IN) / (K.OUT - K.IN) + 260 + 320 * rng());
+    // Burst out of the cloud top just before the camera (OUT), packed in front of it
+    const t2 = K.OUT - .16 + .14 * rng(), w2 = sp(1260 + 700 * rng(), -80 + (rng() - .5) * 900, 4050 + 350 * rng());
+    // River: strung out from below the lens toward the sun; birds that land first lead it, near ones sit low and wide in frame
+    const q = Math.min(1, Math.max(0, (k.t4 - K.FORM0) / 1.1)), e = .7 - .52 * q + .08 * (rng() - .5), ne = 1 - e, wd = 300 * ne + 60;
+    const t3 = K.VISTA - .2 + .2 * rng();
+    const w3 = [QS[0] + (CF[0] - QS[0]) * e + LAT[0] * (rng() - .5) * 2 * wd, QS[1] + (CF[1] - QS[1]) * e - 900 * ne ** 1.5 + (rng() - .5) * wd * .6,
+      QS[2] + (CF[2] - QS[2]) * e + LAT[2] * (rng() - .5) * 2 * wd];
     slotAt(s, k.t4, sl);
-    const t3 = (t2 + k.t4) / 2, e = .45 + .1 * rng();
-    const w3 = [w2[0] + (sl[0] - w2[0]) * e + LAT[0] * (rng() - .5) * 500, w2[1] + (sl[1] - w2[1]) * e + 120 + 260 * rng(), w2[2] + (sl[2] - w2[2]) * e + LAT[2] * (rng() - .5) * 500];
     const s1 = [0, 0, 0, 0, 0, 0], s2 = [0, 0, 0, 0, 0, 0];
     slotAt(s, k.t4 - .01, s1); slotAt(s, k.t4 + .01, s2);
     k.ts = [K.S0, t1, t2, t3, k.t4];
@@ -133,7 +135,8 @@ export function skyBirdAt(s, t, o) {
   // Finish fish→bird morph for late leapers
   const ta = s.lv / 1300, tau = t - s.tr - s.dr;
   o.bird = ss((tau - ta * .45) / (ta * .7)); o.swim = .5 * (1 - o.bird);
-  o.flap = (.75 - .32 * hk) * o.bird;
+  // Glide with wings spread for a beat before the ✻ starts growing
+  o.flap = (.75 - .32 * hk) * o.bird * (1 - .8 * ss((t - K.VISTA + .1) / .15) * (1 - ss((t - K.FORM0 - .05) / .25)));
   // Once formed, random wingbeats sync into waves rippling outward from the center
   o.ph = 10 * t - 3 * Math.max(0, t - k.t4 + .3) + s.sw * (1 - ss((t - k.t4 - .1) / .9)) - k.u * 9 * ss((t - k.t4 - .1) / .9);
   o.sc = 1 + (k.sc - 1) * ss((t - k.t4 + .8) / .9);

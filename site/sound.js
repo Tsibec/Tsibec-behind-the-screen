@@ -80,6 +80,11 @@ export function createSound(ac, out) {
     }],
     // Enter the cloud
     [SK.IN - .15, n => burst(n, 1.1, 'bandpass', 700, .6, .3)],
+    // Flock bursts out of the cloud top ahead of the camera: a rush and a thick flurry of wingbeats, thinning toward the sun
+    [SK.OUT - .14, n => {
+      burst(n, .6, 'highpass', 1100, .7, .32);
+      for (let i = 0; i < 26; i++) { const d = .5 * Math.pow(i / 26, 1.3); burst(n + .03 + d, .05 + .03 * Math.random(), 'bandpass', 800 + 1000 * Math.random(), 1.3, .17 * (1 - d / .7), Math.random() * 1.4 - .7); }
+    }],
   ];
   let last = -1;
   const set = (p, v, n, k) => p.setTargetAtTime(v, n, k);
@@ -96,9 +101,11 @@ export function createSound(ac, out) {
       const hang = bump(t, ST.HANG0 - .15, ST.HANG0 + .05, ST.HANG1, ST.HANG1 + .2);
       set(wG.gain, .5 * bump(t, ST.SPLASH - .05, ST.SPLASH + .25, ST.BREACH - .15, ST.BREACH + .1) * (1 - .6 * hang), n, .05);
       set(wF.frequency, (300 + 90 * Math.sin(t * 1.3)) * (1 - .45 * hang), n, .1);
-      const air = .5 * bump(t, ST.DIVE, ST.DIVE + .3, ST.SPLASH - .05, ST.SPLASH + .05) + .3 * bump(t, ST.BREACH, ST.BREACH + .2, ST.FLY, ST.END)
+      const air0 = .5 * bump(t, ST.DIVE, ST.DIVE + .3, ST.SPLASH - .05, ST.SPLASH + .05) + .3 * bump(t, ST.BREACH, ST.BREACH + .2, ST.FLY, ST.END)
         + .5 * bump(t, SK.IN - .5, SK.IN, SK.OUT, SK.OUT + .5) + .2 * bump(t, SK.OUT, SK.VISTA, SPU.RISE0, SPU.RISE0 + .3)
         + .5 * bump(t, SPU.RISE0, SPU.RISE0 + .4, SPU.DARK - .4, SPU.DARK + .1);
+      // The flock glides for a beat before the ✻ grows: the wind drops away
+      const air = air0 * (1 - .75 * bump(t, SK.VISTA - .12, SK.VISTA + .04, SK.FORM0, SK.FORM0 + .25));
       set(aG.gain, air, n, .05); set(aF.frequency, 500 + 1500 * Math.min(air, 1), n, .08);
       // Chord: enters at sunrise, swells on ascent, opens fully at warp
       const pad = Math.min(1, .5 * ss((t - SK.VISTA) / 1.6) + .3 * ss((t - SPU.RISE0) / 1.2) + .4 * ss((t - SPU.WARP0) / .6));
