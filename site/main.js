@@ -9,7 +9,7 @@ import { T as ST, YS, SUNA, slowmo, createSea, planSea, planCam, setCamTail, sin
 import { SEA_COMMON } from './sea-glsl.js';
 import { CLOUD_BASE, CLOUD_FOG } from './sky-glsl.js';
 import { K as SK, SKY_KEYS, createSky, planSky, skyBirdAt, starPt, STAR } from './sky.js';
-import { U as SPU, createSpace, layoutSpace, riseAt, spaceCam, starFrame, newFrame, sparkPt, igniteTime, tauAt, toWorld, shadowAng, rimPoint, streamBase, BH } from './space.js';
+import { U as SPU, createSpace, layoutSpace, riseAt, spaceCam, starFrame, newFrame, sparkPt, igniteTime, tauAt, toWorld, shadowAng, rimPoint, streamBase, BH, FALL_S } from './space.js';
 import { createSound } from './sound.js';
 import { RaysPass } from './rays.js';
 import { TEXT, SITES, IMAGES, SFX, POSTERS } from './content.js';
@@ -912,7 +912,7 @@ function buildDrops(rng) {
     const vs = Math.min(1, Math.max(0, (.95 - u) / .68 + .06 * (rng() - .5)));
     drops.push({ sk: { k: k.k, u, v: k.v + (rng() - .5) * .22, dz: k.dz + (rng() - .5) * 30, ph: k.ph }, tig: k.tig + .04 * rng(), core, keep: core && rng() < .2,
       // Torn into golden threads: one per spoke (st), outer drops peel off first (tq = scene time, tp = real time); jr/jy/ja give each thread slight thickness and trailing spread
-      st: k.k, tq: SPU.FALL0 + .03 + .5 * vs, tp: 0, jr: (rng() - .5) * .18, jy: (rng() - .5) * .05, ja: (rng() - .5) * .025,
+      st: k.k, tq: SPU.FALL0 + FALL_S * (.03 + .5 * vs), tp: 0, jr: (rng() - .5) * .18, jy: (rng() - .5) * .05, ja: (rng() - .5) * .025,
       r: ringR0 * (.04 + .015 * rng()), tx: 0, ty: 0, ta: 0 });
   }
   drops.forEach((d, i) => {
@@ -934,7 +934,7 @@ function buildDrops(rng) {
 }
 // Golden threads: sparks from the same spoke share one path. Starting from the remaining speck of ✻, they sweep across the black hole's face in disk-local polar coords, then drop and spiral into the disk
 // Angle advances first, height and radius follow, so each thread arcs from upper-left across the shadow down into the lower-right disk; 8 spokes = 8 threads, outer ones sweep wider (completes in AG scene seconds)
-const AG = .55;
+const AG = .55 * FALL_S;
 function streamPt(d, age, out) {
   const [rS, aS, yS, dA] = streamBase(), w = Math.min(1, age / AG), j = d.st;
   const ea = 1 - (1 - w) * (1 - w), ey = w * w * Math.sqrt(w), er = w * w;

@@ -1,5 +1,6 @@
 // Space: ✻ leads the flock into orbit (sky darkens, cloud sea curves into Earth's limb, stars appear) → birds ignite from center outward into golden sparks → warp speed →
-// hard stop: tiny distant black hole bisected by a gold line → black hole swells to fill the screen (✻ holds constant size) → ✻ falls to the rim as time freezes → await the third knock
+// hard stop lands right in front of the black hole: its shadow fills the screen, black and silent, ✻ the only light → camera pulls back, the photon ring slides in from the edges and the disk rises from below,
+// revealing the void was the black hole (✻ holds constant size) → ✻ falls to the rim as time freezes → await the third knock
 // Like sea and sky, purely time-driven (pauses at WAIT before the third knock without consuming timeline)
 import * as THREE from 'three';
 import { FULL_VS } from './sea-glsl.js';
@@ -10,9 +11,9 @@ import { STAR, starPt } from './sky.js';
 // RISE0 ascent starts; OPAQUE space backdrop fully covers sea/clouds (skip drawing them after); DARK sky turns pitch black
 // AIM0 camera pitches up to center ✻; IGN0–IGN1 birds ignite radially into sparks
 // WARP0 warp begins; CUT relocates camera to the black hole at peak warp (only camera-relative elements are visible, hiding the jump); STOP hard-cuts warp
-// APP0–APP1 black hole fills the screen; FALL0–FREEZE ✻ falls to the rim, slowing to a full stop; WAIT holds for the third knock; BANG burst
+// STOP–APP0 hush: camera parked just outside the photon sphere, shadow fills the frame; APP0–APP1 pull back to the final framing; FALL0–FREEZE ✻ falls to the rim, slowing to a full stop; WAIT holds for the third knock; BANG burst
 export const U = { RISE0: 15.5, OPAQUE: 16.05, DARK: 16.6, AIM0: 16.25, IGN0: 16.5, IGN1: 16.8, WARP0: 16.85, CUT: 17.15, STOP: 17.5,
-  APP0: 17.82, APP1: 19.3, FALL0: 18.95, FREEZE: 20.05, WAIT: 20.2, BANG: 20.5 };
+  APP0: 18.1, APP1: 19.3, FALL0: 19.3, FREEZE: 20.05, WAIT: 20.2, BANG: 20.5 };
 const ss = x => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 const ER = 6.371e6, A0 = 1500 / ER;
 // Actual world-space camera climb (added to birds too): only matters while sea and clouds remain visible
@@ -39,8 +40,9 @@ const SW = new THREE.Vector3(), qCut = new THREE.Quaternion(), qf = new THREE.Qu
 const ROLL = -.13;
 const BX = new THREE.Vector3(Math.cos(ROLL), Math.sin(ROLL), 0), BY = new THREE.Vector3(-Math.sin(ROLL), Math.cos(ROLL), 0), BZ = new THREE.Vector3(0, 0, 1);
 export const BH = { m: 60, mat: new THREE.Matrix3().set(BX.x, BX.y, BX.z, BY.x, BY.y, BY.z, BZ.x, BZ.y, BZ.z) };   // World direction → local
-// Camera (local spherical): starts far and nearly edge-on (disk is a thin line) → moves closer, rises, and orbits slightly (disk opens up, back side lenses into an arch over the shadow)
-const R0 = 130, R1 = 21, EL0 = .02, EL1 = .155, AZ0 = -.36, AZ1 = .03;
+// Camera (local spherical): starts inside the disk's inner edge, just outside the photon sphere (shadow wider than the frame, no disk in front) → pulls back,
+// settling slightly above the disk (disk rises from below, back side lenses into an arch over the shadow). DN: early look-down past the hole (radians) so the ring shows at the bottom edge first
+const R0 = 5.2, R1 = 21, EL0 = .3, EL1 = .155, AZ0 = -.2, AZ1 = .03, DN = .42;
 // ✻ hover offset in upper-left (in half-width / half-height units) and outer radius (in half-height units)
 const OX = -.44, OY = .36, SZ = .25;
 const lay = { D: 1, asp: 1, F0: 66, F1: 40, Zf: 1, tf: .36, rim: new THREE.Vector3(), sb: [4, 0, 2, 1] };
@@ -54,18 +56,26 @@ export const toWorld = (x, y, z, out) => {
   return out;
 };
 const tw = [0, 0, 0];
+// A slight creep during the hush lets a sliver of disk glow show at the bottom edge before the real pull-back
+const pullK = t => .05 * ss((t - U.STOP) / (U.APP0 - U.STOP)) + .95 * ss((t - U.APP0) / (U.APP1 - U.APP0));
 function bhCamPos(t, out) {
-  const k = ss((t - U.APP0) / (U.APP1 - U.APP0)), kd = Math.max(0, tauAt(t) - U.APP1);
+  const k = pullK(t), kd = Math.max(0, tauAt(t) - U.APP1);
   const r = Math.exp(Math.log(R0) + (Math.log(R1) - Math.log(R0)) * k) * (1 - .02 * kd);
   const el = EL0 + (EL1 - EL0) * k + .006 * kd, az = AZ0 + (AZ1 - AZ0) * k + .012 * kd;
   toWorld(r * Math.cos(el) * Math.sin(az), r * Math.sin(el), r * Math.cos(el) * Math.cos(az), tw);
   return out.set(tw[0], tw[1], tw[2]);
 }
 const lookQ = (eye, at, q) => q.setFromRotationMatrix(m4.lookAt(eye, at, UP));
+// Look target: below the hole while close (hole sits high in frame, the bottom edge reaches the ring first), easing onto the hole as the camera pulls back
+const tgt = [0, 0, 0];
+function bhTarget(t, eye, out) {
+  const d = eye.distanceTo(SW), dn = DN * Math.pow(1 - pullK(t), 2);
+  return out.copy(SW).addScaledVector(BY, -d * Math.tan(dn));
+}
 const skyCenter = (t, out) => out.set(STAR.CF[0], STAR.CF[1] + riseAt(t) * 1.12, STAR.CF[2]);
 // Angular radius of the shadow viewed from distance r (in M)
 export const shadowAng = r => Math.asin(Math.min(1, 3 * Math.sqrt(3) / r * Math.sqrt(Math.max(0, 1 - 2 / r))));
-const fovAt = t => lay.F0 + (lay.F1 - lay.F0) * ss((t - U.APP0) / (U.APP1 - U.APP0));
+const fovAt = () => lay.F1;
 // Called once after the 3x3 grid layout: SW is black hole position; fit adapts landscape FOV to the current aspect ratio
 export function layoutSpace(sw, D, W, H, fit) {
   SW.copy(sw); lay.D = D; lay.asp = W / H;
@@ -73,7 +83,7 @@ export function layoutSpace(sw, D, W, H, fit) {
   // Black hole scale: final camera sits at R1·m; ✻ hovers at Zf ahead of camera (40% of black hole distance)
   BH.m = .22 * Math.min(W, H);
   lay.Zf = .4 * R1 * BH.m;
-  lookQ(bhCamPos(U.CUT, va), SW, qCut);
+  bhCamPos(U.CUT, va); lookQ(va, bhTarget(U.CUT, va, vb), qCut);
   // Final resting point of ✻: from the frozen camera, along ✻'s direction just inside the shadow edge (objects inside the photon sphere appear within the shadow rim), at closest approach to the black hole
   const C = bhCamPos(U.FREEZE, vb), th = shadowAng(C.distanceTo(SW) / BH.m) * .94;
   lookQ(C, SW, qf);
@@ -100,7 +110,7 @@ export function spaceCam(t, base, out) {
     if (w > 0) out.quat.slerp(qCut, w);
   } else {
     bhCamPos(t, out.pos);
-    lookQ(out.pos, SW, out.quat);
+    lookQ(out.pos, bhTarget(t, out.pos, va), out.quat);
   }
   // FOV: flares wide entering warp, settles at F0; tightens to F1 as the black hole swells
   out.fov = t < U.STOP
@@ -117,7 +127,9 @@ export function starFrame(t, base, cam, F) {
   if (F.wc <= 0) return F;
   const kw = ss((t - U.WARP0) / (U.STOP - U.WARP0)), tanH = Math.tan(cam.fov * Math.PI / 360);
   // Distance from camera: sky distance → hover distance (tracks FOV narrowing to hold screen size); surges far ahead at warp onset
-  const zs = va.distanceTo(vb.set(base.p[0], base.p[1] + riseAt(t), base.p[2])), zl = lay.Zf * lay.tf / tanH;
+  // Close to the hole the hover distance shrinks with the camera distance so ✻ stays in front of the shadow (sizes scale with it, screen size unchanged)
+  const zk = Math.min(1, .45 * cam.pos.distanceTo(SW) / lay.Zf);
+  const zs = va.distanceTo(vb.set(base.p[0], base.p[1] + riseAt(t), base.p[2])), zl = lay.Zf * zk * lay.tf / tanH;
   const kick = ss((t - U.WARP0) / .22) * (1 - ss((t - U.WARP0 - .22) / (U.STOP - U.WARP0 - .3)));
   const Z = (zs + (zl - zs) * kw) * (1 + 1.5 * kick);
   va.set(1, 0, 0).applyQuaternion(cam.quat); F.ex[0] = va.x; F.ex[1] = va.y; F.ex[2] = va.z;
@@ -129,19 +141,22 @@ export function starFrame(t, base, cam, F) {
   F.cc[1] = cam.pos.y + F.ez[1] * Z + F.ex[1] * ox + F.ey[1] * oy;
   F.cc[2] = cam.pos.z + F.ez[2] * Z + F.ex[2] * ox + F.ey[2] * oy;
   F.sig = F.sigH = 1 + (SZ * zl * tanH / (.95 * STAR.RS) - 1) * kw;
-  // Infall: accelerates then slows down approaching the rim, shrinking to a single speck
+  // Infall: accelerates then slows down approaching the rim. Holds its screen size while the spokes peel off into threads (scale grows with depth), then the core shrinks to a single speck
   const x = Math.min(1, Math.max(0, (t - U.FALL0) / (U.FREEZE - U.FALL0)));
   if (x > 0) {
     const pf = (1 - Math.pow(1 - x, 3)) * ss(x / .3);
     F.pf = pf;
     F.cc[0] += (lay.rim.x - F.cc[0]) * pf; F.cc[1] += (lay.rim.y - F.cc[1]) * pf; F.cc[2] += (lay.rim.z - F.cc[2]) * pf;
-    F.sig *= 1 - .985 * ss(pf * 1.05);
+    const dz = (F.cc[0] - cam.pos.x) * F.ez[0] + (F.cc[1] - cam.pos.y) * F.ez[1] + (F.cc[2] - cam.pos.z) * F.ez[2];
+    F.sig *= Math.max(1, dz / Z) * (1 - .985 * ss((x - .2) / .65));
   }
   // Spins partially during warp; turns slowly while hovering, stops when time freezes
   F.spin = 1.2 * kw + .45 * Math.max(0, tauAt(t) - U.STOP);
   return F;
 }
 export const rimPoint = () => lay.rim;
+// Infall length relative to the original 1.1 s: scene-time offsets of the golden threads scale with it so the frozen tableau keeps its shape
+export const FALL_S = (U.FREEZE - U.FALL0) / 1.1;
 export const newFrame = () => ({ cs: [0, 0, 0], cc: [0, 0, 0], ex: [1, 0, 0], ey: [0, 1, 0], ez: [0, 0, -1], wc: 0, sig: 1, sigH: 1, spin: 0, pf: 0 });
 const tmp = [0, 0, 0, 0, 0, 0];
 // World position of the k-th spark on ✻ (wobble uses scene time so it halts when time freezes)

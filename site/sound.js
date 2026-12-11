@@ -111,8 +111,8 @@ export function createSound(ac, out) {
       // Hard cut
       set(bed.gain, live ? 1 : 0, n, live ? .02 : .004);
       // Sub drone: enters after hard stop, swells with the black hole, pitches down to silence as time freezes
-      // Brief true silence right after the cut, then creeps up from below (much quieter than warp, audible on headphones)
-      const sv = live ? .13 * bump(t, ST.HANG0 - .15, ST.HANG0 + .1, ST.FISH1 - .2, ST.FISH1 + .4) : t >= T_RES ? 0 : .34 * ss((t - SPU.STOP - .12) / 1.4) * (1 - ss((t - SPU.FALL0 - .2) / (SPU.FREEZE - SPU.FALL0 - .1)));
+      // True silence through the hush after the cut, then creeps up from below as the camera pulls back (much quieter than warp, audible on headphones)
+      const sv = live ? .13 * bump(t, ST.HANG0 - .15, ST.HANG0 + .1, ST.FISH1 - .2, ST.FISH1 + .4) : t >= T_RES ? 0 : .34 * ss((t - SPU.APP0 + .05) / 1.1) * (1 - ss((t - SPU.FALL0 - .2) / (SPU.FREEZE - SPU.FALL0 - .1)));
       set(sG.gain, sv, n, .06);
       const sf = 38 + 10 * ss((t - SPU.APP0) / 1.4) - 26 * ss((t - SPU.FALL0) / (SPU.FREEZE - SPU.FALL0));
       set(sub.frequency, sf, n, .05); set(sub2.frequency, sf * 2, n, .05);
