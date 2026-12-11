@@ -82,3 +82,23 @@ export function makeRGNoise(N = 256) {
   tex.generateMipmaps = false; tex.needsUpdate = true;
   return tex;
 }
+
+// Seabed heightfield baked once: R height above the seabed base, G rock mask. One texel = FLOOR_D / N units, tile centered under the school
+export const FLOOR_D = 12400;
+export function makeFloorTex(N = 512) {
+  const dune = tileNoise(N, [4, 8, 16, 32], 13), rock = tileNoise(N, [5, 10, 20, 40], 29), crag = tileNoise(N, [20, 40, 80, 160], 47);
+  const data = new Uint16Array(N * N * 4), sm = (a, b, x) => { const k = Math.max(0, Math.min(1, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const i = y * N + x, dx = (x / N - .5) * FLOOR_D, dz = (y / N - .5) * FLOOR_D;
+    // Sandy clearing under the school; pinnacles only rise beyond it
+    // Rock noise read rotated a quarter turn so its biggest cluster stands ahead of the camera, toward the sun
+    const r = sm(.46, .74, rock[x * N + (N - y) % N]) * (.25 + .75 * sm(1100, 2600, Math.hypot(dx, dz)));
+    const h = (dune[i] - .5) * 380 + r * r * (900 + 900 * crag[i]);
+    data[i * 4] = THREE.DataUtils.toHalfFloat(h); data[i * 4 + 1] = THREE.DataUtils.toHalfFloat(r);
+  }
+  const tex = new THREE.DataTexture(data, N, N, THREE.RGBAFormat, THREE.HalfFloatType);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.magFilter = tex.minFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false; tex.needsUpdate = true;
+  return tex;
+}

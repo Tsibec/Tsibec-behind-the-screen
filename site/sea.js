@@ -1,8 +1,8 @@
 // Sea: dive through the breach → shards sink through god rays → morph into glass fish and school → spiral up and breach the surface, leaping into birds flying toward the sunrise ✻
 // All positions are pure functions of time (t = seconds since first knock, simT = bullet time clock), so freeze-frame and seeking need no per-frame integration
 import * as THREE from 'three';
-import { makeSeaTex } from './sea-tex.js';
-import { SEA_BG_FS, SHAFT_FS, FULL_VS, BUBBLE_VS, BUBBLE_FS, SNOW_VS, SNOW_FS } from './sea-glsl.js';
+import { makeSeaTex, makeFloorTex, FLOOR_D } from './sea-tex.js';
+import { SEA_BG_FS, SHAFT_FS, FULL_VS, BUBBLE_VS, BUBBLE_FS, SNOW_VS, SNOW_FS, FOAM_VS, FOAM_FS } from './sea-glsl.js';
 
 export const YS = 1100;   // Sea surface height (screen center is 1100 units underwater)
 export const T = { BURST: .4, DIVE: 1.8, SPLASH: 2.4, FISH0: 5, FISH1: 5.9, RISE: 7.6, BREACH: 10, FLY: 11.2, END: 11.9 };
@@ -249,21 +249,29 @@ export function buildBubbles(shards, P, simAt, rng, fish) {
       Math.cos(a) * sp, Math.sin(a) * sp * .7 + 60 * rng(), -60 - 240 * rng(), big ? 14 + 12 * rng() : 1.5 + 9 * Math.pow(rng(), 2.4), .7 + 1.1 * rng(), 2.5);
   }
   // Breaching fish: kick up backlit spray droplets (simT differs from real time by a constant after the dive)
-  const t2 = T.DIVE + .5, s2 = simAt(t2);
+  // Each breach throws a crown (a ring of droplets flung outward and up) plus a column dragged up behind the tail,
+  // and leaves a foam ring spreading on the surface
+  const t2 = T.DIVE + .5, s2 = simAt(t2), F = [];
   fish.forEach(s => {
     if (s.stay) return;
-    const lt = s.tr + s.dr, [hx, hz] = leapV(s, lt), st = s2 + lt - t2, nd = s.hl > 28 ? 9 : 5;
-    for (let k = 0; k < nd; k++) {
-      const a = rng() * TAU, sp = 40 + 150 * rng(), up = s.lv * (.25 + .55 * rng());
-      add(P0[0] + Math.cos(a) * s.hl * .4, YS + 3, P0[2] + Math.sin(a) * s.hl * .4, st + .05 * rng(),
-        hx * .45 + Math.cos(a) * sp, up, hz * .45 + Math.sin(a) * sp, 2 + 3.5 * rng(), .55 + .5 * rng(), 1.3, 1);
+    const lt = s.tr + s.dr, [hx, hz] = leapV(s, lt), st = s2 + lt - t2, big = s.hl > 28, nc = big ? 22 : 12, nk = big ? 10 : 5;
+    for (let k = 0; k < nc; k++) {
+      const a = (k + rng() * .6) / nc * TAU, sp = 90 + 170 * rng(), up = s.lv * (.22 + .3 * rng());
+      add(P0[0] + Math.cos(a) * s.hl * .5, YS + 3, P0[2] + Math.sin(a) * s.hl * .5, st + .04 * rng(),
+        hx * .3 + Math.cos(a) * sp, up, hz * .3 + Math.sin(a) * sp, 1.6 + 3 * rng(), .5 + .45 * rng(), 1.3, 1);
     }
+    for (let k = 0; k < nk; k++) {
+      const a = rng() * TAU, sp = 20 + 60 * rng(), up = s.lv * (.45 + .4 * rng());
+      add(P0[0] + Math.cos(a) * s.hl * .2, YS + 3, P0[2] + Math.sin(a) * s.hl * .2, st + .03 + .1 * rng(),
+        hx * .5 + Math.cos(a) * sp, up, hz * .5 + Math.sin(a) * sp, 2.5 + 3.5 * rng(), .6 + .5 * rng(), 1.3, 1);
+    }
+    F.push(P0[0], P0[2], st, s.hl * (.8 + .4 * rng()));
   });
   const n = B.length, A = new Float32Array(n * 4), Bv = new Float32Array(n * 4), C = new Float32Array(n * 4);
   B.forEach((b, i) => {
     A.set([b[0], b[1], b[2], b[3]], i * 4); Bv.set([b[4], b[5], b[6], b[7]], i * 4); C.set([b[8], b[9], b[10], b[11]], i * 4);
   });
-  return { n, A, B: Bv, C };
+  return { n, A, B: Bv, C, foam: new Float32Array(F) };
 }
 
 // ———————— GL: sea backdrop, light shafts, marine snow, bubbles ————————
@@ -271,18 +279,24 @@ export function createSea(renderer, scene, W, H, DPR) {
   const shaftRT = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
   const U = {
     uYs: { value: YS }, uWall: { value: 1 }, uSunW: { value: SUNW }, uSunA: { value: SUNA }, uSeaT: { value: 0 }, uGlow: { value: 1 },
-    uNoise: { value: makeSeaTex() }, uShaft: { value: shaftRT.texture }, uRes: { value: new THREE.Vector2() },
+    uNoise: { value: makeSeaTex() }, uFloor: { value: makeFloorTex() }, uFloorD: { value: FLOOR_D }, uShaft: { value: shaftRT.texture }, uRes: { value: new THREE.Vector2() },
     uInvProj: { value: new THREE.Matrix4() }, uCamMat: { value: new THREE.Matrix4() }, uLens: { value: new THREE.Vector2(30, 30) },
     uStarAng: { value: .085 }, uSunK: { value: 1 }, uHaze: { value: 9000 },
   };
   const tri = () => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)); return g; };
   const bg = new THREE.Mesh(tri(), new THREE.ShaderMaterial({ uniforms: U, vertexShader: FULL_VS, fragmentShader: SEA_BG_FS, depthTest: false, depthWrite: false }));
   bg.frustumCulled = false; bg.renderOrder = -10; scene.add(bg);
+  // Half-res copy of the backdrop (water, seabed, surface, shafts, clouds): glass fish and shards sample it to show what lies behind them
+  const refrRT = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
+  U.uRefr = { value: refrRT.texture };
+  const refrScene = new THREE.Scene(), refrMesh = new THREE.Mesh(bg.geometry, bg.material);
+  refrMesh.frustumCulled = false; refrScene.add(refrMesh);
+  const fullRes = new THREE.Vector2(), halfRes = new THREE.Vector2();
   const shaftU = { ...U, uSRes: { value: new THREE.Vector2(1, 1) } };
   const shaftScene = new THREE.Scene(), shaftMesh = new THREE.Mesh(tri(), new THREE.ShaderMaterial({ uniforms: shaftU, vertexShader: FULL_VS, fragmentShader: SHAFT_FS, depthTest: false, depthWrite: false }));
   shaftMesh.frustumCulled = false; shaftScene.add(shaftMesh);
 
-  const NS = W < 700 ? 1400 : 2600, sp = new Float32Array(NS * 3), sr = new Float32Array(NS * 4);
+  const NS = W < 700 ? 2600 : 4800, sp = new Float32Array(NS * 3), sr = new Float32Array(NS * 4);
   for (let i = 0; i < NS * 3; i++) sp[i] = Math.random() * 2400;
   for (let i = 0; i < NS * 4; i++) sr[i] = Math.random();
   const sg = new THREE.BufferGeometry();
@@ -295,13 +309,18 @@ export function createSea(renderer, scene, W, H, DPR) {
   const bubbles = new THREE.Points(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ uniforms: bubU, vertexShader: BUBBLE_VS, fragmentShader: BUBBLE_FS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
   bubbles.frustumCulled = false; bubbles.renderOrder = 6; scene.add(bubbles);
 
+  const foamU = { ...U, uSimT: bubU.uSimT, uPx: bubU.uPx };
+  const foam = new THREE.Points(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ uniforms: foamU, vertexShader: FOAM_VS, fragmentShader: FOAM_FS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  foam.frustumCulled = false; foam.renderOrder = 5; scene.add(foam);
+
   const sea = {
-    U, bg, snow, bubbles,
-    set on(v) { bg.visible = snow.visible = bubbles.visible = v; },
+    U, bg, snow, bubbles, foam,
+    set on(v) { bg.visible = snow.visible = bubbles.visible = foam.visible = v; },
     resize(w, h, dpr) {
       U.uRes.value.set(Math.round(w * dpr), Math.round(h * dpr));
       const sw = Math.max(1, Math.round(w * dpr / 4)), sh = Math.max(1, Math.round(h * dpr / 4));
       shaftRT.setSize(sw, sh); shaftU.uSRes.value.set(sw, sh);
+      halfRes.set(Math.max(1, Math.round(w * dpr / 2)), Math.max(1, Math.round(h * dpr / 2))); refrRT.setSize(halfRes.x, halfRes.y);
       U.uLens.value.set(30 * w / h, 30);
       bubU.uMaxPt.value = h * dpr * .3;
     },
@@ -310,6 +329,10 @@ export function createSea(renderer, scene, W, H, DPR) {
       g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(b.n * 3), 3));
       g.setAttribute('aA', new THREE.BufferAttribute(b.A, 4)); g.setAttribute('aB', new THREE.BufferAttribute(b.B, 4)); g.setAttribute('aC', new THREE.BufferAttribute(b.C, 4));
       bubbles.geometry.dispose(); bubbles.geometry = g;
+      const n = b.foam.length / 4, f = new THREE.BufferGeometry();
+      f.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+      f.setAttribute('aF', new THREE.BufferAttribute(b.foam, 4));
+      foam.geometry.dispose(); foam.geometry = f;
     },
     // Per frame: update camera matrices and clocks; render low-res light shafts first
     frame(camera, time, simT, h, dpr) {
@@ -321,6 +344,12 @@ export function createSea(renderer, scene, W, H, DPR) {
       const f = new THREE.Vector3(); camera.getWorldDirection(f);
       snowU.uCen.value.copy(camera.position).addScaledVector(f, 1100);
       renderer.setRenderTarget(shaftRT); renderer.render(shaftScene, camera); renderer.setRenderTarget(null);
+    },
+    // After clouds are rendered: draw the backdrop at half res for the glass to refract
+    refract(camera) {
+      fullRes.copy(U.uRes.value); U.uRes.value.copy(halfRes);
+      renderer.setRenderTarget(refrRT); renderer.render(refrScene, camera); renderer.setRenderTarget(null);
+      U.uRes.value.copy(fullRes);
     },
   };
   sea.resize(W, H, DPR);

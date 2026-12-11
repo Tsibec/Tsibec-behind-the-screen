@@ -1,6 +1,6 @@
-// Everything this page says and shows lives here: the terminal script, the nine tiles and their posters.
+// Everything this page says and shows lives here, in English and Chinese: the terminal script, the nine tiles and their posters.
 // The engine (main.js and the scene files) never changes per site. To make the page yours, edit this file,
-// the nine links in index.html, and nothing else.
+// the nine links in index.html, and nothing else. Drop a language by deleting it from LANGS, TEXTS and TILES.
 //
 // Each poster is drawn once into a 512 x 512 square of a canvas atlas, using system fonts only.
 // Keep the top-left 80 x 80 corner quiet: the engine draws the tile number there.
@@ -19,35 +19,88 @@ function mulberry32(a) {
 }
 function rr(c, x, y, w, h, r) { c.beginPath(); c.roundRect(x, y, w, h, r); }
 
-export const TEXT = {
-  name: '✻ Claude', model: 'Opus 5.5 · guide mode', dir: '~/Tsibec',
-  ask: "Heard there's something behind the screen?",
-  answer: ['Yep. Nine sites, all right back here.', 'Give it a knock.'],
-  think: 'Pondering…',
-  cracked: 'It cracked. Knock again.',
-  say: "It's right behind this. One more knock.",
-  hint: ['Click anywhere, or press Enter', 'Tap anywhere'],          // [mouse, touch]
-  sound: { lead: 'Headphones on, sound up, then knock', leadOn: 'Sound is on. Knock on the screen.', on: 'Sound: on', off: 'Sound: off' },
-  pick: ['Pick one and click to break it open.<small>1–9 opens a tile, arrow keys move, Enter goes</small>',
-    'Pick one and tap to break it open.<small>Coded alongside Claude, Gemini and ChatGPT</small>'],
-};
+// Language: ?lang=zh|en wins, then the visitor's own pick from the language button, then the browser's language list.
+const LANGS = ['en', 'zh'];
+function pickLang() {
+  const q = new URLSearchParams(location.search).get('lang');
+  if (LANGS.includes(q)) return q;
+  try { const s = localStorage.getItem('bts-lang'); if (LANGS.includes(s)) return s; } catch (e) { /* storage blocked */ }
+  for (const l of navigator.languages || [navigator.language || '']) {
+    const k = l.toLowerCase().split('-')[0];
+    if (LANGS.includes(k)) return k;
+  }
+  return 'en';
+}
+export const LANG = pickLang();
 
-// [name, one line shown under the grid, the color that floods the screen on the way out]
-export const SITES = [
-  ['Fluid & Shinjuku', 'WebGL fluid toy + neon rain corridor with live audio synthesis', '#140b24'],
-  ['Dopamine Schedule', 'Timetable & spaced-repetition study app with WebGL showcase', '#0d1b3e'],
-  ['Desktop Companion', 'Borderless Swift macOS companion watching AI quota limits', '#fff3f6'],
-  ['Drop', 'Cross-device clipboard & file relay on Cloudflare Workers + R2', '#0b192c'],
-  ['Skill Showcase', 'Zero-dependency interactive guide for building agent skills', '#1e1b18'],
-  ['QuickBall', 'Zero-permission pure Java Android floating shortcut ball', '#10251c'],
-  ['Quota Log', 'Claude Code plugin logging 5h & weekly usage limits to CSV', '#231f20'],
-  ['Chat Exporters', 'macOS menu bar apps exporting Claude & ChatGPT logs cleanly', '#1a2436'],
-  ['Make your own', 'Fork it on GitHub and put your nine links here', '#1f1e1c'],
-];
+const TEXTS = {
+  en: {
+    name: '✻ Claude', model: 'Opus 5.5 · guide mode', dir: '~/Tsibec',
+    ask: "Heard there's something behind the screen?",
+    answer: ['Yep. Nine sites, all right back here.', 'Give it a knock.'],
+    think: 'Pondering…',
+    cracked: 'It cracked. Knock again.',
+    say: "It's right behind this. One more knock.",
+    hint: ['Click anywhere, or press Enter', 'Tap anywhere'],          // [mouse, touch]
+    sound: { lead: 'Headphones on, sound up, then knock', leadOn: 'Sound is on. Knock on the screen.', on: 'Sound: on', off: 'Sound: off' },
+    pick: ['Pick one and click to break it open.<small>1–9 opens a tile, arrow keys move, Enter goes</small>',
+      'Pick one and tap to break it open.<small>Coded alongside Claude, Gemini and ChatGPT</small>'],
+    // Page chrome outside the canvas. other: the language button, which switches to the other language.
+    ui: { html: 'en', title: 'Behind the Screen', brand: 'Behind the Screen', skip: 'Skip', again: 'Knock again', grid: 'Nine links',
+      other: ['zh', '中文'], sndW: '116px',
+      sr: "Claude, in guide mode. You ask: Heard there's something behind the screen? Claude: Yep. Nine sites, all right back here. Give it a knock." },
+  },
+  zh: {
+    name: '✻ 小克 Claude', model: 'Opus 5.5 · 带路模式', dir: '~/Tsibec',
+    ask: '听说屏幕后面还有东西？',
+    answer: ['有。这个页面的主人做的九样东西，全在这后面。', '敲一下试试。'],
+    think: '琢磨中…',
+    cracked: '裂了。再敲一下。',
+    say: '就在这后面。再敲一下。',
+    hint: ['点哪儿都行，或者按回车', '点哪儿都行'],
+    sound: { lead: '戴上耳机、开声音再敲', leadOn: '声音已开，敲屏幕吧', on: '声音：开', off: '声音：关' },
+    pick: ['挑一个，点它就敲开<small>按 1–9 直接开，方向键挪，回车打开</small>',
+      '挑一个，点它就敲开<small>代码是小克、哈基米和鸡屁踢陪着一起写的</small>'],
+    ui: { html: 'zh-CN', title: '屏幕后面', brand: '屏幕后面', skip: '跳过', again: '再敲一次', grid: '九个入口',
+      other: ['en', 'EN'], sndW: '98px',
+      sr: '小克 Claude，带路模式。你问：听说屏幕后面还有东西？小克：有。这个页面的主人做的九样东西，全在这后面。敲一下试试。' },
+  },
+};
+export const TEXT = TEXTS[LANG];
+
+// The nine tiles, in grid order: [name, one line shown under the grid] per language, plus the color that floods the screen on the way out.
+// The links themselves are the nine <a> in index.html, the same for every language.
+const TILES = {
+  en: [
+    ['Fluid & Shinjuku', 'WebGL fluid toy + neon rain corridor with live audio synthesis'],
+    ['Dopamine Schedule', 'Timetable & spaced-repetition study app with WebGL showcase'],
+    ['Desktop Companion', 'Borderless Swift macOS companion watching AI quota limits'],
+    ['Drop', 'Cross-device clipboard & file relay on Cloudflare Workers + R2'],
+    ['Skill Showcase', 'Zero-dependency interactive guide for building agent skills'],
+    ['QuickBall', 'Zero-permission pure Java Android floating shortcut ball'],
+    ['Quota Log', 'Claude Code plugin logging 5h & weekly usage limits to CSV'],
+    ['Chat Exporters', 'macOS menu bar apps exporting Claude & ChatGPT logs cleanly'],
+    ['Make your own', 'Fork it on GitHub and put your nine links here'],
+  ],
+  zh: [
+    ['流体实验室 · 新宿', 'WebGL 流体玩具，加一条霓虹雨夜长廊，声音现场合成'],
+    ['多巴胺课程表', '课程表＋间隔复习刷题，带一个 WebGL 展示页'],
+    ['薰子桌宠', 'Swift 写的无边框 Mac 桌宠，顺便盯着 AI 额度'],
+    ['随手传', '手机电脑互传文字、图片和文件，跑在 Cloudflare 上'],
+    ['Skill 速查卡', '零依赖的交互式指南：教你给 AI 写 skill'],
+    ['快捷球', '纯 Java 写的安卓悬浮球，一个权限都不要'],
+    ['额度记录', 'Claude Code 插件：把 5 小时和每周额度记进表格'],
+    ['聊天记录导出', 'Mac 菜单栏小应用，把 Claude 和 ChatGPT 的记录干净导出'],
+    ['做一个你自己的', '去 GitHub 拷一份，换上你自己的九个链接'],
+  ],
+};
+const FLOOD = ['#140b24', '#0d1b3e', '#fff3f6', '#0b192c', '#1e1b18', '#10251c', '#231f20', '#1a2436', '#1f1e1c'];
+export const SITES = TILES[LANG].map(([name, line], i) => [name, line, FLOOD[i]]);
 
 // Images the posters may draw, loaded before the atlas is painted: { key: 'img/file.webp' }
 export const IMAGES = {};
-// Recorded sound effects in sfx/<name>.mp3. Empty: the engine synthesizes them live.
+// One-shot effects (crack, shatter, ignite, boom) loaded from sfx/<name>.mp3. Empty: those moments get no one-shot,
+// only the live score from sound.js.
 export const SFX = [];
 
 // ———— poster helpers ————

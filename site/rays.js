@@ -1,4 +1,4 @@
-// God rays: stretch bright regions (sun corona, lit cloud rims) radially toward the sun, leaving dark shafts behind occluding birds
+// God rays: stretch the sun's bright core radially toward the sun, leaving dark shafts behind occluding birds
 // Quarter-res: threshold bright pixels, then two radial blur passes toward the sun (long + short for smooth shafts)
 import * as THREE from 'three';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
@@ -12,7 +12,8 @@ void main(){
     + texture2D(tDiffuse, vUv + uTexel * vec2(-.75, .75)).rgb + texture2D(tDiffuse, vUv + uTexel * vec2(.75, .75)).rgb) * .25;
   float l = dot(c, vec3(.3, .55, .15));
   vec2 d = (vUv - uSun) * vec2(uAsp, 1.);
-  gl_FragColor = vec4(c * smoothstep(.3, 1.1, l) * exp(-dot(d, d) * .8), 1.);
+  // Source = only the hottest core around the sun, so birds crossing it cut sharp dark gaps into the beams
+  gl_FragColor = vec4(c * smoothstep(.5, 1.6, l) * exp(-dot(d, d) * 2.5), 1.);
 }`;
 const BLUR_FS = `
 uniform sampler2D tSrc; uniform vec2 uSun; uniform float uLen;

@@ -8,7 +8,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { T as ST, YS, SUNA, slowmo, createSea, planSea, planCam, setCamTail, sinkAt, cloudAt, pieceAt, headQ, qSlerp, seaCam, buildBubbles, FISH, BIRD, FISH_CX } from './sea.js';
 import { SEA_COMMON } from './sea-glsl.js';
 import { CLOUD_BASE, CLOUD_FOG } from './sky-glsl.js';
-import { K as SK, SKY_KEYS, createSky, planSky, skyBirdAt } from './sky.js';
+import { K as SK, SKY_KEYS, createSky, planSky, skyBirdAt, starPt, STAR } from './sky.js';
 import { U as SPU, createSpace, layoutSpace, riseAt, spaceCam, starFrame, newFrame, sparkPt, igniteTime, tauAt, toWorld, shadowAng, rimPoint, streamBase, BH } from './space.js';
 import { createSound } from './sound.js';
 import { RaysPass } from './rays.js';
@@ -19,6 +19,8 @@ const qs = new URLSearchParams(location.search);
 const REDUCE = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const HOVER = matchMedia('(hover: hover)').matches;
 const DPR = Math.min(window.devicePixelRatio || 1, 2);
+// WebGL render scale (drawing-buffer pixels per CSS pixel); lowered on weak GPUs by probeTier. The 2D terminal keeps DPR
+let RS = DPR;
 const TAU = Math.PI * 2;
 const MONO = '"SF Mono", ui-monospace, Menlo, Consolas, "PingFang SC", "Microsoft YaHei", monospace';
 
@@ -333,6 +335,7 @@ const SHARD_VS = `
 attribute vec3 aDstL; attribute vec3 aBirdL; attribute vec3 aNS; attribute vec3 aND; attribute vec2 aUvS; attribute vec2 aUvD; attribute vec2 aEF; attribute float aId;
 uniform highp sampler2D uState;
 varying vec3 vN; varying vec3 vW; varying vec2 vUvS; varying vec2 vUvD; varying vec2 vEF; varying vec4 vFx; varying vec2 vHeat; varying float vFish;
+varying vec2 vLoc; varying vec3 vAx; varying vec3 vAy;
 vec3 qrot(vec4 q, vec3 v){ return v + 2. * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 void main(){
   int id = int(aId + .5);
@@ -355,12 +358,14 @@ void main(){
   vec3 wp = s0.xyz + qrot(q, lp);
   vN = qrot(q, n);
   vW = wp; vUvS = aUvS; vUvD = aUvD; vEF = aEF; vHeat = s3.yz; vFish = s0.w;
+  vLoc = vec2(xn, yn); vAx = qrot(q, vec3(1., 0., 0.)); vAy = qrot(q, vec3(0., 1., 0.));
   gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.);
 }`;
 
 const SHARD_FS = SEA_COMMON + CLOUD_BASE + CLOUD_FOG + `
-uniform sampler2D uTerm; uniform sampler2D uAtlas; uniform vec3 uStarW; uniform float uIgnite; uniform float uSeaOn;
+uniform sampler2D uTerm; uniform sampler2D uAtlas; uniform vec3 uStarW; uniform float uIgnite; uniform float uSeaOn; uniform sampler2D uRefr;
 varying vec3 vN; varying vec3 vW; varying vec2 vUvS; varying vec2 vUvD; varying vec2 vEF; varying vec4 vFx; varying vec2 vHeat; varying float vFish;
+varying vec2 vLoc; varying vec3 vAx; varying vec3 vAy;
 vec3 lin(vec3 c){ return pow(c, vec3(2.2)); }
 float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3. - 2. * f);
@@ -391,6 +396,8 @@ void main(){
     env = air ? skyCol(R) * .7 : waterCol(vW, R) * 1.7;
     rl = max(dot(R, Ld), 0.);
     glint = Lc * (pow(rl, 90.) * 7. + pow(rl, 10.) * .35);
+    // Inside the cloud on the climb there is no open sky or sun to mirror
+    if (air) { env *= 1. - .8 * uIn; glint *= 1. - .9 * uIn; }
   } else {
     float g1 = pow(max(dot(R, normalize(vec3(-.4, .72, .56))), 0.), 160.);
     float g2 = pow(max(dot(R, normalize(uStarW - vW)), 0.), 48.) * ig;
@@ -411,13 +418,53 @@ void main(){
   } else {
     col = cool * .07 + env * .7 + F * cool * .35 + glint * .8 + warm * .12 * ig;
   }
-  if (sea) {
+  if (sea && !air) {
+    // Underwater glass. Fish are cut crystal: a ridge down the spine and ~6 facets along the body, each tilting the normal
+    // so refraction and glints break up facet by facet. Shards stay flat panes (the screen they came from)
+    float ff = vFish * vFish;
+    vec3 Ng = N;
+    if (vEF.y < 1.5 && ff > .01) {
+      vec2 c = floor(vec2(vLoc.x * 3.2 + vLoc.y * 1.3, vLoc.y * 3.4 - vLoc.x * .9));
+      vec2 tl = vec2(hash(c) - .5, hash(c + 17.3) - .5) * .7 + vec2(0., sign(vLoc.y) * .38);
+      Ng = normalize(N + (vAx * tl.x + vAy * tl.y) * ff);
+    }
+    vec3 Rg = reflect(-V, Ng);
+    float Fg = .04 + .96 * pow(1. - clamp(dot(Ng, V), 0., 1.), 5.), rg = max(dot(Rg, uSunW), 0.);
+    // Upward reflections mirror the real surface (Snell's window and its ripples), not just the water glow
+    vec3 envg = (Rg.y > .03 ? waterView(vW, Rg) : waterCol(vW, Rg)) * 1.7, glg = Lc * (pow(rg, 140.) * 10. + pow(rg, 14.) * .4);
+    vec2 suv = gl_FragCoord.xy / uRes, o = (mat3(viewMatrix) * Ng).xy * (vEF.y > 1.5 ? .025 : mix(.03, .06, ff));
+    vec3 tr = vec3(texture2D(uRefr, suv - o).r, texture2D(uRefr, suv - o * 1.1).g, texture2D(uRefr, suv - o * 1.2).b);
+    // Outline: a hairline of piped light on the very edge, then a darker band where the view bends off into the deep
+    float e = vEF.x / max(fwidth(vEF.x), 1e-5);
+    float rimB = vEF.y < 1.5 ? exp(-e * .7) : 0., rimD = vEF.y < 1.5 ? smoothstep(.8, 2.5, e) * (1. - smoothstep(3., 9., e)) : 0.;
+    vec3 up = waterCol(vW, vec3(0., 1., 0.));
+    vec3 g;
+    if (vEF.y > 1.5) g = tr * vec3(.36, .82, .76) + envg * .5 + up * .7 + glg * 1.2;
+    else {
+      // Smoked glass (shards are the dark screen they came from, fish a lighter smoke) keeps contrast against the water;
+      // reflections flash when a face turns to the sun
+      float Fr = mix(Fg, .1 + .9 * Fg, ff);
+      vec3 tint = mix(vec3(.5, .64, .68), vec3(.3, .42, .48), ff);
+      g = tr * tint * (1. - Fr) * (1. - .55 * rimD) + envg * Fr * mix(1.5, 2.1, ff) + glg * mix(1.4, 2., ff) + (up * mix(1.4, 2.4, ff) + Lc * .3) * rimB;
+      if (vEF.y < .5) g += col * mix(.5, .08, ff);
+    }
+    // Right after the burst, shards near the screen plane still read as the dark screen with its text; they turn to glass as they sink away
+    col = mix(col, g, 1. - smoothstep(-700., -150., vW.z) * (1. - ff));
+  } else if (sea) {
     // Mirror-like fish body: reflects surrounding water at all angles, flashing when banked upward
     float ff = vFish * vFish;
     vec3 fc = col * .45 + env * (.5 + .5 * F) * 1.35 + glint * 1.4;
     // Above water: silhouetted against sunrise, orange rim transmission through thin edges, occasional sharp glint
-    if (air) fc = col * .05 + env * F * .12 + Lc * pow(rl, 160.) * 3.
-      + SUNC * uGlow * pow(max(dot(-V, uSunA), 0.), 4.) * pow(1. - ndv, 6.) * 1.6;
+    // (no direct sun inside the cloud on the climb)
+    if (air) {
+      fc = col * .05 + env * F * .12 + (Lc * pow(rl, 160.) * 3.
+        + SUNC * uGlow * pow(max(dot(-V, uSunA), 0.), 4.) * pow(1. - ndv, 6.) * 1.6) * (1. - .9 * uIn);
+      // Backlit feather edges: light comes through the thin outline in gold when the bird is between camera and sun.
+      // Only birds big enough on screen (radius > ~10 px) get it, so distant ones stay dark silhouettes
+      float px = 1. / max(fwidth(vEF.x), 1e-5), eR = vEF.y < 1.5 ? vEF.x * px : 99.;
+      fc += SUNC * vec3(1., .6, .3) * uGlow * pow(max(dot(-V, uSunA), 0.), 3.) * (exp(-eR * .6) * 1.8 + exp(-eR * .18) * .2)
+        * smoothstep(8., 18., px) * (1. - .9 * uIn);
+    }
     col = mix(col, fc, ff);
   }
   if (sea && vW.y < uYs) {
@@ -437,6 +484,8 @@ void main(){
     col = mix(col, heatCol(clamp(h * (.6 + .4 * m) * (.72 + .56 * vnoise(vW.xy * .11 + 3.)), 0., 1.)), m);
   }
   if (sea) col = cloudFog(seaFog(col, vW), vW);
+  // Aerial perspective over the cloud sea: far birds fade a little toward the sky behind them
+  if (sea && vW.y > uYs) col = mix(col, skyCol(-V), (1. - exp(-length(cameraPosition - vW) / 40000.)) * (1. - uIn));
   gl_FragColor = vec4(col, 1.);
 }`;
 
@@ -494,7 +543,7 @@ void main(){
 const COMP_FS = `
 uniform sampler2D tDiffuse; uniform sampler2D uField; uniform vec2 uTexel; uniform float uAmt;
 uniform vec2 uStarUv; uniform float uAspect; uniform vec2 uShockC; uniform vec3 uShock; uniform float uSoft;
-uniform sampler2D uRays; uniform float uRaysK;
+uniform sampler2D uRays; uniform float uRaysK; uniform vec2 uRaySun; uniform float uBeamK; uniform float uBeamA;
 varying vec2 vUv;
 vec3 lin(vec3 c){ return pow(c, vec3(2.2)); }
 float hgt(vec2 uv){ return sqrt(clamp((texture2D(uField, uv).r - .32) / 1.4, 0., 1.)); }
@@ -525,10 +574,21 @@ void main(){
       col = mix(col, gold, a);
     }
   }
-  // Sky: god rays streaming through gaps in the flock
-  if (uRaysK > 0.) col += texture2D(uRays, vUv).rgb * uRaysK;
   // High dynamic range underwater: soft-compress highlights to avoid clipping (release in space so sparks and molten gold glare brightly)
   if (uSoft > 0.) { vec3 e = max(col - .7, 0.); col = mix(col, col - e + e / (1. + e * 1.3), uSoft); }
+  // Sky: god rays streaming through gaps in the flock (added after the highlight compression, which would flatten them near the sun). Once the birds form ✻ in front of the sun, the light bursts out
+  // through the 8 gaps between its spokes (uBeamA = screen angle of spoke 0), broken into fine streaks
+  if (uRaysK > 0.) {
+    float bm = 1.;
+    if (uBeamK > 0.) {
+      vec2 d = (vUv - uRaySun) * asp;
+      float a = atan(d.y, d.x), x = (a + 3.14159265) / 6.2831853 * 96.;
+      float i = floor(x), f = fract(x), h0 = fract(sin(mod(i, 96.) * 78.233) * 43758.5), h1 = fract(sin(mod(i + 1., 96.) * 78.233) * 43758.5);
+      float streak = mix(h0, h1, f * f * (3. - 2. * f));
+      bm = mix(1., (.3 + 1.6 * pow(.5 - .5 * cos(8. * (a - uBeamA)), 3.)) * (.6 + .8 * streak), uBeamK);
+    }
+    col += texture2D(uRays, vUv).rgb * uRaysK * bm;
+  }
   gl_FragColor = vec4(col, 1.);
 }`;
 
@@ -536,9 +596,23 @@ let renderer = null;
 try { renderer = new THREE.WebGLRenderer({ canvas: $('#gl'), antialias: false, powerPreference: 'high-performance' }); }
 catch (e) { document.documentElement.classList.add('nogl'); }
 
-const ui = $('#ui'), gridEl = $('#grid'), cap = $('#cap'), pick = $('#pick') || Object.assign(document.createElement('div'), { hidden: true }), fade = $('#fade'), sndBtn = $('#snd'), skipBtn = $('#skip');
+const ui = $('#ui'), gridEl = $('#grid'), cap = $('#cap'), fade = $('#fade'), sndBtn = $('#snd'), skipBtn = $('#skip'), langBtn = $('#lang');
 const links = [...gridEl.children];
-const PICK = links.findIndex(a => a.hasAttribute('data-pick'));
+// Page chrome in the visitor's language (content.js picks it). The language button reloads the page in the other one.
+{
+  const u = TEXT.ui, root = document.documentElement;
+  root.lang = u.html; document.title = u.title; root.style.setProperty('--snd-w', u.sndW);
+  $('.bar strong').textContent = u.brand; gridEl.setAttribute('aria-label', u.grid);
+  links.forEach((a, i) => a.setAttribute('aria-label', `${i + 1} ${SITES[i][0]}`));
+  skipBtn.textContent = u.skip; sndBtn.textContent = TEXT.sound.off; $('.sr').textContent = u.sr;
+  $('#again').setAttribute('aria-label', u.again); $('#again .lbl').textContent = ' ' + u.again;
+  const [to, label] = u.other;
+  langBtn.textContent = label; langBtn.lang = to; langBtn.hidden = false;
+  langBtn.addEventListener('click', () => {
+    try { localStorage.setItem('bts-lang', to); } catch (e) { /* storage blocked: the URL still carries it */ }
+    const url = new URL(location.href); url.searchParams.set('lang', to); location.replace(url);
+  });
+}
 let mode = 'start';
 let tiles = [], targets = null, shards = [], N = 0, stateArr = null, stateTex = null;
 let tIntro = 0, simT = 0, introSpeed = 1, ignite = 0, time = 0;
@@ -571,7 +645,7 @@ let wait3 = false, knock3 = null, sayAt = -1, sayTimer = 0, pane = null, paneCam
 const orbit = { yaw: 0, ax: 0, ay: 0, az: 0 };
 
 if (renderer) {
-  renderer.setPixelRatio(DPR);
+  renderer.setPixelRatio(RS);
   renderer.setSize(W, H, false);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.NoToneMapping;
@@ -579,19 +653,21 @@ if (renderer) {
   D = camDist();
   camera = new THREE.PerspectiveCamera(FOV, W / H, 10, 60000);  // Camera sits 20k+ units from the black hole in space
   camera.position.set(0, 0, D);
-  const rt = new THREE.WebGLRenderTarget(W * DPR, H * DPR, { type: THREE.HalfFloatType, samples: DPR >= 2 ? 2 : 4 });
+  const rt = new THREE.WebGLRenderTarget(W * RS, H * RS, { type: THREE.HalfFloatType, samples: DPR >= 2 ? 2 : 4 });
   composer = new EffectComposer(renderer, rt);
-  composer.setPixelRatio(DPR); composer.setSize(W, H);
+  composer.setPixelRatio(RS); composer.setSize(W, H);
   composer.addPass(new RenderPass(scene, camera));
   rays = new RaysPass();
   composer.addPass(rays);
   comp = new ShaderPass({
     uniforms: { tDiffuse: { value: null }, uField: { value: null }, uTexel: { value: new THREE.Vector2() }, uAmt: { value: 0 },
       uStarUv: { value: new THREE.Vector2(.5, .5) }, uAspect: { value: 1 }, uShockC: { value: new THREE.Vector2(.5, .5) }, uShock: { value: new THREE.Vector3(0, .05, 0) }, uSoft: { value: 0 },
-      uRays: { value: rays.texture }, uRaysK: { value: 0 } },
+      uRays: { value: null }, uRaysK: { value: 0 }, uRaySun: { value: null }, uBeamK: { value: 0 }, uBeamA: { value: 0 } },
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
     fragmentShader: COMP_FS,
   });
+  // ShaderPass clones its uniforms (textures and vectors included): hand it the live rays target and sun position afterwards
+  comp.uniforms.uRays.value = rays.texture; comp.uniforms.uRaySun.value = rays.sun;
   comp.enabled = false;
   composer.addPass(comp);
   composer.addPass(new UnrealBloomPass(new THREE.Vector2(W, H), .62, .42, 1.25));
@@ -599,16 +675,16 @@ if (renderer) {
   fieldRT = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
 
   bgMat = new THREE.ShaderMaterial({
-    uniforms: { uRes: { value: new THREE.Vector2(W * DPR, H * DPR) }, uDpr: { value: DPR }, uStar: { value: new THREE.Vector2(W / 2, H / 2) },
+    uniforms: { uRes: { value: new THREE.Vector2(W * RS, H * RS) }, uDpr: { value: RS }, uStar: { value: new THREE.Vector2(W / 2, H / 2) },
       uStarR: { value: 240 }, uIgnite: { value: 0 }, uTime: { value: 0 }, uPar: { value: new THREE.Vector2() }, uSky: { value: new THREE.Vector2() } },
     vertexShader: 'void main(){ gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: BG_FS, depthTest: false, depthWrite: false,
   });
   const bgGeo = new THREE.BufferGeometry();
   bgGeo.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
   voidBg = new THREE.Mesh(bgGeo, bgMat); voidBg.frustumCulled = false; voidBg.renderOrder = -10; scene.add(voidBg);
-  sea = createSea(renderer, scene, W, H, DPR); sea.on = false;
-  sky = createSky(renderer, sea.U, W, H, DPR);
-  space = createSpace(scene, W, DPR);
+  sea = createSea(renderer, scene, W, H, RS); sea.on = false;
+  sky = createSky(renderer, sea.U, W, H, RS);
+  space = createSpace(scene, W, RS);
 
   atlasTex = new THREE.CanvasTexture(atlasCanvas);
   atlasTex.colorSpace = THREE.SRGBColorSpace;
@@ -630,7 +706,7 @@ if (renderer) {
   const dg = new THREE.BufferGeometry();
   dg.setAttribute('position', new THREE.BufferAttribute(dp, 3)); dg.setAttribute('aRnd', new THREE.BufferAttribute(dr, 4));
   dustMat = new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 }, uDpr: { value: DPR }, uD: { value: D }, uTiltPx: { value: new THREE.Vector2() }, uShock: { value: 0 },
+    uniforms: { uTime: { value: 0 }, uDpr: { value: RS }, uD: { value: D }, uTiltPx: { value: new THREE.Vector2() }, uShock: { value: 0 },
       uImpact: { value: new THREE.Vector2() }, uIgnite: { value: 0 } },
     vertexShader: DUST_VS, fragmentShader: DUST_FS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   });
@@ -645,10 +721,56 @@ if (renderer) {
   sizeField();
 }
 function sizeField() {
-  const fw = Math.max(1, Math.round(W * DPR / 2)), fh = Math.max(1, Math.round(H * DPR / 2));
+  const fw = Math.max(1, Math.round(W * RS / 2)), fh = Math.max(1, Math.round(H * RS / 2));
   fieldRT.setSize(fw, fh);
   comp.uniforms.uField.value = fieldRT.texture; comp.uniforms.uTexel.value.set(1 / fw, 1 / fh); comp.uniforms.uAspect.value = W / H;
-  liqMat.uniforms.uScale.value = D * DPR / 2; liqMat.uniforms.uMax.value = fh * .07;
+  liqMat.uniforms.uScale.value = D * RS / 2; liqMat.uniforms.uMax.value = fh * .07;
+}
+// Resize every render target to the current window size and render scale RS
+function fitGL() {
+  renderer.setPixelRatio(RS); renderer.setSize(W, H, false); composer.setPixelRatio(RS);
+  bgMat.uniforms.uRes.value.set(W * RS, H * RS); bgMat.uniforms.uDpr.value = dustMat.uniforms.uDpr.value = RS;
+  space.setDpr(RS); sizeField(); sea.resize(W, H, RS); sky.resize(W, H, RS);
+}
+function setScale(s) { if (s !== RS) { RS = s; fitGL(); } }
+
+// Tier probe: cost scales with pixel count, so time the heaviest shot (black hole filling the screen) off-screen at quarter size
+// and pick the render scale that keeps it near BUDGET ms. Timed with a 1-pixel readPixels after each draw (GPU work is async);
+// uses wall-clock timers, not animation frames, so a hidden tab can't skew it. ?tier=high|mid|low|skip forces a tier for testing
+const PROBE_T = 19.8, BUDGET = 33, FLOOR = .6;
+const PROBE_K = 1.6;   // heaviest full frame (post-processing included) ÷ probe shader alone at the same pixel count (29.8 vs 18.8 ms on the reference Mac)
+let tier = null;
+function probeTier() {
+  if (tier) return tier;
+  const f = qs.get('tier');
+  if (f) return (window.__tier = tier = { s: f === 'low' ? .75 : f === 'mid' ? Math.min(DPR, 1) : f === 'skip' ? FLOOR : DPR, skip: f === 'skip', ms: 0, forced: true });
+  return (window.__tier = tier = pickTier(measureTier()));
+}
+// A one-off stall (page still loading, another app busy) must not cost a capable device the intro: a skip needs a second slow probe
+function reprobeTier() { const t = pickTier(measureTier()); return (window.__tier = tier = { ...t, first: tier.ms }); }
+// Full-frame ms of the heaviest shot at scale 1
+function measureTier() {
+  const w = Math.max(64, Math.round(W * DPR / 2)), h = Math.max(64, Math.round(H * DPR / 2));
+  const rt = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false }), px = new Uint8Array(4);
+  const sc = new THREE.Scene(), bh = new THREE.Mesh(space.mesh.geometry, space.mesh.material);
+  bh.frustumCulled = false; sc.add(bh);
+  const pose = spaceCam(PROBE_T, null, { pos: new THREE.Vector3(), quat: new THREE.Quaternion(), fov: FOV });
+  const cam = new THREE.PerspectiveCamera(pose.fov, W / H, 10, 60000);
+  cam.position.copy(pose.pos); cam.quaternion.copy(pose.quat); cam.updateMatrixWorld();
+  space.frame(cam, renderer, PROBE_T, true);
+  space.U.uRes.value.set(w, h); space.U.uPix.value = pose.fov * Math.PI / 180 / h;
+  const draw = () => { const t0 = performance.now(); renderer.render(sc, cam); renderer.readRenderTargetPixels(rt, 0, 0, 1, 1, px); return performance.now() - t0; };
+  renderer.setRenderTarget(rt);
+  draw();   // compiles the black hole shader (also spares a hitch when it first appears)
+  const ms = [draw(), draw(), draw()].sort((a, b) => a - b)[1];
+  renderer.setRenderTarget(null); rt.dispose();
+  space.mesh.visible = false;
+  // Full-frame estimate at scale s: ms · PROBE_K · (W·s·H·s) / (w·h)
+  return ms * PROBE_K * W * H / (w * h);
+}
+function pickTier(at1) {
+  const s = Math.min(DPR, Math.sqrt(BUDGET / at1));
+  return { s: Math.max(FLOOR, Math.floor(s * 20) / 20), skip: at1 * FLOOR * FLOOR > BUDGET * 2, ms: +(at1 * DPR * DPR).toFixed(1) };
 }
 
 function layout() {
@@ -863,6 +985,7 @@ function updateDrops(t) {
   g.attributes.position.needsUpdate = g.attributes.aSize.needsUpdate = g.attributes.aHeat.needsUpdate = g.attributes.aGlow.needsUpdate = true;
 }
 const sk = [0, 0, 0, 0, 0, 0, 0], po = {};
+const SPK0 = { k: 0, u: 0, v: 0, dz: 0, ph: 0 }, spkO = [0, 0, 0, 0, 0, 0], v3b = new THREE.Vector3();
 function updateShards(t) {
   for (let i = 0; i < N; i++) {
     const s = shards[i];
@@ -1054,6 +1177,7 @@ function updateExit() {
 }
 
 function enterSteady(fromIntro) {
+  if (fromIntro) try { localStorage.setItem(SEEN, '1'); } catch (e) {}
   buildSteady(fromIntro);
   mode = 'steady'; ignite = 1; castOn = liqOn = sparkOn = holding = wait3 = false;
   clearTimeout(reTimer); hideSay(); disposePane();
@@ -1061,15 +1185,19 @@ function enterSteady(fromIntro) {
   comp.enabled = false; dustMat.uniforms.uShock.value = 0;
   seaOn = false;
   setFov(FOV); resetCam();
-  skipBtn.hidden = true;
+  skipBtn.hidden = true; langBtn.hidden = false;
   termCanvas.classList.add('gone'); ui.classList.add('on');
   setCaption(-1);
 }
+// Visitors who watched the whole intro once land on the grid next time (the knock-again button replays it)
+const SEEN = 'bts-seen';
+const seenBefore = () => { try { return localStorage.getItem(SEEN) === '1'; } catch (e) { return false; } };
 function skipIntro() { if (mode === 'intro') enterSteady(false); }
 
 function crack(sx, sy) {
   if (mode !== 'start' || !renderer) return;
   clearTimeout(autoTimer); clearTimeout(typingTimer); clearInterval(thinkTimer);
+  setScale(probeTier().s);
   const frozen = freezeAt >= 0;
   Object.assign(term, { typed: Q.length, think: -1, rt: RT.length, re: frozen ? RE.length : 0, cursor: true });
   drawTerm();
@@ -1084,7 +1212,7 @@ function crack(sx, sy) {
   mode = 'intro'; tIntro = 0; simT = 0; introSpeed = 1; ignite = 0; cueI = 0; castOn = false; holding = !frozen;
   knock3 = null; wait3 = !frozen; sayAt = -1; hideSay(); disposePane();
   sndBtn.classList.remove('lead'); sndLabel();
-  skipBtn.hidden = false;
+  skipBtn.hidden = false; langBtn.hidden = true;
   play('crack', .9); vibrate(30);
   if (frozen) {
     while (tIntro < freezeAt) { const st = Math.min(1 / 120, freezeAt - tIntro); tIntro += st; simT += st * slowmo(tIntro); }
@@ -1257,15 +1385,6 @@ function setCaption(i) {
   cap.innerHTML = `<i>❯</i> <b>${i + 1} ${n}</b><small>${d}</small>`;
 }
 function setHover(i) { hover = i; if (mode === 'steady') setCaption(i); }
-function showPick() {
-  const r = links[PICK].getBoundingClientRect();
-  pick.hidden = false;
-  const pw = pick.offsetWidth, ph = pick.offsetHeight;
-  const left = Math.min(Math.max(12, r.left + r.width / 2 - pw / 2), W - pw - 12);
-  let top = r.bottom + 10; if (top + ph > H - 12) top = r.top - ph - 10;
-  pick.style.left = left + 'px'; pick.style.top = Math.max(12, top) + 'px';
-  pick.querySelector('a').focus();
-}
 function startExit(i, url) {
   mode = 'exit'; exitTile = i; exitUrl = url; exitT0 = performance.now(); exitGone = false; hover = -1;
   fade.style.background = SITES[i][2];
@@ -1273,7 +1392,6 @@ function startExit(i, url) {
 }
 function activate(i) {
   if (mode !== 'steady') return;
-  if (i === PICK) { if (pick.hidden) showPick(); else pick.hidden = true; return; }
   startExit(i, links[i].href);
 }
 
@@ -1285,8 +1403,6 @@ if (renderer) {
     a.addEventListener('blur', () => setHover(-1));
     a.addEventListener('click', e => { e.preventDefault(); activate(i); });
   });
-  pick.querySelectorAll('a').forEach(a => a.addEventListener('click', e => { e.preventDefault(); pick.hidden = true; startExit(PICK, a.href); }));
-  document.addEventListener('pointerdown', e => { if (!pick.hidden && !pick.contains(e.target) && e.target !== links[PICK]) pick.hidden = true; });
   termCanvas.addEventListener('pointerdown', e => crack(e.clientX, e.clientY));
   addEventListener('pointerdown', e => {
     if (mode !== 'intro' || e.target === termCanvas || e.target.closest('button')) return;
@@ -1311,7 +1427,6 @@ if (renderer) {
       return;
     }
     if (mode !== 'steady') return;
-    if (e.key === 'Escape') { pick.hidden = true; return; }
     const n = '123456789'.indexOf(e.key);
     if (n >= 0 && e.key.length === 1) { e.preventDefault(); links[n].focus(); activate(n); return; }
     const mv = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 3, ArrowUp: -3 }[e.key];
@@ -1319,7 +1434,7 @@ if (renderer) {
   });
   $('#again').addEventListener('click', () => {
     if (mode !== 'steady') return;
-    ui.classList.remove('on'); pick.hidden = true; hover = -1;
+    ui.classList.remove('on'); hover = -1;
     mode = 'start';
     Object.assign(term, { typed: Q.length, think: -1, rt: RT.length, re: 0, hint: true, cursor: true });
     sizeTerm(); drawTerm(); termCanvas.classList.remove('gone');
@@ -1328,9 +1443,7 @@ if (renderer) {
   addEventListener('resize', () => {
     W = innerWidth; H = innerHeight; D = camDist();
     camera.aspect = W / H; camera.updateProjectionMatrix();
-    renderer.setSize(W, H, false); composer.setSize(W, H);
-    bgMat.uniforms.uRes.value.set(W * DPR, H * DPR);
-    sizeField(); sea.resize(W, H, DPR); sky.resize(W, H, DPR); layout();
+    fitGL(); layout();
     if (mode === 'start') { sizeTerm(); drawTerm(); }
     else if (mode === 'steady') { buildSteady(false); resetCam(); }
   });
@@ -1346,7 +1459,7 @@ function renderFrame() {
   shardMat.uniforms.uSeaOn.value = sOn ? 1 : 0;
   camera.updateMatrixWorld();
   space.frame(camera, renderer, tIntro, sOn);
-  if (sOn && !space.opaque) { sea.frame(camera, simT, simT, H, DPR); sky.frame(camera, tIntro); } else sea.U.uCloudOn.value = 0;
+  if (sOn && !space.opaque) { sea.frame(camera, simT, simT, H, RS); sky.frame(camera, tIntro); if (tIntro < SPU.IGN1 + .2) sea.refract(camera); } else sea.U.uCloudOn.value = 0;
   if (space.opaque) sea.on = false;
   camera.updateMatrixWorld();
   // Project ✻'s 3D position to screen space so the background star tracks and scales as the camera orbits
@@ -1362,11 +1475,20 @@ function renderFrame() {
   dustMat.uniforms.uTime.value = time; dustMat.uniforms.uIgnite.value = ignite; dustMat.uniforms.uD.value = D;
   dustMat.uniforms.uTiltPx.value.set(tilt.y * 90, -tilt.x * 90);
   comp.enabled = mode === 'intro' && (liqOn || shockA > .003 || sOn);
-  // God rays: fade in after breaking through the clouds, peak as birds form ✻, and fade out as ✻ ignites in space
-  const rk = sOn ? (smooth01((tIntro - SK.OUT) / .6) * .35 + smooth01((tIntro - SK.FORM0) / 1.1) * .95) * (1 - smooth01((tIntro - SPU.AIM0) / .5)) : 0;
+  // God rays: fade in after breaking through the clouds, peak as birds form ✻ in front of the sun, gone once we rise off it into space
+  const rk = sOn ? (smooth01((tIntro - SK.OUT) / .6) * .12 + smooth01((tIntro - SK.FORM0) / 1.1) * .36) * (1 - smooth01((tIntro - SK.END) / .4)) : 0;
   rays.enabled = rk > .001;
   comp.uniforms.uRaysK.value = rk;
-  if (rays.enabled) { v3.copy(camera.position).addScaledVector(SUNA, 5e4).project(camera); rays.sun.set(v3.x * .5 + .5, v3.y * .5 + .5); }
+  if (rays.enabled) {
+    v3.copy(camera.position).addScaledVector(SUNA, 5e4).project(camera); rays.sun.set(v3.x * .5 + .5, v3.y * .5 + .5);
+    // Screen angle of the bird ✻'s first spoke, for the beams between spokes
+    starPt(SPK0, tIntro, STAR.CF, STAR.E1, STAR.E2, STAR.EZ, 1, 0, spkO);
+    const ry = riseAt(tIntro) * 1.12;
+    v3.set(STAR.CF[0], STAR.CF[1] + ry, STAR.CF[2]).project(camera);
+    v3b.set(STAR.CF[0] + spkO[3] * 500, STAR.CF[1] + ry + spkO[4] * 500, STAR.CF[2] + spkO[5] * 500).project(camera);
+    comp.uniforms.uBeamA.value = Math.atan2(v3b.y - v3.y, (v3b.x - v3.x) * W / H);
+  }
+  comp.uniforms.uBeamK.value = sOn ? smooth01((tIntro - SK.FORM0) / 1.1) : 0;
   if (comp.enabled) {
     const cu = comp.uniforms;
     cu.uSoft.value = sOn ? 1 - smooth01((tIntro - SPU.IGN0) / .4) : 0;
@@ -1403,7 +1525,7 @@ function loop(now) {
 // Debug: with ?freeze, call __seek(sec) in console to jump to any timestamp (only steps forward past the burst)
 if (renderer && freezeAt >= 0) {
   window.__seek = t => { tIntro = t; simT = simAt(t); updateIntro(false); renderFrame(); return renderer.domElement.toDataURL('image/jpeg', .82); };
-  window.__dbg = () => ({ N, stateArr, shards, camera, composer, sky, space, renderer, drops, sparkPts, pane });
+  window.__dbg = () => ({ N, stateArr, shards, camera, composer, sea, sky, space, renderer, drops, sparkPts, pane });
   // Resume live playback from a timestamp (for testing the third knock: typing, waiting, auto-crack)
   window.__go = t => { tIntro = t; simT = simAt(t); wait3 = true; knock3 = null; sayAt = -1; introSpeed = 1; };
 }
@@ -1411,7 +1533,13 @@ if (renderer) {
   layout();
   drawAtlas();
   renderFrame();
-  if (REDUCE || qs.has('steady')) { imgReady.then(() => enterSteady(false)); }
-  else { sndBtn.classList.add('lead'); sndLabel(); startTyping(qs.has('fast')); }
+  const debug = qs.has('fast') || qs.has('tier') || freezeAt >= 0;
+  const toGrid = () => imgReady.then(() => enterSteady(false));
+  const toIntro = () => { sndBtn.classList.add('lead'); sndLabel(); startTyping(qs.has('fast')); };
+  if (REDUCE || qs.has('steady') || (!debug && seenBefore())) toGrid();
+  else if (!probeTier().skip) toIntro();
+  else if (tier.forced) toGrid();
+  // Too weak to play the intro even at the lowest scale: go straight to the grid, but only if a second probe half a second later agrees
+  else setTimeout(() => (reprobeTier().skip ? toGrid() : toIntro()), 500);
   requestAnimationFrame(loop);
 }

@@ -194,6 +194,7 @@ export function createSpace(scene, W, DPR) {
   return {
     U: Un, mesh, sparkMat,
     opaque: false,
+    setDpr(d) { Uw.uW.value = 1.2 * d; },
     frame(camera, renderer, t, on) {
       const k = on ? ss((t - U.RISE0 - .1) / (U.OPAQUE - U.RISE0 - .1)) : 0;
       mesh.visible = k > 0; this.opaque = k >= 1;

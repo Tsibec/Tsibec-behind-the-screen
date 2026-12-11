@@ -7,7 +7,7 @@
 <title>Behind the Screen</title>
 <meta name="description" content="Knock on a terminal until it breaks: a three.js trip through sea, sky and a black hole that ends in a grid of nine links.">
 <link rel="stylesheet" href="style.css">
-<style>:root{--snd-w:116px}.bar{padding-right:260px}@media (max-width:520px){.bar{padding-right:176px}.bar span{display:none}}</style>
+<style>.bar{padding-right:260px}@media (max-width:520px){.bar{padding-right:176px}.bar span{display:none}}</style>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/addons/"}}</script>
 </head>
 <body>
@@ -15,6 +15,7 @@
 <canvas id="term" aria-hidden="true"></canvas>
 <button class="btn" id="snd" type="button" aria-pressed="false">Sound: off</button>
 <button class="btn" id="skip" type="button" hidden>Skip</button>
+<button class="btn" id="lang" type="button" hidden></button>
 <p id="say" aria-hidden="true"></p>
 
 <div id="ui">
