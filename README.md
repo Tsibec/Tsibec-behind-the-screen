@@ -20,6 +20,10 @@ Everything rendered on the page lives in `site/content.js`: terminal intro scrip
 
 The Three.js scene engine (`site/main.js`, `site/sea*.js`, `site/sky*.js`, `site/space*.js`, `site/sound.js`, `site/rays.js`, `site/style.css`) stays unchanged.
 
+## Three.js
+
+`site/vendor/` holds Three.js r187 (MIT, see `THREE-LICENSE`) and the few addons the page uses. Three.js stopped shipping minified builds in r186, so `three.module.min.js` and `three.core.min.js` are built from the r187 source with the minified build step of the official r185 `utils/build/rollup.config.js` (Rollup + `@rollup/plugin-terser`). Built the same way without terser, the output is byte-identical to the official r187 `three.module.js` and `three.core.js`.
+
 ## Share Preview
 
 `site/og.jpg` (1200x630) is the image link previews show; the Open Graph and Twitter tags in `site/index.html` point to it at `https://tsibec.com/og.jpg`. Change those URLs when you host your own copy.
