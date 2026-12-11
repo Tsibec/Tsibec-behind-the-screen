@@ -2,7 +2,7 @@
 // Earth is a unit sphere (R = 1), uAlt is camera altitude above cloud tops (in Earth radii); the sphere surface represents cloud tops
 export const SPACE_FS = `
 uniform mat4 uInvProj; uniform mat4 uCamMat; uniform vec2 uRes;
-uniform float uK, uTilt, uThin, uTw, uTwK, uAlt, uA0, uPix, uStars, uSunI, uMWk, uWarp, uWS, uBHon, uTau, uSpin, uHole, uCool, uSparse;
+uniform float uK, uTilt, uThin, uTw, uTwK, uAlt, uA0, uPix, uStars, uSunI, uMWk, uWarp, uWS, uBHon, uTau, uSpin, uHole, uCool, uSparse, uRing, uRingX;
 uniform vec3 uSun, uMW, uBHc; uniform mat3 uBHm;
 vec3 rayDir(vec2 ndc){ vec4 v = uInvProj * vec4(ndc, 1., 1.); return normalize(mat3(uCamMat) * (v.xyz / v.w)); }
 float h13(vec3 p){ p = fract(p * vec3(.1031, .1030, .0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
@@ -176,12 +176,14 @@ void main(){
     col += step(0., mu) * sunC * (smoothstep(.0072, .0058, sd) * 9. + exp(-sd * 70.) * .7 + exp(-sd * 10.) * .1 * (1. + 2. * min(up, 1.))) * uSunI;
     col += (stars(rl) + milky(rl)) * uStars * smoothstep(.3, .03, up) * (1. - min(od * 3., 1.) * (1. - up));
   }
-  // Photon ring: a hair-thin white-gold line hugging the shadow (rays grazing the critical impact parameter 3√3), only once the hole is in full view
+  // Photon ring: a hair-thin white-gold line hugging the shadow (rays grazing the critical impact parameter 3√3), lit as the pull-back starts so it is the first thing seen closing in from the frame edges
   if (uBHon > 0. && uSparse > 0.) {
     vec3 O = uBHc, d = uBHm * rd, e1 = normalize(O);
     float cz = dot(d, e1), b = length(O) * sqrt(max(1. - cz * cz, 0.));
     // Behind the disk only where the disk is (nearly) clear, so it doesn't draw a line through the near side
-    if (cz < 0.) col += vec3(1., .9, .74) * exp(-pow((b - 5.25) / (.035 + .004 * length(O)), 2.)) * 1.3 * uSparse * (1. - .45 * uCool) * tr;
+    // uRingX (reveal only, 0 from 19.25 s on): the ring is also laid over the lensed disk image, so it reads as a white line closing in like an iris
+    vec3 rc = cz < 0. ? vec3(1., .9, .74) * exp(-pow((b - 5.25) / ((.035 + .004 * length(O))), 2.)) * 1.3 * uRing * (1. - .45 * uCool) : vec3(0.);
+    col += rc * tr; acc += rc * .5 * uRingX;
   }
   col = acc + col * tr;
   // Warp: blue-white core glow dead ahead with radial streaks rushing outward

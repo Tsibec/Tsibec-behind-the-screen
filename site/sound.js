@@ -45,6 +45,8 @@ export function createSound(ac, out) {
   // Climbing at the light: a muffled roar that swells inside the cloud and is cut off when the cloud tears open
   const cuF = filt('lowpass', 140, .8), cuG = gain(0); noise().connect(cuF).connect(cuG).connect(bed);
   // Third knock: light pressing out from behind the cracks — a low swell that rises in pitch until the burst (bypasses the cut bed)
+  // Reveal: a low hum swells as the photon ring closes in like an iris (18.15–19.25 s), gone before the ✻ starts to fall
+  const irO = osc('sine', 73), irO2 = osc('sine', 110), irG = gain(0); irO.connect(irG); irO2.connect(gain(.5)).connect(irG); irG.connect(comp);
   const prO = osc('sine', 48), prG = gain(0), prF = filt('lowpass', 220, .9); prO.connect(prG); noise().connect(prF).connect(gain(.5)).connect(prG); prG.connect(comp);
   const thin = osc('sine', 1760), thin2 = osc('sine', 2640), thG = gain(0); thin.connect(thG); thin2.connect(gain(.35)).connect(thG); thG.connect(bed);
 
@@ -183,6 +185,8 @@ export function createSound(ac, out) {
       set(sG.gain, sv, n, .06);
       const sf = 38 + 10 * ss((t - SPU.APP0) / 1.4) - 26 * ss((t - SPU.FALL0) / (SPU.FREEZE - SPU.FALL0));
       set(sub.frequency, sf, n, .05); set(sub2.frequency, sf * 2, n, .05);
+      set(irG.gain, live ? 0 : .16 * bump(t, SPU.APP0 + .05, SPU.APP0 + .45, SPU.APP0 + .65, SPU.APP1 - .05), n, .04);
+      const irf = 73 + 25 * ss((t - SPU.APP0 - .1) / .5); set(irO.frequency, irf, n, .05); set(irO2.frequency, irf * 1.5, n, .05);
       set(rgG.gain, !live && t < SPU.FREEZE ? .018 * Math.exp(-(t - SPU.STOP) / .9) : 0, n, .02);
     },
     // Burst: chord returns bright and slowly decays over nine tile chimes
@@ -194,7 +198,7 @@ export function createSound(ac, out) {
     },
     stop() {
       const n = ac.currentTime;
-      [wG, aG, pG, rG, nG, sG, rgG, thG, prG].forEach(g => g.gain.setTargetAtTime(0, n, .06));
+      [wG, aG, pG, rG, nG, sG, rgG, thG, prG, irG].forEach(g => g.gain.setTargetAtTime(0, n, .06));
       last = -1;
     },
   };

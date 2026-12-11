@@ -76,10 +76,18 @@ export const toWorld = (x, y, z, out) => {
 const tw = [0, 0, 0];
 // A slight creep during the hush lets a sliver of disk glow show at the bottom edge before the real pull-back
 const pullK = t => .05 * ss((t - U.STOP) / (U.APP0 - U.STOP)) + .95 * ss((t - U.APP0) / (U.APP1 - U.APP0));
+// The reveal opens like a pupil: through APP0–APP1 the camera first rises above the disk plane (near disk drops below the frame, only the shadow,
+// its photon ring closing in from the frame edges and the lensed back-disk arch show), then sinks back to the side view as the near disk sweeps up across the lower half.
+// Zero (with zero slope) at both ends, so the hush before APP0 and everything from APP1 on is untouched
+const EH = 1.15, KR = 8;
+const appX = t => Math.min(1, Math.max(0, (t - U.APP0) / (U.APP1 - U.APP0)));
+const elHump = t => { const x = appX(t); return EH * x * x * Math.pow(1 - x, 5) / .015184; };
+// Radius pulls back fast early (the ring reaches the frame edges by 18.3 s), easing in long; same end points and zero slope at both ends. Look-down DN eases off by 18.45 s so the hole sits dead centre
+const kR = t => { const x = appX(t); return pullK(t) + .95 * (1 - Math.pow(1 - x, KR) * (1 + KR * x) - ss(x)); };
 function bhCamPos(t, out) {
   const k = pullK(t), kd = Math.max(0, tauAt(t) - U.APP1);
-  const r = Math.exp(Math.log(R0) + (Math.log(R1) - Math.log(R0)) * k) * (1 - .02 * kd);
-  const el = EL0 + (EL1 - EL0) * k + .006 * kd, az = AZ0 + (AZ1 - AZ0) * k + .012 * kd;
+  const r = Math.exp(Math.log(R0) + (Math.log(R1) - Math.log(R0)) * kR(t)) * (1 - .02 * kd);
+  const el = EL0 + (EL1 - EL0) * k + .006 * kd + elHump(t), az = AZ0 + (AZ1 - AZ0) * k + .012 * kd;
   toWorld(r * Math.cos(el) * Math.sin(az), r * Math.sin(el), r * Math.cos(el) * Math.cos(az), tw);
   return out.set(tw[0], tw[1], tw[2]);
 }
@@ -87,7 +95,7 @@ const lookQ = (eye, at, q) => q.setFromRotationMatrix(m4.lookAt(eye, at, UP));
 // Look target: below the hole while close (hole sits high in frame, the bottom edge reaches the ring first), easing onto the hole as the camera pulls back
 const tgt = [0, 0, 0];
 function bhTarget(t, eye, out) {
-  const d = eye.distanceTo(SW), dn = DN * Math.pow(1 - pullK(t), 2);
+  const d = eye.distanceTo(SW), dn = DN * Math.pow(1 - pullK(t), 2) * (1 - ss((t - U.APP0) / .35));
   return out.copy(SW).addScaledVector(BY, -d * Math.tan(dn));
 }
 const skyCenter = (t, out) => out.set(STAR.CF[0], STAR.CF[1] + riseAt(t) * 1.12, STAR.CF[2]);
@@ -198,7 +206,7 @@ export function createSpace(scene, W, DPR) {
   const Un = {
     uInvProj: { value: new THREE.Matrix4() }, uCamMat: { value: new THREE.Matrix4() }, uRes: { value: new THREE.Vector2(1, 1) },
     uK: { value: 0 }, uTilt: { value: 0 }, uThin: { value: 0 }, uTw: { value: 1 }, uTwK: { value: 0 }, uAlt: { value: A0 }, uA0: { value: A0 }, uPix: { value: .001 }, uStars: { value: 1 }, uSunI: { value: 1 }, uMWk: { value: 1 },
-    uWarp: { value: 0 }, uWS: { value: 0 }, uBHon: { value: 0 }, uTau: { value: 0 }, uSpin: { value: 1 }, uHole: { value: 0 }, uCool: { value: 0 }, uSparse: { value: 0 },
+    uWarp: { value: 0 }, uWS: { value: 0 }, uBHon: { value: 0 }, uTau: { value: 0 }, uSpin: { value: 1 }, uHole: { value: 0 }, uCool: { value: 0 }, uSparse: { value: 0 }, uRing: { value: 0 }, uRingX: { value: 0 },
     uSun: { value: SUNA.clone() }, uMW: { value: new THREE.Vector3(.42, .78, -.46).normalize() },
     uBHc: { value: new THREE.Vector3(0, 0, 100) }, uBHm: { value: BH.mat },
   };
@@ -260,6 +268,8 @@ export function createSpace(scene, W, DPR) {
       Un.uBHon.value = t >= U.STOP ? 1 : 0;
       // The sky around the hole thins to sparse sharp stars on black as the camera pulls back; the disk cools with ✻ as time stops
       Un.uSparse.value = t >= U.STOP ? ss((t - 18.1) / .6) : 0;
+      Un.uRing.value = t >= U.STOP ? Math.max(ss((t - 18.1) / .6), ss((t - 18.15) / .25)) : 0;
+      Un.uRingX.value = ss((t - 18.15) / .15) * (1 - ss((t - 18.85) / .4));
       Un.uCool.value = ss((t - U.FALL0) / (U.FREEZE - U.FALL0));
       Un.uTau.value = tauAt(t); Un.uSpin.value = lay.sb[3] < 0 ? -1 : 1;
       toLocal([camera.position.x, camera.position.y, camera.position.z], cp);
