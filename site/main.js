@@ -5,7 +5,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { T as ST, YS, SUNA, slowmo, createSea, planSea, planCam, setCamTail, sinkAt, cloudAt, hangT, SUNW, pieceAt, fishW, headQ, qSlerp, seaCam, buildBubbles, FISH, BIRD, FISH_CX } from './sea.js';
+import { T as ST, YS, SUNA, slowmo, createSea, planSea, planCam, setCamTail, sinkAt, cloudAt, hangT, SUNW, pieceAt, ringFlash, fishW, headQ, qSlerp, seaCam, buildBubbles, FISH, BIRD, FISH_CX } from './sea.js';
 import { SEA_COMMON } from './sea-glsl.js';
 import { CLOUD_BASE, CLOUD_FOG } from './sky-glsl.js';
 import { K as SK, SKY_KEYS, createSky, planSky, skyBirdAt, starPt, STAR, breathG } from './sky.js';
@@ -1066,7 +1066,7 @@ function updateShards(t) {
     if (s.school) {
       if (t < s.ft - .05) { writeState(i, 0, -9e4, 0, 1, Q0, 0, 0, 0, 0, 0); continue; }
       pieceAt(s, t, po);
-      writeState(i, po.x, po.y, po.z, 1, po.q, 0, 0, 0, 0, smooth01((t - s.ft) / .5), 0, 0, po.bird);
+      writeState(i, po.x, po.y, po.z, 1, po.q, 0, 0, ringFlash([po.x, po.y, po.z], t), 0, smooth01((t - s.ft) / .5), 0, 0, po.bird);
       writeFx(i, po.swim, po.ph, po.flap, s.hl);
       continue;
     }
@@ -1085,7 +1085,7 @@ function updateShards(t) {
       q = qSlerp(shardAt(s, Math.min(t, s.ft + .5), v3s), hq, m);
       glow = 2.3 * (1 - smooth01((t - s.ft - .2) / .35));
     }
-    writeState(i, hp[0], hp[1], hp[2], m, q, 0, glow, flashAt(s, t, hp, q), 0, 1, 0, 0, m > 0 ? po.bird || 0 : 0);
+    writeState(i, hp[0], hp[1], hp[2], m, q, 0, glow, flashAt(s, t, hp, q) + ringFlash(hp, t), 0, 1, 0, 0, m > 0 ? po.bird || 0 : 0);
     // Tail flick once the fold completes, harder swimming on the dart, then the school's own rhythm
     const fl = m > 0 ? m * (.45 + 1.4 * smooth01((t - s.ft - .42) / .08) * (1 - smooth01((t - s.ft - .55) / .3)) + .5 * smooth01((t - dartT(s)) / .15) * (1 - po.j)) : 0;
     writeFx(i, m > 0 ? fl + (po.swim - fl) * po.j : 0, m > 0 ? po.ph : 0, m > 0 ? po.flap * po.j : 0, s.hl);

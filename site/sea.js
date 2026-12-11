@@ -91,9 +91,12 @@ const KEYS = [
   [4.6, [28, -696, -690], [0, -845, -1220], 48],
   [5.2, [24, -730, -767], [0, -860, -1230], 49],
   [5.5, [22, -741, -810], [0, -862, -1232], 50],
-  [6.2, [260, -800, -980], [0, -940, -1700], 52],
-  [7.2, [700, -900, -1250], [0, -950, -1700], 54],
-  [8.1, [420, -1000, -1250], [0, -300, -1700], 66],
+  // Vortex: drop under the school and look up at the bright surface, hold in the middle of the ring while it closes round the lens,
+  // then rise up the eye of the funnel. The 6.0 key keeps the old heading out of 5.5 (same tangent), so nothing before 5.5 moves
+  [6.0, [212.8, -786, -937.4], [0, -924, -1606], 51],
+  [6.7, [60, -1380, -1520], [-60, -700, -1760], 72],
+  [7.4, [30, -1330, -1640], [-80, -560, -1900], 76],
+  [8.2, [10, -1000, -1700], [-110, -150, -1980], 78],
   [8.9, [220, -520, -1420], [-30, 800, -1720], 84],
   // Ride up right behind the lead fish, looking up past it at the surface; level off with it as the lens breaks through (split-surface shot)
   [9.5, at(-70, -640, 170), at(-110, 40, 460), 74],
@@ -197,6 +200,44 @@ export function sinkAt(s, simT, simDive, out) {
   return out;
 }
 
+// ———— Vortex (6.0–9.3) ————
+// The school closes into a ring of glass fish round the lens (seen from below against the bright surface), the whole ring turns
+// head-up at once and flashes (7.02), then lifts into a funnel narrowing toward the sun with the camera rising in its eye.
+// Blended over the old orbit and gone by 9.3, so everything from 9.5 on is as before
+const VX = { IN: 5.7, TURN: 7.02, FUN: 7.38, OUT: 8.75, GONE: 9.3 };
+const TILT = [SUNW.x / SUNW.y * .35, SUNW.z / SUNW.y * .35];
+const vxW = t => ss((t - VX.IN) / .9) * (1 - ss((t - VX.OUT) / (VX.GONE - VX.OUT)));
+const vxBase = t => -900 + 450 * ss((t - VX.FUN) / 1.5);
+const bmp = (t, a, b, c, d) => ss((t - a) / (b - a)) * (1 - ss((t - c) / (d - c)));
+function vortex(s, t, out) {
+  const w = vxW(t);
+  if (w <= 0) return;
+  const k = ss((t - VX.FUN) / .95), y0 = vxBase(t), q = (s.sw * 2.3) % 1, hf = .5 + s.bph / (Math.PI * .92);
+  const a = Math.atan2(out[2] - CB[2], out[0] - CB[0]) + .55 * Math.max(0, t - VX.FUN) ** 2;
+  const rr = (230 + 190 * q) * (1 - .62 * k * hf);
+  let dy = k * (hf * 900 - 100) + (1 - k) * (hf - .5) * 220 + 18 * Math.sin(2.1 * t + s.bs);
+  let X = CB[0] + rr * Math.cos(a), Z = CB[2] + rr * Math.sin(a);
+  // Lead fish: leaves the ring and settles in the eye of the funnel, right above the lens, before it swims for the surface
+  const tl = k * Math.max(0, dy);
+  X += TILT[0] * tl; Z += TILT[1] * tl;
+  // Lead fish: leaves the ring and hangs in the eye of the funnel just ahead of the lens, nose up, before it swims for the surface
+  if (s.lead && t > 7.5) {
+    const l = ss((t - 7.55) / .6), [cp, cl] = seaCam(t), d = Math.hypot(cl[0] - cp[0], cl[1] - cp[1], cl[2] - cp[2]) || 1, D = 260 / d;
+    X += (cp[0] + (cl[0] - cp[0]) * D - X) * l; Z += (cp[2] + (cl[2] - cp[2]) * D - Z) * l; dy += (cp[1] + (cl[1] - cp[1]) * D - y0 - dy) * l;
+  }
+  out[0] += (X - out[0]) * w; out[1] += (y0 + dy - out[1]) * w; out[2] += (Z - out[2]) * w;
+}
+const schoolV = (s, t, out) => { const x = schoolAt(s, t, out); vortex(s, t, out); return x; };
+// The ring's flash: as it turns head-up, a silver wave runs both ways round it from the sun side
+const AS = Math.atan2(HDIR.z, HDIR.x);
+export function ringFlash(p, t) {
+  if (t < 6.95 || t > 7.6) return 0;
+  let d = Math.atan2(p[2] - CB[2], p[0] - CB[0]) - AS;
+  d = Math.abs(Math.atan2(Math.sin(d), Math.cos(d)));
+  const sw = Math.PI * ss((t - VX.TURN) / .3);
+  return 2 * Math.exp(-Math.pow((d - sw) / .55, 2)) * bmp(t, VX.TURN - .04, VX.TURN + .02, 7.32, 7.5) + .6 * bmp(t, VX.TURN, VX.TURN + .06, 7.2, 7.5);
+}
+
 // School: spherical shell orbiting the vertical axis → stretched into a rising vortex → breaches the surface with momentum (cubic Hermite matching exit velocity)
 function schoolAt(s, t, out) {
   const x = c01((t - s.tr) / s.dr), xe = x * x * (3 - 2 * x);
@@ -236,9 +277,9 @@ const herm3 = (a, ma, b, mb, h, u, out) => {
 const LA = [0, 0, 0], LB = [0, 0, 0];
 function leadPos(s, tf, out) {
   const vb = lv3(...LEAD_V);
-  if (tf < LEAD_A) return schoolAt(s, tf, out), out;
+  if (tf < LEAD_A) return schoolV(s, tf, out), out;
   if (tf < LEAD_B) {
-    schoolAt(s, LEAD_A, LA); schoolAt(s, LEAD_A - .02, LB);
+    schoolV(s, LEAD_A, LA); schoolV(s, LEAD_A - .02, LB);
     const ma = [0, 1, 2].map(c => (LA[c] - LB[c]) / .02);
     return herm3(LA, ma, LEAD_P, [0, 1150, 0], LEAD_B - LEAD_A, (tf - LEAD_A) / (LEAD_B - LEAD_A), out);
   }
@@ -283,8 +324,11 @@ export function pieceAt(s, tr, o) {
   const leapT = s.stay ? 1e9 : s.tr + s.dr;
   let dir, bird = 0, swim = .45;
   if (t < leapT) {
-    schoolAt(s, t, P0); schoolAt(s, t + .02, P1);
+    schoolV(s, t, P0); schoolV(s, t + .02, P1);
     dir = [P1[0] - P0[0], P1[1] - P0[1], P1[2] - P0[2]];
+    // The whole ring turns head-up at once
+    const hu = bmp(t, VX.TURN - .04, VX.TURN + .1, 7.28, 7.55);
+    if (hu > 0) dir[1] += Math.hypot(dir[0], dir[1], dir[2]) * 2.4 * hu;
     if (s.school && t < s.ft + 1.5) {
       const j = ss((t - s.ft) / 1.5), k = eio(j), a = s.far;
       for (let i = 0; i < 3; i++) { dir[i] = (P0[i] - a[i]) * (1 - k) + dir[i] * 50 * k; P0[i] = a[i] + (P0[i] - a[i]) * k; }
