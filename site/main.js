@@ -919,6 +919,7 @@ function aimBurst(P) {
   // Dive trajectory and bubbles follow this knock position
   planCam(P);
   planDrop(mulberry32(13));
+  planGust(mulberry32(17));
   sea.setBubbles(buildBubbles(shards.filter(s => !s.school), P, simAt, mulberry32(3), shards, dropTrail()));
 }
 // Molten gold drops (also sparks): 1–2 per bird, placed near its spot on ✻. They ignite as the bird burns, warp with ✻, and hover before the black hole;
@@ -1209,6 +1210,100 @@ function skimPass(t) {
     }
   }
 }
+// New fish's first breath (5.42–6.2): right after the fold the whole cluster turns to the lens as one with a silver flash running out
+// from the middle; the 14 nearest fish shoot past the lens left and right, and the rest pour after them as one tight stream that runs in
+// at the lens and curls up toward the bright surface. Paths meet the old ones in position and velocity at both ends,
+// so nothing before 5.42 or from 6.2 on moves
+const GUST = [5.42, 6.2];
+let gust = [];
+const gP = [0, 0, 0], gQ = [0, 0, 0, 1], gA = [0, 0, 0], gB = [0, 0, 0];
+// (planning runs at the tap, so set the sea clock to t while sampling the old path, as the render will)
+const gBase = (s, t) => { const k = simT; simT = simAt(t); fishAt(s, t, gP, gQ); simT = k; return gP.slice(); };
+const herm4 = (k, t, out) => {
+  let j = 0;
+  while (j < k.ts.length - 2 && t > k.ts[j + 1]) j++;
+  const h = k.ts[j + 1] - k.ts[j], u = Math.min(1, Math.max(0, (t - k.ts[j]) / h)), u2 = u * u, u3 = u2 * u;
+  const h00 = 2 * u3 - 3 * u2 + 1, h10 = u3 - 2 * u2 + u, h01 = 3 * u2 - 2 * u3, h11 = u3 - u2;
+  const a = k.ps[j], b = k.ps[j + 1], ma = k.ms[j], mb = k.ms[j + 1];
+  for (let c = 0; c < 3; c++) out[c] = h00 * a[c] + h10 * h * ma[c] + h01 * b[c] + h11 * h * mb[c];
+  return out;
+};
+const hermPath = (ts, ps, m0, m1) => {
+  const ms = [m0];
+  for (let i = 1; i < ps.length - 1; i++) ms.push([0, 1, 2].map(c => (ps[i + 1][c] - ps[i - 1][c]) / (ts[i + 1] - ts[i - 1])));
+  ms.push(m1);
+  return { ts, ps, ms };
+};
+let gStream = null;
+function planGust(rng) {
+  gust = [];
+  const fish = shards.filter(s => !s.school);
+  if (!fish.length) return;
+  const t0 = GUST[0], t1 = GUST[1], [c0, f0] = camAt(t0);
+  const rows = fish.map(s => {
+    const p0 = gBase(s, t0), p0n = gBase(s, t0 + .02), p1 = gBase(s, t1), p1p = gBase(s, t1 - .02);
+    return { s, p0, p1, v0: p0n.map((v, c) => (v - p0[c]) / .02), v1: p1.map((v, c) => (v - p1p[c]) / .02), d: (p0[0] - c0[0]) * f0[0] + (p0[1] - c0[1]) * f0[1] + (p0[2] - c0[2]) * f0[2] };
+  });
+  rows.sort((a, b) => a.d - b.d);
+  // Stream spine: the cluster's middle → in toward the lens, low and right of center → curving up and left toward the bright surface
+  const C = cloudAt(t0), S0 = [C[0], C[1] - 110, C[2]];
+  const [ca, fa, ra, ua] = camAt(5.66), [cb, fb, rb, ub] = camAt(5.95);
+  const S1 = [0, 1, 2].map(k => ca[k] + fa[k] * 330 + ra[k] * 85 - ua[k] * 75);
+  const S2 = [0, 1, 2].map(k => cb[k] + fb[k] * 680 - rb[k] * 140 + ub[k] * 250);
+  gStream = hermPath([0, .5, 1], [S0, S1, S2], [0, 1, 2].map(k => (S1[k] - S0[k]) * 1.4), [0, 1, 2].map(k => (S2[k] - S1[k]) * 1.2));
+  const R = Math.max(...rows.map(r => Math.hypot(r.p0[0] - S0[0], r.p0[1] - S0[1], r.p0[2] - S0[2])), 1);
+  rows.forEach((r, n) => {
+    const a = rng(), b = rng(), c = rng(), d = rng(), e = rng();
+    const g = { s: r.s, i: shards.indexOf(r.s), d0: Math.hypot(r.p0[0] - S0[0], r.p0[1] - S0[1], r.p0[2] - S0[2]) / R };
+    if (n < 14) {
+      // Shoots past the lens: by its side at tA, already behind it 0.14 s later, then swims round back into the school
+      const side = n % 2 ? 1 : -1, tA = 5.56 + .2 * n / 13, [cA, fA, rA, uA] = camAt(tA), [cB, fB, rB] = camAt(tA + .14);
+      const pA = [0, 1, 2].map(k => cA[k] + fA[k] * (55 + 60 * a) + rA[k] * side * (48 + 70 * b) + uA[k] * (-40 + 120 * c));
+      const pB = [0, 1, 2].map(k => cB[k] - fB[k] * (110 + 60 * d) + rB[k] * side * (170 + 90 * e));
+      g.near = hermPath([t0, tA, tA + .14, t1], [r.p0, pA, pB, r.p1], r.v0, r.v1);
+    } else {
+      g.lag = .34 * g.d0 + .05 * a;
+      g.rel = [0, 1, 2].map(k => r.p0[k] - S0[k]);
+      const th = TAU * b, ph = Math.acos(2 * c - 1), rr = 14 + 44 * Math.sqrt(d);
+      g.tight = [rr * Math.sin(ph) * Math.cos(th), rr * Math.sin(ph) * Math.sin(th) * .7, rr * Math.cos(ph)];
+    }
+    gust.push(g);
+  });
+}
+const gS = [0, 0, 0];
+function gustPos(g, t, base, out) {
+  if (g.near) return herm4(g.near, t, out);
+  const u = Math.min(1, Math.max(0, (t - GUST[0] - g.lag) / .52)), ue = u * u * (3 - 2 * u), k = smooth01(u / .4);
+  herm4(gStream, ue, gS);
+  const w = smooth01((t - GUST[0]) / .08) * (1 - smooth01((t - 5.86) / .34));
+  for (let c = 0; c < 3; c++) out[c] = base[c] + (gS[c] + g.rel[c] * (1 - k) + g.tight[c] * k - base[c]) * w;
+  return out;
+}
+function gustPass(t) {
+  if (t <= GUST[0] || t >= GUST[1] || !gust.length) return;
+  const a = stateArr, cp = camera.position, wq = smooth01((t - GUST[0]) / .06) * (1 - smooth01((t - GUST[1] + .2) / .2));
+  for (const g of gust) {
+    let o = g.i * 4;
+    const base = [a[o], a[o + 1], a[o + 2]];
+    // Base position a moment later, for this fish's heading
+    gustPos(g, t, base, gA);
+    fishAt(g.s, t + .02, gP, gQ); gustPos(g, t + .02, gP, gB);
+    a[o] = gA[0]; a[o + 1] = gA[1]; a[o + 2] = gA[2];
+    o = (N + g.i) * 4;
+    let dir = [gB[0] - gA[0], gB[1] - gA[1], gB[2] - gA[2]];
+    // The turn: before it moves off, each fish swings its nose round to the lens
+    const tl = 1 - smooth01((t - GUST[0] - (g.lag || 0) - .02) / .06);
+    if (tl > 0 && !g.near) dir = [dir[0] + (cp.x - gA[0]) * .02 * tl, dir[1] + (cp.y - gA[1]) * .02 * tl, dir[2] + (cp.z - gA[2]) * .02 * tl];
+    if (Math.hypot(...dir) > 1e-3) {
+      const q0 = [a[o], a[o + 1], a[o + 2], a[o + 3]], q = qSlerp(q0, headQ(dir, [0, 1, 0], 0), wq);
+      a[o] = q[0]; a[o + 1] = q[1]; a[o + 2] = q[2]; a[o + 3] = q[3];
+    }
+    // Silver flash running out from the middle as they bank (two rings), and the near ones kick hard as they pass
+    const fl = 1.7 * Math.exp(-Math.pow((t - 5.42 - .22 * g.d0) / .05, 2)) + .8 * Math.exp(-Math.pow((t - 5.56 - .22 * g.d0) / .05, 2));
+    const f = (2 * N + g.i) * 4 + 2; a[f] = Math.max(a[f], fl * wq);
+    if (g.near) { const x = (4 * N + g.i) * 4; a[x] = Math.max(a[x], 1.6 * wq); }
+  }
+}
 function updateShards(t) {
   for (let i = 0; i < N; i++) {
     const s = shards[i];
@@ -1255,6 +1350,7 @@ function updateShards(t) {
     const fl = m > 0 ? m * (.45 + 1.4 * smooth01((t - s.ft - .42) / .08) * (1 - smooth01((t - s.ft - .55) / .3)) + .5 * smooth01((t - dartT(s)) / .15) * (1 - po.j)) : 0;
     writeFx(i, m > 0 ? fl + (po.swim - fl) * po.j : 0, m > 0 ? po.ph : 0, m > 0 ? po.flap * po.j : 0, s.hl);
   }
+  gustPass(t);
   skimPass(t);
   stateTex.needsUpdate = true;
 }

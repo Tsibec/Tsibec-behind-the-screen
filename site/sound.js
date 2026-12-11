@@ -86,6 +86,11 @@ export function createSound(ac, out) {
       thump(n, 70, .16, .9);
       for (let i = 0; i < 14; i++) { const u = i / 13; ping(n + .7 * Math.pow(u, 1.25) + .02 * Math.random(), 3200 - 1400 * u + 150 * Math.random(), .06 * (1 - .5 * u), (Math.random() * 2 - 1) * (.2 + .7 * u)); }
     }],
+    // The new fish turn as one (a silver shimmer), then the nearest fourteen whip past the lens, each a close whoosh on its own side
+    [5.4, n => {
+      for (let i = 0; i < 6; i++) ping(n + .03 * i, 3400 - 160 * i, .022, (i % 2 ? 1 : -1) * .3 * i / 5);
+      for (let j = 0; j < 14; j++) burst(n + .17 + .2 * j / 13, .16, 'bandpass', 900 + 500 * ((j * .618) % 1), 1.1, .09 * (1 - .3 * j / 13), (j % 2 ? 1 : -1) * (.65 + .3 * ((j * .37) % 1)));
+    }],
     // New fish dart past the lens: a soft rush, left and right
     [ST.DART + .02, n => { burst(n, .55, 'bandpass', 520, .9, .28, -.5); burst(n + .08, .5, 'bandpass', 760, .9, .22, .55); }],
     // Diving under the school as it closes into a ring: a slow low rush
