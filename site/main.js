@@ -9,7 +9,7 @@ import { T as ST, YS, SUNA, slowmo, createSea, planSea, planCam, setCamTail, sin
 import { SEA_COMMON } from './sea-glsl.js';
 import { CLOUD_BASE, CLOUD_FOG } from './sky-glsl.js';
 import { K as SK, SKY_KEYS, createSky, planSky, skyBirdAt, starPt, STAR } from './sky.js';
-import { U as SPU, createSpace, layoutSpace, riseAt, spaceCam, starFrame, newFrame, sparkPt, igniteTime, tauAt, toWorld, shadowAng, rimPoint, streamBase, BH, FALL_S } from './space.js';
+import { U as SPU, createSpace, layoutSpace, riseAt, spaceCam, starFrame, newFrame, sparkPt, igniteTime, tauAt, shadowAng, rimPoint, BH, FALL_S } from './space.js';
 import { createSound } from './sound.js';
 import { RaysPass } from './rays.js';
 import { TEXT, SITES, IMAGES, SFX, POSTERS } from './content.js';
@@ -900,8 +900,8 @@ function aimBurst(P) {
   sea.setBubbles(buildBubbles(shards.filter(s => !s.school), P, simAt, mulberry32(3), shards));
 }
 // Molten gold drops (also sparks): 1–2 per bird, placed near its spot on ✻. They ignite as the bird burns, warp with ✻, and hover before the black hole;
-// as ✻ falls toward the black hole, outer drops stretch into golden threads spiraling into the disk (same spoke to similar radius, forming a stream), core drops shrink with ✻ to a point; after the burst each drop flies to a tile
-const camBase = { p: null, q: null, fov: 48 }, camP = { pos: new THREE.Vector3(), quat: new THREE.Quaternion(), fov: 40 }, SF = newFrame(), sp3 = [0, 0, 0], st3 = [0, 0, 0];
+// as ✻ falls toward the black hole it is stretched toward the hole, reddens and freezes at the top of the shadow (heart blinks with the cursor); after the burst each drop flies to a tile
+const camBase = { p: null, q: null, fov: 48 }, camP = { pos: new THREE.Vector3(), quat: new THREE.Quaternion(), fov: 40 }, SF = newFrame(), sp3 = [0, 0, 0];
 function buildDrops(rng) {
   const birds = shards.filter(s => s.sk), MD = W < 700 ? 1000 : 1500;
   for (let i = birds.length - 1; i > 0; i--) { const j = (rng() * (i + 1)) | 0; [birds[i], birds[j]] = [birds[j], birds[i]]; }
@@ -911,19 +911,13 @@ function buildDrops(rng) {
     const k = birds[i % birds.length].sk, u = Math.min(.95, Math.max(.06, k.u + (rng() - .5) * .035)), core = u < .27;
     const vs = Math.min(1, Math.max(0, (.95 - u) / .68 + .06 * (rng() - .5)));
     drops.push({ sk: { k: k.k, u, v: k.v + (rng() - .5) * .22, dz: k.dz + (rng() - .5) * 30, ph: k.ph }, tig: k.tig + .04 * rng(), core, keep: core && rng() < .2,
-      // Torn into golden threads: one per spoke (st), outer drops peel off first (tq = scene time, tp = real time); jr/jy/ja give each thread slight thickness and trailing spread
+      // st/tq/jy/ja are unused since the horizon freeze (kept so the rng sequence, and so the burst targets, stay identical); jr doubles as each spark's tidal lag
       st: k.k, tq: SPU.FALL0 + FALL_S * (.03 + .5 * vs), tp: 0, jr: (rng() - .5) * .18, jy: (rng() - .5) * .05, ja: (rng() - .5) * .025,
       r: ringR0 * (.04 + .015 * rng()), tx: 0, ty: 0, ta: 0 });
   }
   drops.forEach((d, i) => {
     const T = tiles[i % 9];
     d.tx = T.x0 + T.s * (.1 + .8 * rng()); d.ty = T.y0 + T.s * (.1 + .8 * rng()); d.ta = castT[T.i] - .02 - .07 * rng();
-  });
-  // Invert scene time tq to real time (tauAt is monotonic, binary search)
-  drops.forEach(d => {
-    let lo = SPU.FALL0, hi = SPU.FREEZE;
-    for (let it = 0; it < 26; it++) { const mid = (lo + hi) / 2; if (tauAt(mid) < d.tq) lo = mid; else hi = mid; }
-    d.tp = hi;
   });
   const n = drops.length, g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage));
@@ -932,15 +926,13 @@ function buildDrops(rng) {
   g.setAttribute('aGlow', new THREE.BufferAttribute(new Float32Array(n), 1).setUsage(THREE.DynamicDrawUsage));
   liqPts.geometry.dispose(); liqPts.geometry = sparkPts.geometry = g;
 }
-// Golden threads: sparks from the same spoke share one path. Starting from the remaining speck of ✻, they sweep across the black hole's face in disk-local polar coords, then drop and spiral into the disk
-// Angle advances first, height and radius follow, so each thread arcs from upper-left across the shadow down into the lower-right disk; 8 spokes = 8 threads, outer ones sweep wider (completes in AG scene seconds)
-const AG = .55 * FALL_S;
-function streamPt(d, age, out) {
-  const [rS, aS, yS, dA] = streamBase(), w = Math.min(1, age / AG), j = d.st;
-  const ea = 1 - (1 - w) * (1 - w), ey = w * w * Math.sqrt(w), er = w * w;
-  const r = rS + (5.4 + .6 * j - rS) * er + d.jr * w, a = aS + (dA * (.8 + .09 * j) + d.ja) * ea, y = yS * (1 - ey) + d.jy * w;
-  return toWorld(r * Math.cos(a), y, r * Math.sin(a), out);
-}
+// Frozen at the horizon: ✻ keeps its shape while the hole pulls it. Tidal stretch runs on scene time, so it slows and stops with it:
+// the petals facing the hole draw out into dotted gold strings (each spark's own lag spreads a petal into a strand), the far side stretches a little, the sides pinch in.
+// Redshift creeps in from the petal tips toward the heart and the light dims to about 60%; the heart gives one last beat just before time stops
+const TID0 = .17, TID1 = tauAt(SPU.FREEZE) - SPU.FALL0, rh = [0, 0, 0];
+const tidalK = tau => smooth01((tau - SPU.FALL0 - TID0) / (TID1 - TID0));
+const redK = t => smooth01((t - SPU.FALL0 - .3) / (SPU.FREEZE - SPU.FALL0 - .3));
+const beatK = t => { const e = (t - SPU.FREEZE + .14) / .14; return e <= 0 || e >= 1 ? 0 : Math.sin(Math.PI * e) ** 2; };
 // While awaiting the third knock, the cursor and the remaining speck of ✻ blink in sync (same cadence as the opening terminal cursor)
 const cursorOn = () => Math.floor(performance.now() / 530) % 2 === 0;
 function updateDrops(t) {
@@ -954,22 +946,35 @@ function updateDrops(t) {
   const cx = camP.pos.x, cy = camP.pos.y, cz = camP.pos.z, bx = SW.x - cx, by = SW.y - cy, bz = SW.z - cz, bd = Math.hypot(bx, by, bz);
   const cosS = t >= SPU.STOP ? Math.cos(shadowAng(bd / BH.m)) : 2;
   const bl = t >= SPU.FREEZE && !knock3 && freezeAt < 0 ? (cursorOn() ? 1 : .08) : 1;
+  // Pull direction: from ✻'s heart toward the hole, flattened onto the screen plane
+  const fall = sparkOn && t > SPU.FALL0, tk = fall ? tidalK(tau) : 0, rk = fall ? redK(t) : 0, bk = fall ? beatK(t) : 0;
+  if (fall) {
+    let hx = SW.x - SF.cc[0], hy = SW.y - SF.cc[1], hz = SW.z - SF.cc[2];
+    const dz = hx * SF.ez[0] + hy * SF.ez[1] + hz * SF.ez[2];
+    hx -= dz * SF.ez[0]; hy -= dz * SF.ez[1]; hz -= dz * SF.ez[2];
+    const hl = Math.hypot(hx, hy, hz) || 1;
+    rh[0] = hx / hl; rh[1] = hy / hl; rh[2] = hz / hl;
+  }
   for (let i = 0; i < drops.length; i++) {
     const d = drops[i];
     let size = 0, heat = 0, glow = 0, sm = 1;
     if (t < T_BANG) {
       sparkPt(d.sk, t, SF, sp3);
       glow = smooth01((t - d.tig + .06) / .14);
-      // Core shrinks with ✻ to a single speck: keep only a few overlapping sparks for one bright point (closest to the horizon, reddest)
-      if (d.core) { glow *= d.keep ? (1 + .8 * SF.pf) * bl : 1 - smooth01(SF.pf / .7); heat = d.keep ? 1 : 0; sm = d.keep ? 1 + .6 * SF.pf : 1; }
-      else if (t > d.tp) {
-        // Golden threads: peel off ✻ (0.12s blend), spiral into the disk along their spoke's path, and fade at the end; freeze mid-flight when time stops
-        const age = tau - d.tq, w = Math.min(1, age / AG), m = smooth01(age / .12);
-        streamPt(d, age, st3);
-        for (let c = 0; c < 3; c++) sp3[c] += (st3[c] - sp3[c]) * m;
-        // Threads brighten only after leaving the speck so the speck stands out as a lone red dot
-        glow *= (1 - .85 * smooth01((.1 - w) / .1) * m) * (1 - smooth01((w - .7) / .3));
-        heat = .35 * (1 - w); sm = 1 + 1.5 * m;   // Sparks shrink with distance from the black hole: scale thread drops up slightly so they read as continuous strands
+      if (fall) {
+        // Heart: a few overlapping sparks become the red dot that blinks with the cursor; the rest of the heart stays lit and beats once
+        if (d.core) { glow *= d.keep ? (1 + .5 * SF.pf + 1.2 * bk) * bl : (1 - .4 * rk) * (1 + .8 * bk); heat = d.keep ? rk : .5 * rk; sm = d.keep ? 1 + .4 * SF.pf : 1; }
+        else {
+          const rx = sp3[0] - SF.cc[0], ry = sp3[1] - SF.cc[1], rz = sp3[2] - SF.cc[2], rl = Math.hypot(rx, ry, rz) || 1;
+          const sr = rx * rh[0] + ry * rh[1] + rz * rh[2], c = sr / rl, lag = .5 + d.jr / .18;
+          // Toward the hole: up to ~2.3x longer, spread by each spark's lag into a strand; away side +12%; sides pinch 20%
+          const ds = sr * tk * (c > 0 ? .75 * c * Math.sqrt(c) * (1 + .7 * lag) : .12), pq = .2 * tk;
+          sp3[0] += rh[0] * ds - (rx - sr * rh[0]) * pq; sp3[1] += rh[1] * ds - (ry - sr * rh[1]) * pq; sp3[2] += rh[2] * ds - (rz - sr * rh[2]) * pq;
+          // Redshift from the tips inward (outer sparks and the stretched strand redden first); light dims to ~60%
+          const tip = smooth01((d.sk.u - .95 + 1.1 * rk) / .3);
+          heat = Math.min(1, tip + .5 * tk * Math.max(0, c) * lag);
+          glow *= (1 - .4 * rk) * (1 - .35 * tk * Math.max(0, c) * lag);
+        }
       }
       if (glow > 0 && cosS < 1) {
         const vx = sp3[0] - cx, vy = sp3[1] - cy, vz = sp3[2] - cz, vd = Math.hypot(vx, vy, vz), along = (vx * bx + vy * by + vz * bz) / bd;

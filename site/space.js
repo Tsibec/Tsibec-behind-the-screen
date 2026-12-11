@@ -55,8 +55,8 @@ export const BH = { m: 60, mat: new THREE.Matrix3().set(BX.x, BX.y, BX.z, BY.x, 
 // settling slightly above the disk (disk rises from below, back side lenses into an arch over the shadow). DN: early look-down past the hole (radians) so the ring shows at the bottom edge first
 const R0 = 5.2, R1 = 21, EL0 = .3, EL1 = .155, AZ0 = -.2, AZ1 = .03, DN = .42;
 // ✻ hover offset in upper-left (in half-width / half-height units) and outer radius (in half-height units)
-const OX = -.44, OY = .36, SZ = .25;
-const lay = { D: 1, asp: 1, F0: 66, F1: 40, Zf: 1, tf: .36, rim: new THREE.Vector3(), sb: [4, 0, 2, 1] };
+const OX = -.44, OY = .36, SZ = .25, OYF = .22;
+const lay = { D: 1, asp: 1, F0: 66, F1: 40, Zf: 1, tf: .36, rim: new THREE.Vector3(), sb: [4, 0, 2, 1], end: [0, 0, 0], endV: new THREE.Vector3() };
 export const toLocal = (p, out) => {
   const x = (p[0] - SW.x) / BH.m, y = (p[1] - SW.y) / BH.m, z = (p[2] - SW.z) / BH.m;
   out[0] = x * BX.x + y * BX.y + z * BX.z; out[1] = x * BY.x + y * BY.y + z * BY.z; out[2] = x * BZ.x + y * BZ.y + z * BZ.z;
@@ -131,7 +131,7 @@ export function spaceCam(t, base, out) {
   return out;
 }
 
-// ———————— ✻: sky formation → face-on ahead during warp → parked at lower-left → falls to black hole rim and shrinks to a speck ————————
+// ———————— ✻: sky formation → face-on ahead during warp → parked at upper-left → falls to the top of the shadow, stretched, reddened and frozen ————————
 // Per-frame star basis: sky ✻ (rising with birds), camera-facing ✻ at distance Z, blend weight wc, and infall progress pf
 export function starFrame(t, base, cam, F) {
   skyCenter(t, va); F.cs[0] = va.x; F.cs[1] = va.y; F.cs[2] = va.z;
@@ -147,26 +147,25 @@ export function starFrame(t, base, cam, F) {
   va.set(1, 0, 0).applyQuaternion(cam.quat); F.ex[0] = va.x; F.ex[1] = va.y; F.ex[2] = va.z;
   vb.set(0, 1, 0).applyQuaternion(cam.quat); F.ey[0] = vb.x; F.ey[1] = vb.y; F.ey[2] = vb.z;
   vc.set(0, 0, -1).applyQuaternion(cam.quat); F.ez[0] = vc.x; F.ez[1] = vc.y; F.ez[2] = vc.z;
-  // Slide to lower-left near warp end to clear center frame for the black hole
-  const ko = ss((t - U.STOP + .4) / .4), ox = OX * ko * tanH * lay.asp * Z, oy = OY * ko * tanH * Z;
+  // Slide to upper-left near warp end to clear center frame for the black hole; on the fall it glides to the top middle of the shadow, in front of pure black
+  const x = Math.min(1, Math.max(0, (t - U.FALL0) / (U.FREEZE - U.FALL0))), m = ss(x / .3);
+  const ko = ss((t - U.STOP + .4) / .4), ox = OX * (1 - m) * ko * tanH * lay.asp * Z, oy = (OY + (OYF - OY) * m) * ko * tanH * Z;
   F.cc[0] = cam.pos.x + F.ez[0] * Z + F.ex[0] * ox + F.ey[0] * oy;
   F.cc[1] = cam.pos.y + F.ez[1] * Z + F.ex[1] * ox + F.ey[1] * oy;
   F.cc[2] = cam.pos.z + F.ez[2] * Z + F.ex[2] * ox + F.ey[2] * oy;
   F.sig = F.sigH = 1 + (SZ * zl * tanH / (.95 * STAR.RS) - 1) * kw;
-  // Infall: accelerates then slows down approaching the rim. Holds its screen size while the spokes peel off into threads (scale grows with depth), then the core shrinks to a single speck
-  const x = Math.min(1, Math.max(0, (t - U.FALL0) / (U.FREEZE - U.FALL0)));
+  // Infall: ✻ never shrinks away. It settles a little smaller at the top of the shadow; the tidal stretch, slowdown and redshift (main.js) carry the fall, then time freezes it there
   if (x > 0) {
-    const pf = (1 - Math.pow(1 - x, 3)) * ss(x / .3);
-    F.pf = pf;
-    F.cc[0] += (lay.rim.x - F.cc[0]) * pf; F.cc[1] += (lay.rim.y - F.cc[1]) * pf; F.cc[2] += (lay.rim.z - F.cc[2]) * pf;
-    const dz = (F.cc[0] - cam.pos.x) * F.ez[0] + (F.cc[1] - cam.pos.y) * F.ez[1] + (F.cc[2] - cam.pos.z) * F.ez[2];
-    F.sig *= Math.max(1, dz / Z) * (1 - .985 * ss((x - .2) / .65));
+    F.pf = (1 - Math.pow(1 - x, 3)) * m;
+    F.sig *= 1 - .2 * m;
+    lay.end[0] = F.cc[0]; lay.end[1] = F.cc[1]; lay.end[2] = F.cc[2];
   }
   // Spins partially during warp; turns slowly while hovering, stops when time freezes
   F.spin = 1.2 * kw + .45 * Math.max(0, tauAt(t) - U.STOP);
   return F;
 }
-export const rimPoint = () => lay.rim;
+// Where ✻ hangs frozen (the third knock cracks from its heart)
+export const rimPoint = () => lay.endV.fromArray(lay.end);
 // Infall length relative to the original 1.1 s: scene-time offsets of the golden threads scale with it so the frozen tableau keeps its shape
 export const FALL_S = (U.FREEZE - U.FALL0) / 1.1;
 export const newFrame = () => ({ cs: [0, 0, 0], cc: [0, 0, 0], ex: [1, 0, 0], ey: [0, 1, 0], ez: [0, 0, -1], wc: 0, sig: 1, sigH: 1, spin: 0, pf: 0 });
@@ -260,7 +259,7 @@ export function createSpace(scene, W, DPR) {
       su.uPx.value = v2.y / 2 / Math.tan(camera.fov * Math.PI / 360); su.uT.value = tauAt(t);
       su.uBoost.value = 1.2 * v;
       su.uSub.value = ss((t - U.FALL0) / .3);
-      su.uRed.value = .8 * ss((t - U.FALL0 - .35) / (U.FREEZE - U.FALL0 - .35));
+      su.uRed.value = .9 * ss((t - U.FALL0) / .2);   // per-spark redness (aHeat) is set in main.js: tips first, heart last
     },
   };
 }
