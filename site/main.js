@@ -449,6 +449,16 @@ void main(){
       g = tr * tint * (1. - Fr) * (1. - .55 * rimD) + envg * Fr * mix(1.5, 2.1, ff) + glg * mix(1.4, 2., ff) + (up * mix(1.4, 2.4, ff) + Lc * .3) * rimB;
       if (vEF.y < .5) g += col * mix(.5, .08, ff);
     }
+    // Inside the hard light shaft (3.4–4.6) the panes flash white-gold, rippled by light from the surface, with a thin rainbow on the edge
+    float bk = uBeamP.w > 0. ? beamIn(vW) : 0.;
+    if (bk > 0.) {
+      vec3 L = uBeamD.xyz;
+      float fl = pow(max(dot(Rg, L), 0.), 16.) * 7. + pow(abs(dot(Ng, L)), 1.5) * 1.1 + .35;
+      float c1 = texture2D(uNoise, vW.xz / 150. + vec2(uSeaT * .06, -uSeaT * .045)).r, c2 = texture2D(uNoise, vW.xz / 105. - vec2(uSeaT * .035, uSeaT * .07)).r;
+      float cau = smoothstep(.3, .62, min(c1, c2));
+      vec3 rb = .5 + .5 * cos(6.2832 * (vec3(0., .33, .67) + vLoc.x * .6 + vLoc.y * .35 + uSeaT * .4));
+      g += bk * (vec3(1., .82, .52) * fl * (.55 + 1.6 * cau) * 2.8 + rb * rimB * 4.);
+    }
     // Light catching the glass as it sinks (whole face flashes; vFx.z is only a seam in the cast)
     g += vFx.z * (up * 1.5 + Lc * .9) * (vEF.y < 1.5 ? 1. : .4);
     // Right after the burst, shards near the screen plane still read as the dark screen with its text; they turn to glass as they sink away
@@ -1121,6 +1131,7 @@ const nrm3 = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / 
 // Light catching the glass while it sinks: faces flash as they tumble into the sun's reflection toward the camera,
 // then one band of light sweeps across the hovering cluster (4.3–5.0 s)
 const SEA_L = nrm3([.15, .35, -1]);
+const BEAM_L = nrm3([SUNW.x / SUNW.y * .35, 1, SUNW.z / SUNW.y * .35]);
 function flashAt(s, t, p, q) {
   if (s.drop && t > 2.45 && t < 3.35) {
     // Falling panes catch the light shafts as they turn, one after another
@@ -1353,6 +1364,17 @@ function updateIntro(live) {
   // Sea light: bleeds through cracks on first knock, sunlight pours in on shatter
   const U = sea.U;
   U.uGlow.value = t < T_BURST + .03 ? .5 : .55 + .45 * Math.min(ignite, 1.75);
+  // Glass rain in the light (3.2–4.6): the water round the cluster sinks to deep blue (the window overhead stays bright), one hard shaft
+  // drops through the middle at 3.4 and drifts slowly across it, so the panes flash as they cross; all back to before by 4.6
+  const dk = smooth01((t - 3.2) / .2) * (1 - smooth01((t - 4.3) / .3)), bk = smooth01((t - 3.36) / .05) * (1 - smooth01((t - 4.3) / .3));
+  U.uGlow.value *= 1 - .72 * dk;
+  if (bk > 0) {
+    const c = cloudAt(t), dn = smooth01((t - 3.36) / .16);
+    U.uBeamP.value.set(c[0] - 55 + 110 * smooth01((t - 3.4) / .9), c[1] + 520 - 700 * dn, c[2] + 40);
+    U.uBeamD.value.set(BEAM_L[0], BEAM_L[1], BEAM_L[2], 46);
+    U.uBeamF.value = 40 + 560 * smooth01((t - 3.45) / .35);
+  }
+  U.uBeamP.value.w = bk;
   U.uWall.value = t < ST.SPLASH ? 1 : 0;
   // Atmospheric haze: distant birds fade into sunrise haze near the sea; above the clouds air clears so the ✻ flock silhouettes crisply
   U.uHaze.value = 9000 + 41000 * smooth01((t - SK.S0) / 1.6);

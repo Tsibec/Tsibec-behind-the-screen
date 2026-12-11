@@ -453,6 +453,8 @@ export function createSea(renderer, scene, W, H, DPR) {
     uNoise: { value: makeSeaTex() }, uFloor: { value: makeFloorTex() }, uFloorD: { value: FLOOR_D }, uShaft: { value: shaftRT.texture }, uRes: { value: new THREE.Vector2() },
     uInvProj: { value: new THREE.Matrix4() }, uCamMat: { value: new THREE.Matrix4() }, uLens: { value: new THREE.Vector2(30, 30) },
     uStarAng: { value: .085 }, uSunK: { value: 1 }, uHaze: { value: 9000 },
+    // One hard shaft of light through the hovering shards (3.4–4.6): axis point + strength, axis direction + radius, falloff below the point
+    uBeamP: { value: new THREE.Vector4(0, 0, 0, 0) }, uBeamD: { value: new THREE.Vector4(0, 1, 0, 50) }, uBeamF: { value: 700 },
   };
   const tri = () => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)); return g; };
   const bg = new THREE.Mesh(tri(), new THREE.ShaderMaterial({ uniforms: U, vertexShader: FULL_VS, fragmentShader: SEA_BG_FS, depthTest: false, depthWrite: false }));

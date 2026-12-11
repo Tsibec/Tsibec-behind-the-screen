@@ -5,6 +5,7 @@ export const SEA_BASE = `
 uniform float uYs; uniform float uWall; uniform vec3 uSunW; uniform vec3 uSunA; uniform float uSeaT; uniform float uGlow;
 uniform sampler2D uNoise; uniform sampler2D uShaft; uniform vec2 uRes; uniform mat4 uInvProj; uniform mat4 uCamMat;
 uniform vec2 uLens; uniform float uStarAng; uniform float uSunK; uniform float uHaze;
+uniform vec4 uBeamP; uniform vec4 uBeamD; uniform float uBeamF;
 const vec3 SIG = vec3(2.1, .62, .42) * 1e-3;
 const vec3 SUNC = vec3(1., .8, .56);
 float waveH(vec2 p){
@@ -17,6 +18,25 @@ vec3 waveN(vec2 p){
   float hx = waveH(p + vec2(5., 0.)) - waveH(p - vec2(5., 0.));
   float hz = waveH(p + vec2(0., 5.)) - waveH(p - vec2(0., 5.));
   return normalize(vec3(-hx, 10., -hz));
+}
+// Hard light shaft: distance of p from the axis and how far below the axis point it is (light dies away below it)
+float beamIn(vec3 p){
+  vec3 d = p - uBeamP.xyz; float s = dot(d, uBeamD.xyz), r = length(d - uBeamD.xyz * s);
+  return (1. - smoothstep(uBeamD.w * .78, uBeamD.w * 1.02, r)) * exp(-max(-s, 0.) / uBeamF) * step(p.y, uYs) * uBeamP.w;
+}
+// Lit water inside the shaft along a view ray: chord through the core plus a soft halo, faded with depth below the axis point and with distance
+vec3 beamVol(vec3 ro, vec3 rd){
+  vec3 L = uBeamD.xyz, w0 = ro - uBeamP.xyz;
+  float b = dot(rd, L), dd = dot(rd, w0), e = dot(L, w0), den = max(1. - b * b, 1e-3);
+  float t = (b * e - dd) / den, s = (e - b * dd) / den;
+  if (t < 0.) return vec3(0.);
+  vec3 pr = ro + rd * t;
+  float dist = length(pr - uBeamP.xyz - L * s), R = uBeamD.w, sn = max(sqrt(den), .25);
+  float chord = 2. * sqrt(max(R * R - dist * dist, 0.)) / sn, halo = exp(-dist * dist / (R * R * 3.)) * R * 1.4 / sn;
+  float mote = .75 + .5 * texture2D(uNoise, vec2(s / 700. - uSeaT * .03, dist / 240. + .3)).b;
+  float fall = exp(-max(-s, 0.) / uBeamF) * (pr.y < uYs ? 1. : 0.);
+  float core = exp(-dist * dist / (R * R * .12)) * R * 2.4 / sn;
+  return vec3(1., .93, .8) * (chord * mote * .8 + core * mote + halo * .6) * fall * exp(-SIG.g * t * .5) * uBeamP.w * 3.4e-3;
 }
 vec3 rayDir(vec2 ndc){ vec4 v = uInvProj * vec4(ndc, 1., 1.); return normalize(mat3(uCamMat) * (v.xyz / v.w)); }
 // Near-lens sample point: where the waterline slices the frame during the split-surface shot
@@ -231,7 +251,7 @@ void main(){
       }
     }
   }
-  if (wet) col += shaftAt();
+  if (wet) { col += shaftAt(); if (uBeamP.w > 0.) col += beamVol(cameraPosition, rd); }
   gl_FragColor = vec4(col, 1.);
 }`;
 

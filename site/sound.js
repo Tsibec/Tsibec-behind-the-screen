@@ -74,6 +74,11 @@ export function createSound(ac, out) {
   const ONE = [
     // Dive into the sea: deep thump + splash
     [ST.SPLASH, n => { thump(n, 55, .55, .7); burst(n, .9, 'lowpass', 1400, .7, .5); }],
+    // The shaft of light drops through the hovering shards: a soft low swell, then sparse high glass pings as panes flash crossing it
+    [3.38, n => {
+      thump(n, 62, .1, 1.1); burst(n, .7, 'bandpass', 2600, 1.2, .05, .1);
+      [.1, .23, .31, .46, .58, .64, .77, .86].forEach((d, i) => ping(n + d, 2900 + 700 * Math.sin(i * 2.3), .032 + .012 * (i % 2), Math.sin(i * 1.9) * .6));
+    }],
     // Shards turn into fish: a ripple of glass pings spreading out from the nearest, under a soft low bloom
     [ST.FISH0, n => {
       thump(n, 70, .16, .9);
