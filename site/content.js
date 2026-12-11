@@ -100,9 +100,6 @@ export const SITES = TILES[LANG].map(([name, line, url], i) => [name, line, FLOO
 
 // Images the posters may draw, loaded before the atlas is painted: { key: 'img/file.webp' }
 export const IMAGES = {};
-// One-shot effects (crack, shatter, ignite, boom) loaded from sfx/<name>.mp3. Empty: those moments get no one-shot,
-// only the live score from sound.js.
-export const SFX = [];
 
 // ———— poster helpers ————
 function neon(c, draw, glow, core) {

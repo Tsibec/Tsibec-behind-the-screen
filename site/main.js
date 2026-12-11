@@ -10,9 +10,9 @@ import { SEA_COMMON } from './sea-glsl.js';
 import { CLOUD_BASE, CLOUD_FOG } from './sky-glsl.js';
 import { K as SK, SKY_KEYS, createSky, planSky, skyBirdAt, starPt, STAR, breathG } from './sky.js';
 import { U as SPU, createSpace, layoutSpace, riseAt, spaceCam, starFrame, newFrame, sparkPt, igniteTime, tauAt, shadowAng, rimPoint, BH, FALL_S } from './space.js';
-import { createSound } from './sound.js';
+import { createSound, makeSfx } from './sound.js';
 import { RaysPass } from './rays.js';
-import { TEXT, SITES, IMAGES, SFX, POSTERS } from './content.js';
+import { TEXT, SITES, IMAGES, POSTERS } from './content.js';
 
 const $ = s => document.querySelector(s);
 const qs = new URLSearchParams(location.search);
@@ -1723,13 +1723,18 @@ function buildPane(P) {
 function disposePane() { if (!pane) return; pane.mesh.geometry.dispose(); pane.mat.dispose(); pane.tex.dispose(); pane = null; }
 
 // ———————————————— Audio (off by default; button placed at bottom center on entry to prompt enabling sound) ————————————————
-let ac = null, sndOn = false, snd = null;
+let ac = null, sndOn = false, snd = null, fxBus = null;
 const buf = {};
 function initAudio() {
   ac = new (window.AudioContext || window.webkitAudioContext)();
-  for (const n of SFX) {
-    fetch('sfx/' + n + '.mp3').then(r => r.arrayBuffer()).then(b => ac.decodeAudioData(b)).then(d => { buf[n] = d; }).catch(() => {});
-  }
+  // One-shots share a limiter so a boom stacked on a shatter never clips
+  fxBus = ac.createDynamicsCompressor(); fxBus.threshold.value = -8; fxBus.knee.value = 4; fxBus.ratio.value = 10; fxBus.attack.value = .002; fxBus.release.value = .15;
+  fxBus.connect(ac.destination);
+  try {
+    const mk = makeSfx(ac);
+    buf.crack = mk.crack();
+    ['shatter', 'ignite', 'boom'].forEach((k, i) => setTimeout(() => { try { buf[k] = mk[k](); } catch (e) { /* that one-shot stays silent */ } }, 30 * (i + 1)));
+  } catch (e) { /* one-shots stay silent */ }
   snd = createSound(ac, ac.destination, paceDur);
 }
 const sndLabel = () => {
@@ -1739,7 +1744,7 @@ const sndLabel = () => {
 function play(n, gain) {
   if (!sndOn || !ac || !buf[n]) return;
   const s = ac.createBufferSource(), g = ac.createGain();
-  s.buffer = buf[n]; g.gain.value = gain; s.connect(g).connect(ac.destination); s.start();
+  s.buffer = buf[n]; g.gain.value = gain; s.connect(g).connect(fxBus); s.start();
 }
 const NOTES = [659, 784, 880, 1047, 1175, 1319, 1568, 1760, 2093];
 function tileDone(i) {

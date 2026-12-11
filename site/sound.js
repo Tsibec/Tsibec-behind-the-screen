@@ -209,3 +209,112 @@ export function createSound(ac, out, real = (a, d) => d) {
     },
   };
 }
+
+// ———— One-shots (knock crack, shatter, ✻ igniting, burst boom): synthesized once into buffers when sound is turned on, zero samples ————
+// Deterministic (seeded per sound) so every visit sounds the same. Returns one builder per sound; each builder returns a stereo
+// AudioBuffer that main.js plays through play(name, gain). main.js builds crack at once and the rest one per task, so no long stall.
+export function makeSfx(ac) {
+  const SR = ac.sampleRate;
+  let seed = 0x5eed1;
+  const rnd = () => { seed |= 0; seed = seed + 0x6d2b79f5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  const rr = (a, b) => a + (b - a) * rnd();
+  const pans = p => [Math.cos((p + 1) * Math.PI / 4), Math.sin((p + 1) * Math.PI / 4)];
+  // RBJ biquad, coefficients refreshed every 32 samples when f is a function of time (seconds since the layer starts)
+  const biq = (type, f, q) => {
+    let b0, b1, b2, a1, a2, x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    const set = fr => {
+      const w = 2 * Math.PI * Math.min(fr, SR * .45) / SR, c = Math.cos(w), al = Math.sin(w) / (2 * q), a0 = 1 + al;
+      if (type === 'lp') { b0 = (1 - c) / 2; b1 = 1 - c; b2 = b0; } else if (type === 'hp') { b0 = (1 + c) / 2; b1 = -(1 + c); b2 = b0; } else { b0 = al; b1 = 0; b2 = -al; }
+      b0 /= a0; b1 /= a0; b2 /= a0; a1 = -2 * c / a0; a2 = (1 - al) / a0;
+    };
+    const dyn = typeof f === 'function';
+    set(dyn ? f(0) : f);
+    return (x, i) => {
+      if (dyn && i % 32 === 0) set(f(i / SR));
+      const y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+      x2 = x1; x1 = x; y2 = y1; y1 = y; return y;
+    };
+  };
+  const make = (dur, build, peak, sd) => () => {
+    seed = sd;
+    const n = Math.ceil(dur * SR), L = new Float32Array(n), R = new Float32Array(n);
+    // Decaying sine (f may be a function of time for a pitch drop); att = attack seconds
+    const sine = (t0, f, amp, tau, pan = 0, att = .002, len = tau * 5) => {
+      const [gl, gr] = pans(pan), s = Math.floor(t0 * SR), e = Math.min(n, s + Math.floor(len * SR)), dk = Math.exp(-1 / (tau * SR)), na = Math.max(1, att * SR);
+      let ph = rnd() * 6.283, env = amp;
+      if (typeof f === 'function') {
+        for (let i = s; i < e; i++) {
+          const j = i - s; ph += 6.2832 * f(j / SR) / SR;
+          const v = Math.sin(ph) * env * Math.min(1, j / na); env *= dk;
+          L[i] += v * gl; R[i] += v * gr;
+        }
+        return;
+      }
+      // Fixed pitch: sine by recurrence (y = 2cos(w)·y1 − y2), much cheaper than Math.sin per sample
+      const w = 6.2832 * f / SR, c2 = 2 * Math.cos(w);
+      let y1 = Math.sin(ph - w), y2 = Math.sin(ph - 2 * w);
+      for (let i = s; i < e; i++) {
+        const y = c2 * y1 - y2; y2 = y1; y1 = y;
+        const j = i - s, v = y * env * (j < na ? j / na : 1); env *= dk;
+        L[i] += v * gl; R[i] += v * gr;
+      }
+    };
+    // Filtered noise layer: env(t) is the envelope, filters chained in order
+    const noise = (t0, len, env, filters, pan = 0) => {
+      const [gl, gr] = pans(pan), s = Math.floor(t0 * SR), e = Math.min(n, s + Math.floor(len * SR)), fs = filters.map(a => biq(...a));
+      for (let i = s; i < e; i++) {
+        let x = rnd() * 2 - 1; const j = i - s;
+        for (const f of fs) x = f(x, j);
+        const v = x * env(j / SR); L[i] += v * gl; R[i] += v * gr;
+      }
+    };
+    const exd = (att, tau) => t => Math.min(1, t / att) * Math.exp(-t / tau);
+    build({ sine, noise, exd });
+    let m = 0;
+    for (let i = 0; i < n; i++) m = Math.max(m, Math.abs(L[i]), Math.abs(R[i]));
+    // Short fade at the end so nothing clicks off
+    const k = peak / (m || 1), fo = Math.floor(.02 * SR);
+    for (let i = 0; i < n; i++) { const f = i > n - fo ? (n - i) / fo : 1; L[i] *= k * f; R[i] *= k * f; }
+    const b = ac.createBuffer(2, n, SR); b.getChannelData(0).set(L); b.getChannelData(1).set(R); return b;
+  };
+  return {
+    // Knuckle on glass: a dull knock, a sharp tick, the pane ringing at a few glassy partials, then the crack running out in tiny ticks
+    crack: make(.6, ({ sine, noise, exd }) => {
+      sine(0, t => 150 - 50 * Math.min(1, t / .04), .55, .045);
+      noise(0, .02, exd(.0004, .004), [['hp', 1800, .7]]);
+      noise(0, .05, exd(.001, .012), [['bp', 3400, 2.5]]);
+      [2350, 3710, 5180, 6620, 8040].forEach((f, i) => sine(.001, f * rr(.97, 1.03), .13 - .018 * i, .16 - .022 * i, rr(-.2, .2)));
+      for (let i = 0; i < 30; i++) {
+        const u = i / 29, t = .008 + .22 * Math.pow(u + rr(-.02, .02), 1.7), a = .55 * Math.pow(1 - u, 1.4) + .04, p = rr(-.55, .55);
+        noise(Math.max(0, t), .006, exd(.0002, .0012), [['hp', 3000, .7]], p);
+        sine(Math.max(0, t), rr(3000, 9000), a * .14, rr(.008, .022), p);
+      }
+    }, .7, 0x1c4ac),
+    // Glass bursting into pieces: a hard bright hit with some body, then a shower of tinkling shards thinning out, panned wide
+    shatter: make(1.5, ({ sine, noise, exd }) => {
+      noise(0, .4, exd(.0006, .06), [['hp', 1500, .7]]);
+      noise(0, .4, exd(.002, .1), [['bp', 820, 1.2]]);
+      sine(0, t => 110 - 40 * Math.min(1, t / .08), .3, .07);
+      for (let i = 0; i < 120; i++) {
+        const u = rnd(), t = .006 + 1.15 * u * u, f = 2200 * Math.pow(4.3, rnd()), a = .26 * Math.pow(1 - t / 1.3, 1.2) * rr(.35, 1), tau = rr(.03, .2) * 3200 / f + .015, p = rr(-.85, .85);
+        sine(t, f, a, tau, p); sine(t, f * 2.41, a * .3, tau * .6, p);
+        noise(t, .004, exd(.0002, .0009), [['hp', 4000, .7]], p);
+      }
+    }, .6, 0x5a77e),
+    // ✻ catching fire: a rushing breath sweeping up into a warm D–A bloom (the score's key) with a few sparks on top
+    ignite: make(1.6, ({ sine, noise, exd }) => {
+      noise(0, .7, t => Math.min(1, t / .1) * Math.exp(-Math.max(0, t - .12) / .16), [['bp', t => 350 * Math.pow(9, Math.min(1, t / .35)), 1.3]]);
+      [[293.66, .18], [440, .14], [587.33, .1], [739.99, .06], [1174.66, .03]].forEach(([f, a]) => [-6, 6].forEach(c =>
+        sine(.04, f * Math.pow(2, c / 1200), a, .55, c / 20, .09, 1.5)));
+      for (let i = 0; i < 14; i++) sine(rr(.1, .55), rr(4000, 8000), .035, rr(.01, .03), rr(-.7, .7));
+    }, .5, 0x16a17),
+    // The burst: a sub drop, a blast of low noise, a bright crack on top and a long rumble underneath
+    boom: make(2.6, ({ sine, noise, exd }) => {
+      sine(0, t => 30 + 48 * Math.exp(-t / .18), 1, .7, 0, .004, 2.5);
+      noise(0, 1.2, exd(.002, .35), [['lp', 180, .7]]);
+      noise(0, .5, exd(.001, .12), [['lp', 900, .7]]);
+      noise(0, .15, exd(.0003, .03), [['hp', 2500, .7]]);
+      noise(.03, 2.5, exd(.08, 1.1), [['lp', 70, .7], ['lp', 90, .7]]);
+    }, .75, 0xb00b5),
+  };
+}
