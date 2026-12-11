@@ -779,7 +779,7 @@ function setScale(s) { if (s !== RS) { RS = s; fitGL(); } }
 // Tier probe: cost scales with pixel count, so time the heaviest shot (black hole filling the screen) off-screen at quarter size
 // and pick the render scale that keeps it near BUDGET ms. Timed with a 1-pixel readPixels after each draw (GPU work is async);
 // uses wall-clock timers, not animation frames, so a hidden tab can't skew it. ?tier=high|mid|low|skip forces a tier for testing
-const PROBE_T = 19.8, BUDGET = 33, FLOOR = .6;
+const PROBE_T = SPU.FALL0 + .5, BUDGET = 33, FLOOR = .6;
 const PROBE_K = 1.6;   // heaviest full frame (post-processing included) ÷ probe shader alone at the same pixel count (29.8 vs 18.8 ms on the reference Mac)
 let tier = null;
 function probeTier() {

@@ -2,8 +2,8 @@
 // Earth is a unit sphere (R = 1), uAlt is camera altitude above cloud tops (in Earth radii); the sphere surface represents cloud tops
 export const SPACE_FS = `
 uniform mat4 uInvProj; uniform mat4 uCamMat; uniform vec2 uRes;
-uniform float uK, uTilt, uThin, uTw, uTwK, uAlt, uA0, uPix, uStars, uSunI, uMWk, uWarp, uWS, uBHon, uTau, uSpin, uHole, uCool, uSparse, uRing, uRingX, uE, uSw, uDh, uFl;
-uniform vec3 uSun, uMW, uBHc; uniform mat3 uBHm;
+uniform float uK, uTilt, uThin, uTw, uTwK, uAlt, uA0, uPix, uStars, uSunI, uMWk, uWarp, uWS, uBHon, uTau, uSpin, uHole, uCool, uSparse, uRing, uRingX, uE, uSw, uDh, uFl, uG, uNeb, uNZ, uGal, uGS, uGY;
+uniform vec3 uSun, uMW, uBHc; uniform mat3 uBHm; uniform vec4 uMoon, uSt[3];
 vec3 rayDir(vec2 ndc){ vec4 v = uInvProj * vec4(ndc, 1., 1.); return normalize(mat3(uCamMat) * (v.xyz / v.w)); }
 float h13(vec3 p){ p = fract(p * vec3(.1031, .1030, .0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
 vec3 h33(vec3 p){ p = fract(p * vec3(.1031, .1030, .0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx); }
@@ -188,6 +188,9 @@ void main(){
         float sw = exp(-rho * rho * .3);                                   // Storm: solid spiral arms, clear gaps, an open eye
         clN = mix(clN, smoothstep(.3, .62, arm) * smoothstep(.12, .3, rho), sw * .92);
         float u = df / max(uDh, 1e-4) - uSw, lit = smoothstep(-.1, .1, u), warm = exp(-max(u, 0.) / .35) * lit;
+        // Pulling away (uG): the sweep hands over to the globe's true day and night, warm along the terminator
+        float nG = dot(N, normalize(SE + vec3(0., .9 * uG, 0.)));   // globe lighting leans a little toward the camera so the crescent reads as a fat sunlit arc
+        lit = mix(lit, smoothstep(-.06, .1, nG), uG); warm = mix(warm, (1. - smoothstep(0., .4, nG)) * lit, uG);
         // Relief toward the sun: tops facing it bright, the far side falls into long blue shadow
         vec3 sq = q * .3, sh3 = vec3(F2.x, 0., F2.y) * .7;
         float rel = mix(clamp(.88 + .95 * (vn(sq) - vn(sq + sh3)) + .15 * (f - .5), .25, 1.2), .6 + .5 * arm, sw * .7);
@@ -197,7 +200,7 @@ void main(){
         vec3 cN = mix(cNight, cLit, lit);
         // Sea: near black at night; lit, a sparkling glint path straight from the sun toward the camera
         float ratio = df > 0. ? dl / df : 9., glK = 1. - smoothstep(.2, .6, px * 1800.);
-        float gl = exp(-ratio * ratio / .004) * (.35 + mix(.6, 3.2 * pow(vn(vec3(X * 1800., uTau * 3.)), 4.), glK)) * smoothstep(-.02, .05, df);
+        float gl = exp(-ratio * ratio / .004) * (.35 + mix(.6, 3.2 * pow(vn(vec3(X * 1800., uTau * 3.)), 4.), glK)) * smoothstep(-.02, .05, df) * (1. - uG);
         vec3 sN = mix(vec3(.001, .0018, .0045), vec3(.012, .03, .075) + vec3(1., .72, .42) * gl * (1.2 + 1.5 * warm), lit);
         // City lights: on land, in clusters, pinpoints up close that average into a warm glow far off; dimmed under cloud, gone in sunlight
         float land = smoothstep(.48, .56, vn(P * 9. + 1.3) + .25 * (vn(P * 40.) - .5)), dens = .75 * pow(smoothstep(.5, .95, vn(P * 160. + 3.) + .25 * (vn(P * 600. + 1.) - .5)), 1.6);   // Town density: dense cores thinning out to scattered lights
@@ -213,6 +216,21 @@ void main(){
       float vz = max(dot(N, -re), 0.), hz = exp(-vz * 6.5);                 // Grazing view occluded by atmospheric haze
       g = mix(g, mix(vec3(.4, .42, .85), vec3(1., .58, .32), pow(max(mu, 0.), 2.)) * (.25 + .9 * dayH), hz * .8);
       col = g + rim * .15 * hz;
+    }
+    // The Moon passing on the way out (uMoon: centre in Earth's frame, radius; 0 = none): grey maria and crater speckle, lit by the sun behind ✻, faint blue earthshine on its night side
+    if (uMoon.w > 0.) {
+      vec3 O = vec3(0., 1. + a, 0.), oc = O - uMoon.xyz;
+      float bm = dot(oc, re), hm = bm * bm - dot(oc, oc) + uMoon.w * uMoon.w;
+      float tm = hm > 0. ? -bm - sqrt(hm) : -1.;
+      if (tm > 0. && (tHit < 0. || tm < tHit)) {
+        vec3 Nm = (O + re * tm - uMoon.xyz) / uMoon.w;
+        float mar = smoothstep(.42, .62, vn(Nm * 2.2 + 4.) * .7 + vn(Nm * 5. + 1.) * .3), cr = vn(Nm * 26.) * .55 + vn(Nm * 80.) * .3 + vn(Nm * 240.) * .15;
+        float alb = (.62 - .3 * mar) * (.72 + .5 * cr), ml = dot(Nm, normalize(SE + .8 * normalize(O - uMoon.xyz)));
+        vec3 mc = vec3(1., .96, .9) * alb * smoothstep(-.03, .25, ml) * (.25 + .75 * max(ml, 0.)) * 1.15 + vec3(.012, .022, .045) * alb;
+        // Anti-aliased silhouette over whatever is behind it
+        float edge = smoothstep(0., 1.5, sqrt(hm) / (tm * uPix));
+        col = mix(col, mc, edge); earth = earth || edge > .5;
+      }
     }
   }
   if (!earth) {
@@ -236,6 +254,36 @@ void main(){
     vec2 q = (gl_FragCoord.xy - .5 * uRes) / uRes.y;
     float r = length(q), ph = atan(q.y, q.x);
     float n = vn(vec3(cos(ph) * 40., sin(ph) * 40., log(r + 1e-3) * 2.4 - uWS));
+    // Nebula: walls of glowing gas, magenta and teal, rushing past on every side (log-radius scroll), crossed by dark dust lanes; the centre stays open for ✻
+    if (uNeb > 0.) {
+      float zz = log(r + .02) * 1.7 - uNZ, wall = smoothstep(.05, .42, r);
+      vec3 pp = vec3(cos(ph) * 3.4, sin(ph) * 3.4, zz * .7);
+      float gs = vn(pp * 1.2) * .45 + vn(pp * 2.7 + 3.) * .28 + vn(pp * vec3(6.3, 6.3, 3.) + 7.) * .17 + vn(pp * vec3(15., 15., 5.) + 2.) * .1;
+      vec3 gc = mix(vec3(1., .14, .52), vec3(.1, .78, .9), smoothstep(.38, .62, vn(pp * .55 + 11.)));
+      float dust = smoothstep(.52, .7, vn(vec3(cos(ph) * 7., sin(ph) * 7., zz * 1.2 + 5.)) * .75 + vn(vec3(cos(ph) * 20., sin(ph) * 20., zz * 3. + 1.)) * .25);
+      col = col * (1. - .7 * dust * wall * uNeb) + gc * pow(gs, 2.4) * 1.7 * wall * uNeb * (1. - .9 * dust);
+      // Young stars flashing by close: a hot white core with a soft halo and a short four-point glint
+      for (int i = 0; i < 3; i++) {
+        vec4 S4 = uSt[i];
+        if (S4.w > 0.) {
+          vec2 dq = q - S4.xy; float s = S4.z, d2 = dot(dq, dq);
+          col += vec3(.86, .92, 1.) * S4.w * (exp(-d2 / (s * s)) * 3. + exp(-sqrt(d2) / (s * 3.)) * .35
+            + (exp(-abs(dq.y) / (s * .08)) * exp(-abs(dq.x) / (s * 5.)) + exp(-abs(dq.x) / (s * .08)) * exp(-abs(dq.y) / (s * 5.))) * .5);
+        }
+      }
+    }
+    // The galaxy: a spiral disc seen from just above, blue-white arms, a dust lane across it and a gold core dead centre, where a small black dot (the hole) waits
+    if (uGal > 0.) {
+      vec2 g = (q - vec2(0., uGY)) / uGS;
+      g = vec2(.985 * g.x - .174 * g.y, .174 * g.x + .985 * g.y);
+      vec2 dp = vec2(g.x, g.y / .36); float rr = length(dp), th = atan(dp.y, dp.x);
+      float arm = .5 + .5 * cos(2. * th - 5.2 * log(rr + .02) + .6 * vn(vec3(dp * 8., 2.)));
+      float disc = exp(-rr / .5) * (.2 + .8 * arm * arm) * (.55 + .8 * pow(vn(vec3(dp * 60., 1.)), 2.)) + .25 * exp(-rr / .12);
+      float bulge = exp(-dot(g, g) / .004) * .9 + .25 * exp(-dot(g, g) / .02);
+      float lane = 1. - .85 * exp(-pow((g.y + .012) / .022, 2.)) * smoothstep(.02, .1, abs(g.x)) * exp(-abs(g.x) / .9);
+      col += (vec3(.46, .58, 1.) * disc * 1.15 + vec3(1., .66, .3) * bulge * .6) * lane * uGal;
+      col *= 1. - uGal * smoothstep(.011, .008, length(g));
+    }
     // The hole ahead: the glow parts around a black disc rimmed by a thin warm ring
     float E = uHole, re = max(r - E, 0.);
     col += vec3(.42, .58, 1.) * uWarp * (exp(-re * 16.) * .3 + exp(-re * 3.5) * .06 + smoothstep(.8, .97, n) * .1 * smoothstep(.04, .5, re));

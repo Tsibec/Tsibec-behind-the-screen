@@ -3,7 +3,7 @@
 // Set continuous targets from time each frame (handles seeking and freeze-frame); one-shots trigger as time crosses their cue
 import { T as ST } from './sea.js';
 import { K as SK, BREATH, GLIDE, TEAR } from './sky.js';
-import { U as SPU } from './space.js';
+import { U as SPU, starFlashes } from './space.js';
 
 const ss = x => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 const T_RES = SPU.BANG;
@@ -49,6 +49,9 @@ export function createSound(ac, out, real = (a, d) => d) {
   // Reveal: a low hum swells as the photon ring closes in like an iris (18.15–19.25 s), gone before the ✻ starts to fall
   const irO = osc('sine', 73), irO2 = osc('sine', 110), irG = gain(0); irO.connect(irG); irO2.connect(gain(.5)).connect(irG); irG.connect(comp);
   const prO = osc('sine', 48), prG = gain(0), prF = filt('lowpass', 220, .9); prO.connect(prG); noise().connect(prF).connect(gain(.5)).connect(prG); prG.connect(comp);
+  // Leaving Earth: a low hum under the climb; through the nebula, a slow wind of gas
+  const lvG = gain(0); osc('sine', 41).connect(lvG); osc('sine', 62).connect(gain(.55)).connect(lvG); lvG.connect(bed);
+  const nwF = filt('bandpass', 420, .9), nwG = gain(0); noise().connect(nwF).connect(nwG).connect(bed);
   const thin = osc('sine', 1760), thin2 = osc('sine', 2640), thG = gain(0); thin.connect(thG); thin2.connect(gain(.35)).connect(thG); thG.connect(bed);
 
   // One-shots: filtered/panned noise burst, upward sine blip (bubble), low thump
@@ -145,6 +148,8 @@ export function createSound(ac, out, real = (a, d) => d) {
     }],
     // Sun breaks over Earth's limb: a bright airy shimmer on top of the thin tone
     [SPU.SUNUP, n => { burst(n, 1.1, 'bandpass', 3400, 1.1, .16, -.2); burst(n + .03, 1.0, 'bandpass', 5200, 1.4, .1, .25); }],
+    // Each star the warp flies past: a short whoosh from its side
+    ...starFlashes.map(([t0, a, br]) => [t0 + .05, n => { burst(n, .45, 'bandpass', 1100 + 300 * br, .9, .26 * br, Math.cos(a) * .8); burst(n + .02, .3, 'highpass', 2400, .7, .08 * br, Math.cos(a) * .9); }]),
   ];
   let last = -1;
   const set = (p, v, n, k) => p.setTargetAtTime(v, n, k);
@@ -176,7 +181,10 @@ export function createSound(ac, out, real = (a, d) => d) {
       set(thG.gain, live ? .045 * bump(t, SPU.LIMB0 + .05, SPU.LIMB1, SPU.SUNUP + .05, SPU.WARP0) : 0, n, .03);
       set(thin.frequency, 1760 * Math.pow(2, .5 * ss((t - SPU.SUNUP) / (SPU.WARP0 - SPU.SUNUP))), n, .03); set(thin2.frequency, 2640 * Math.pow(2, .5 * ss((t - SPU.SUNUP) / (SPU.WARP0 - SPU.SUNUP))), n, .03);
       ris.forEach((o, i) => set(o.frequency, 110 * (1 << i) * Math.pow(2, 2.6 * ss((t - SPU.IGN0) / (SPU.STOP - SPU.IGN0))), n, .03));
-      set(nG.gain, live ? .65 * ss((t - SPU.WARP0 + .1) / .55) : 0, n, live ? .04 : .005);
+      set(nG.gain, live ? .65 * ss((t - SPU.WARP0 + .1) / .55) * (1 - .4 * bump(t, SPU.GAL0, SPU.GAL0 + .15, SPU.CUT - .3, SPU.CUT - .1)) : 0, n, live ? .04 : .005);
+      set(lvG.gain, live ? .3 * bump(t, SPU.IGN1 - .1, SPU.IGN1 + .25, SPU.WARP0 - .15, SPU.WARP0 + .1) : 0, n, live ? .05 : .005);
+      set(nwG.gain, live ? .4 * bump(t, SPU.NEB0, SPU.NEB0 + .25, SPU.NEB1 - .2, SPU.NEB1 + .1) : 0, n, live ? .05 : .005);
+      set(nwF.frequency, 420 + 380 * Math.sin((t - SPU.NEB0) * 2.6), n, .08);
       set(nF.frequency, 300 + 7000 * ss((t - SPU.WARP0) / (SPU.STOP - SPU.WARP0)), n, .05);
       set(cuG.gain, t > 12.5 && t < TEAR[0] + .02 ? .38 * ss((t - 12.58) / .35) : 0, n, t < TEAR[0] ? .05 : .012);
       set(cuF.frequency, 140 + 360 * ss((t - 12.58) / .35), n, .05);
