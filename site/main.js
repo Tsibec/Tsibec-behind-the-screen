@@ -1211,7 +1211,7 @@ function skimPass(t) {
   }
 }
 // New fish's first breath (5.42–6.2): right after the fold the whole cluster turns to the lens as one with a silver flash running out
-// from the middle; the 14 nearest fish shoot past the lens left and right, and the rest pour after them as one tight stream that runs in
+// from the middle; the 8 nearest fish swim across just in front of the lens left and right, and the rest pour after them as one tight stream that runs in
 // at the lens and curls up toward the bright surface. Paths meet the old ones in position and velocity at both ends,
 // so nothing before 5.42 or from 6.2 on moves
 const GUST = [5.42, 6.2];
@@ -1255,12 +1255,14 @@ function planGust(rng) {
   rows.forEach((r, n) => {
     const a = rng(), b = rng(), c = rng(), d = rng(), e = rng();
     const g = { s: r.s, i: shards.indexOf(r.s), d0: Math.hypot(r.p0[0] - S0[0], r.p0[1] - S0[1], r.p0[2] - S0[2]) / R };
-    if (n < 14) {
-      // Shoots past the lens: by its side at tA, already behind it 0.14 s later, then swims round back into the school
-      const side = n % 2 ? 1 : -1, tA = 5.56 + .2 * n / 13, [cA, fA, rA, uA] = camAt(tA), [cB, fB, rB] = camAt(tA + .14);
-      const pA = [0, 1, 2].map(k => cA[k] + fA[k] * (55 + 60 * a) + rA[k] * side * (48 + 70 * b) + uA[k] * (-40 + 120 * c));
-      const pB = [0, 1, 2].map(k => cB[k] - fB[k] * (110 + 60 * d) + rB[k] * side * (170 + 90 * e));
-      g.near = hermPath([t0, tA, tA + .14, t1], [r.p0, pA, pB, r.p1], r.v0, r.v1);
+    if (n < 8) {
+      // Swims across just in front of the lens, side on and whole in the frame (a close fish head-on reads only as a glass slab):
+      // swings round to cross at tA, 190–270 ahead, gone off the side 0.3 s later, then swims round back into the school
+      const side = n % 2 ? 1 : -1, tA = 5.52 + .28 * n / 7, [cA, fA, rA, uA] = camAt(tA), [cB, fB, rB] = camAt(tA + .3);
+      const pA = [0, 1, 2].map(k => cA[k] + fA[k] * (190 + 80 * a) - rA[k] * side * (10 + 30 * b) + uA[k] * (-60 + 120 * c));
+      const pB = [0, 1, 2].map(k => cB[k] + fB[k] * (120 + 60 * d) + rB[k] * side * (230 + 80 * e));
+      g.near = hermPath([t0, tA, tA + .3, t1], [r.p0, pA, pB, r.p1], r.v0, r.v1);
+      g.near.ms[1] = [0, 1, 2].map(k => rA[k] * side * (560 + 160 * d) - fA[k] * 180);
     } else {
       g.lag = .34 * g.d0 + .05 * a;
       g.rel = [0, 1, 2].map(k => r.p0[k] - S0[k]);
