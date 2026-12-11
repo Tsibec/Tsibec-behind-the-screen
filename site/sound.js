@@ -44,6 +44,8 @@ export function createSound(ac, out) {
   const holeF = filt('lowpass', 160, .7), holeG = gain(0); osc('sine', 36).connect(holeG); osc('triangle', 54).connect(gain(.6)).connect(holeF).connect(holeG); holeG.connect(bed);
   // Climbing at the light: a muffled roar that swells inside the cloud and is cut off when the cloud tears open
   const cuF = filt('lowpass', 140, .8), cuG = gain(0); noise().connect(cuF).connect(cuG).connect(bed);
+  // Third knock: light pressing out from behind the cracks — a low swell that rises in pitch until the burst (bypasses the cut bed)
+  const prO = osc('sine', 48), prG = gain(0), prF = filt('lowpass', 220, .9); prO.connect(prG); noise().connect(prF).connect(gain(.5)).connect(prG); prG.connect(comp);
   const thin = osc('sine', 1760), thin2 = osc('sine', 2640), thG = gain(0); thin.connect(thG); thin2.connect(gain(.35)).connect(thG); thG.connect(bed);
 
   // One-shots: filtered/panned noise burst, upward sine blip (bubble), low thump
@@ -119,6 +121,8 @@ export function createSound(ac, out) {
       s.connect(b).connect(g).connect(comp); s.start(n, Math.random() * 1.5); s.stop(n + .6);
       burst(n + .01, .4, 'highpass', 2600, .7, .16);
     }],
+    // Third knock: the cracks open in two more beats, each a small glassy tick
+    ...[.07, .13].map((d, j) => [SPU.WAIT + d, n => { burst(n, .07, 'highpass', 3200 + 900 * j, 1, .22 - .05 * j, j ? .3 : -.3); burst(n, .12, 'bandpass', 1500, 2, .1); }]),
     // Enter the cloud
     [SK.IN - .15, n => burst(n, 1.1, 'bandpass', 700, .6, .3)],
     // Flock bursts out of the cloud top ahead of the camera: a rush and a thick flurry of wingbeats, thinning toward the sun
@@ -164,6 +168,8 @@ export function createSound(ac, out) {
       set(cuG.gain, t > 12.5 && t < TEAR[0] + .02 ? .38 * ss((t - 12.58) / .35) : 0, n, t < TEAR[0] ? .05 : .012);
       set(cuF.frequency, 140 + 360 * ss((t - 12.58) / .35), n, .05);
       set(holeG.gain, live ? .42 * ss((t - SPU.CUT + .1) / .3) : 0, n, live ? .04 : .004);
+      set(prG.gain, t > SPU.WAIT + .01 && t < T_RES ? .3 * ss((t - SPU.WAIT) / .25) : 0, n, t < T_RES ? .03 : .006);
+      set(prO.frequency, 48 + 50 * ss((t - SPU.WAIT) / .3), n, .03); set(prF.frequency, 220 + 500 * ss((t - SPU.WAIT) / .3), n, .03);
       // Hard cut
       set(bed.gain, live ? 1 : 0, n, live ? .02 : .004);
       // Sub drone: enters after hard stop, swells with the black hole, pitches down to silence as time freezes
@@ -183,7 +189,7 @@ export function createSound(ac, out) {
     },
     stop() {
       const n = ac.currentTime;
-      [wG, aG, pG, rG, nG, sG, rgG, thG].forEach(g => g.gain.setTargetAtTime(0, n, .06));
+      [wG, aG, pG, rG, nG, sG, rgG, thG, prG].forEach(g => g.gain.setTargetAtTime(0, n, .06));
       last = -1;
     },
   };

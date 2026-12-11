@@ -1485,14 +1485,16 @@ function knockThird(P, live = true) {
 }
 // Glass: same cobweb fracture as opening. Each shard is triangle-fanned with aE = (center weight, center-to-edge dist); their product gives pixel distance to the crack
 const PANE_VS = `
-attribute vec2 aC; attribute vec2 aE; attribute vec4 aR;
+attribute vec2 aC; attribute vec2 aE; attribute vec4 aR; attribute float aK; attribute vec4 aV; attribute vec2 aVK;
 uniform float uT, uB; uniform vec2 uP, uWH;
-varying vec2 vUv, vP; varying float vE, vB, vS;
+varying vec2 vUv, vP; varying float vE, vB, vS, vK; varying vec4 vV; varying vec2 vVK;
 vec3 rot(vec3 v, vec3 k, float a){ float c = cos(a), s = sin(a); return v * c + cross(k, v) * s + k * dot(k, v) * (1. - c); }
 void main(){
   float dist = length(aC - uP), near = exp(-dist / 320.), tb = uB - dist / 3600.;
   vec3 p = vec3(position.xy - aC, 0.);
   vB = max(tb, 0.);
+  // Light pressing from behind: pieces round the ✻ heart bulge toward the lens before the burst
+  p.z += 26. * exp(-dist / 160.) * smoothstep(.1, .28, uT) * (1. - smoothstep(0., .05, uB));
   // Shatter: shards near the impact fly first, tumbling toward the camera and outward
   if (tb > 0.) {
     p = rot(p, normalize(aR.xyz - .5), (aR.w - .5) * 10. * tb);
@@ -1507,36 +1509,72 @@ void main(){
   vS = 1. + (aR.z - .5) * .24 * k;
   vP = position.xy;
   vE = aE.x * aE.y;
+  vK = aK; vV = aV; vVK = aVK;
 }`;
 const PANE_FS = `
-uniform sampler2D uImg; uniform float uT; uniform vec2 uP;
-varying vec2 vUv, vP; varying float vE, vB, vS;
+uniform sampler2D uImg; uniform float uT, uB; uniform vec2 uP;
+varying vec2 vUv, vP; varying float vE, vB, vS, vK; varying vec4 vV; varying vec2 vVK;
+// One crack seen as a slit of light: tier 0 main crack, 1 other spoke, 2 ring; e = pixel distance to it, d = distance from the impact
+vec3 slit(float tier, float e, float d, float pr){
+  if (tier > 2.5) return vec3(0.);
+  float t0 = tier < .5 ? 0. : tier < 1.5 ? .07 : .13, sp = tier < .5 ? 5200. : tier < 1.5 ? 3400. : 2800.;
+  float kk = smoothstep(0., .025, uT - t0 - d / sp), near = exp(-d / (tier < .5 ? 520. : 260.));
+  float w = .35 + (tier < .5 ? 2.4 : 1.3) * near * (1. + .6 * pr);
+  float amp = (tier < .5 ? 1.5 : tier < 1.5 ? .6 : .32) * (.1 + .9 * near), hal = 2. + (tier < .5 ? 5. : 2.5) * near * (1. + pr);
+  return mix(vec3(1., .7, .36), vec3(1., .95, .86), near) * kk * amp * (exp(-e * e / (w * w)) * 1.3 + exp(-e / hal) * .3 * (1. + pr));
+}
 void main(){
-  // Cracks propagate outward from the impact (by per-pixel distance), thin lines glowing gold; edges flare brighter as shards fly off
-  float k = smoothstep(0., .03, uT - length(vP - uP) / 2400.), line = exp(-vE * vE * 1.3) * k, glow = exp(-vE / 7.) * k;
-  vec3 c = texture2D(uImg, vUv).rgb * vS + vec3(1., .8, .45) * (line * 1.25 + glow * .3) * (1. + 2.5 * smoothstep(0., .12, vB));
-  gl_FragColor = vec4(c, 1.);
+  float d = length(vP - uP);
+  // At the burst: cracks thin gold lines flaring brighter as shards fly off (as before)
+  float k = smoothstep(0., .03, uT - d / 2400.), line = exp(-vE * vE * 1.3) * k, glow = exp(-vE / 7.) * k;
+  vec3 img = texture2D(uImg, vUv).rgb * vS, old = img + vec3(1., .8, .45) * (line * 1.25 + glow * .3) * (1. + 2.5 * smoothstep(0., .12, vB));
+  // Before the burst, light presses out from behind the ✻ heart: 3–4 main cracks (vK 0) shoot out first, the other spokes (1)
+  // and then the rings (2) follow in two beats; each crack is a slit of light, white and wide at the heart, a faint hairline far out
+  // Each pixel only knows its own shard edge, so a spoke's light would break where a ring meets it: corners on a spoke add a round cap
+  float pr = smoothstep(.04, .3, uT);
+  vec3 sl = max(slit(vK, vE, d, pr), max(slit(vVK.x, length(vP - vV.xy), d, pr), slit(vVK.y, length(vP - vV.zw), d, pr)));
+  vec3 nw = img * (1. + 2.6 * pr * exp(-d / 200.)) + sl
+    + vec3(1., .78, .5) * pr * (.55 * exp(-d / 45.) + .25 * exp(-d / 150.));
+  gl_FragColor = vec4(mix(nw, old, smoothstep(0., .05, uB)), 1.);
 }`;
 const v2b = new THREE.Vector2();
 function buildPane(P) {
   disposePane();
   const polys = fracture(P, mulberry32(1234)), rng = mulberry32(77);
   let nv = 0; polys.forEach(q => { nv += q.length * 3; });
-  const pos = new Float32Array(nv * 3), aC = new Float32Array(nv * 2), aE = new Float32Array(nv * 2), aR = new Float32Array(nv * 4);
+  const pos = new Float32Array(nv * 3), aC = new Float32Array(nv * 2), aE = new Float32Array(nv * 2), aR = new Float32Array(nv * 4), aK = new Float32Array(nv), aV = new Float32Array(nv * 4), aVK = new Float32Array(nv * 2);
+  // Sort crack edges for the light-pressing reveal: spokes (edges pointing at the impact) vs rings; 4 spread-out spokes are the main cracks
+  const spk = [];
+  polys.forEach(q => q.forEach(v => { if (Math.hypot(v[0] - P[0], v[1] - P[1]) > 1) return; q.forEach(u => { const r = Math.hypot(u[0] - P[0], u[1] - P[1]); if (r > 1) spk.push(Math.atan2(u[1] - P[1], u[0] - P[0])); }); }));
+  const ua = [...new Set(spk.map(a => a.toFixed(4)))].map(Number).sort((a, b) => a - b), n0 = ua.length;
+  const mainA = n0 ? [.04, .37, .7].map(f => ua[Math.floor(f * n0) % n0]) : [];
+  const adiff = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+  const edgeK = (a, b) => {
+    const mx = (a[0] + b[0]) / 2 - P[0], my = (a[1] + b[1]) / 2 - P[1], ml = Math.hypot(mx, my) || 1, ex = b[0] - a[0], ey = b[1] - a[1];
+    if (Math.abs(mx * ex + my * ey) / (ml * (Math.hypot(ex, ey) || 1)) < .72) return 2;
+    const ma = Math.atan2(my, mx);
+    let best = 9, bi = -1; ua.forEach((s, i) => { const dd = adiff(s, ma); if (dd < best) { best = dd; bi = i; } });
+    return bi >= 0 && mainA.includes(ua[bi]) ? 0 : 1;
+  };
+  // Lowest spoke tier through each corner (3 = on no spoke), for the round caps
+  const vkey = v => v[0].toFixed(2) + ',' + v[1].toFixed(2), vt = new Map();
+  polys.forEach(q => q.forEach((a, k) => { const b = q[(k + 1) % q.length], e = edgeK(a, b); if (e < 2) [a, b].forEach(v => vt.set(vkey(v), Math.min(vt.get(vkey(v)) ?? 3, e))); }));
   let o = 0;
   polys.forEach(poly => {
     const [, cx, cy] = areaC(poly), r4 = [rng(), rng(), rng(), rng()];
     for (let k = 0; k < poly.length; k++) {
       const a = poly[k], b = poly[(k + 1) % poly.length], ex = b[0] - a[0], ey = b[1] - a[1], el = Math.hypot(ex, ey) || 1;
-      const apo = Math.abs((cx - a[0]) * ey - (cy - a[1]) * ex) / el;
+      const apo = Math.abs((cx - a[0]) * ey - (cy - a[1]) * ex) / el, ek = edgeK(a, b);
       for (const [x, y, e] of [[cx, cy, 1], [a[0], a[1], 0], [b[0], b[1], 0]]) {
-        pos[o * 3] = x; pos[o * 3 + 1] = y; aC[o * 2] = cx; aC[o * 2 + 1] = cy; aE[o * 2] = e; aE[o * 2 + 1] = apo; aR.set(r4, o * 4); o++;
+        pos[o * 3] = x; pos[o * 3 + 1] = y; aC[o * 2] = cx; aC[o * 2 + 1] = cy; aE[o * 2] = e; aE[o * 2 + 1] = apo; aR.set(r4, o * 4); aK[o] = ek;
+        aV.set([a[0], a[1], b[0], b[1]], o * 4); aVK[o * 2] = vt.get(vkey(a)) ?? 3; aVK[o * 2 + 1] = vt.get(vkey(b)) ?? 3; o++;
       }
     }
   });
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('aC', new THREE.BufferAttribute(aC, 2));
-  g.setAttribute('aE', new THREE.BufferAttribute(aE, 2)); g.setAttribute('aR', new THREE.BufferAttribute(aR, 4));
+  g.setAttribute('aE', new THREE.BufferAttribute(aE, 2)); g.setAttribute('aR', new THREE.BufferAttribute(aR, 4)); g.setAttribute('aK', new THREE.BufferAttribute(aK, 1));
+  g.setAttribute('aV', new THREE.BufferAttribute(aV, 4)); g.setAttribute('aVK', new THREE.BufferAttribute(aVK, 2));
   renderer.getDrawingBufferSize(v2b);
   const tex = new THREE.FramebufferTexture(v2b.x, v2b.y); tex.minFilter = tex.magFilter = THREE.LinearFilter;
   const mat = new THREE.ShaderMaterial({
