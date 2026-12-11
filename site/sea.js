@@ -365,7 +365,7 @@ export function pieceAt(s, tr, o) {
 
 // ———————— Bubbles ————————
 // A burst at the impact, trails behind each shard, and a plume as the camera dives in
-export function buildBubbles(shards, P, simAt, rng, fish) {
+export function buildBubbles(shards, P, simAt, rng, fish, trail = []) {
   const B = [];
   const add = (x, y, z, t0, vx, vy, vz, sz, life, k, kind = 0) => B.push([x, y, z, t0, vx, vy, vz, sz, life, rng(), kind, k]);
   const tb0 = T.BURST;
@@ -391,10 +391,16 @@ export function buildBubbles(shards, P, simAt, rng, fish) {
   });
   // Camera dive: a tunnel of bubbles along the entry path
   const st = simAt(T.SPLASH - .2), X = [P[0] * .35, P[1] * .35 - 20];
+  let ti = 0;
   for (let i = 0; i < 1600; i++) {
     const a = rng() * TAU, r = 25 + 620 * Math.pow(rng(), 1.5), sp = 60 + 260 * rng(), big = rng() < .04, u = rng();
-    add(X[0] * (1 - u) + Math.cos(a) * r, (X[1] * (1 - u) - 150 * u) + Math.sin(a) * r * .8, -480 * u + 20 * rng(), st + .2 * rng(),
-      Math.cos(a) * sp, Math.sin(a) * sp * .7 + 60 * rng(), -60 - 240 * rng(), big ? 14 + 12 * rng() : 1.5 + 9 * Math.pow(rng(), 2.4), .7 + 1.1 * rng(), 2.5);
+    const x = X[0] * (1 - u) + Math.cos(a) * r, y = (X[1] * (1 - u) - 150 * u) + Math.sin(a) * r * .8, z = -480 * u + 20 * rng(), t0 = st + .2 * rng();
+    const vx = Math.cos(a) * sp, vy = Math.sin(a) * sp * .7 + 60 * rng(), vz = -60 - 240 * rng(), sz = big ? 14 + 12 * rng() : 1.5 + 9 * Math.pow(rng(), 2.4), lf = .7 + 1.1 * rng();
+    // Part of the tunnel's budget goes to trails streaming off the panes that fall in with the lens (same rng draws either way)
+    // Only tunnel bubbles that are gone by the cut are swapped, and the trails are gone by then too, so later frames are untouched
+    const tr = t0 + lf < trail.cut ? trail[ti] : null;
+    if (tr) { ti++; add(tr[0], tr[1], tr[2], tr[3], Math.cos(a) * 25, 20 + 30 * u, Math.sin(a) * 25, 1.5 + 4.5 * Math.pow(u, 2), Math.min(.8 + .6 * u, trail.cut - tr[3]), 3); }
+    else add(x, y, z, t0, vx, vy, vz, sz, lf, 2.5);
   }
   // Breaching fish: kick up backlit spray droplets (simT differs from real time by a constant after the dive)
   // Each breach throws a crown (a ring of droplets flung outward and up) plus a column dragged up behind the tail,

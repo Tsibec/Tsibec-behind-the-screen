@@ -908,7 +908,8 @@ function aimBurst(P) {
   }
   // Dive trajectory and bubbles follow this knock position
   planCam(P);
-  sea.setBubbles(buildBubbles(shards.filter(s => !s.school), P, simAt, mulberry32(3), shards));
+  planDrop(mulberry32(13));
+  sea.setBubbles(buildBubbles(shards.filter(s => !s.school), P, simAt, mulberry32(3), shards, dropTrail()));
 }
 // Molten gold drops (also sparks): 1–2 per bird, placed near its spot on ✻. They ignite as the bird burns, warp with ✻, and hover before the black hole;
 // as ✻ falls toward the black hole it is stretched toward the hole, reddens and freezes at the top of the shadow (heart blinks with the cursor); after the burst each drop flies to a tile
@@ -1009,9 +1010,68 @@ const hp = [0, 0, 0], v3s = [0, 0, 0], hq = [0, 0, 0, 1], fp0 = [0, 0, 0], fp1 =
 // Bullet-time crown: the burst only opens a short way, so the broken screen stays in the portrait frame as a crown round the hole
 // while time hangs; it springs back out to its old path as the camera dives through the hole (gone by 2.6, so the sea is as before)
 const crownK = t => smooth01((t - .5) / .3) * (1 - smooth01((t - 1.75) / .85));
-function shardAt(s, t, out) {
+// Fall in together (2.0–3.5): the dozen biggest panes (the text piece among them) don't fly off as the lens dives through the hole.
+// They drop alongside it into the water, sink with it trailing bubbles off their edges, catch the light shafts as they turn,
+// the text piece swings face-on once more (~2.8), then they slide into their places in the hovering cluster. Same position and
+// velocity as the old path at both ends, so nothing before 2.0 or from 3.5 on moves
+const DROP = [2.0, 3.5];
+let drops11 = [];
+// Camera position, forward, right and up at time t (same path the render uses)
+const camAt = t => {
+  const [p, l] = t < ST.DIVE ? orbitPose(t) : seaCam(t, orbitPose(ST.DIVE)), f = nrm3([l[0] - p[0], l[1] - p[1], l[2] - p[2]]);
+  const r = nrm3([-f[2], 0, f[0]]), u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
+  return [p, f, r, u];
+};
+function planDrop(rng) {
+  drops11 = [];
+  const pool = shards.filter(s => !s.school).sort((a, b) => b.area - a.area), hero = pool.find(s => s.hero);
+  const pick = pool.slice(0, 12);
+  if (hero && !pick.includes(hero)) pick[11] = hero;
+  const o = [0, 0, 0];
+  pick.forEach((s, j) => {
+    const base = t => { shardAt(s, t, o, simAt(t)); return o.slice(); };
+    const a = rng(), b = rng(), c = rng(), d = rng(), side = j % 2 ? 1 : -1, isH = s === hero;
+    const b0 = base(DROP[0]), b0n = base(DROP[0] + .02), b1 = base(DROP[1]), b1p = base(DROP[1] - .02);
+    const t1 = 2.28 + .06 * a, [c1, f1, r1, u1] = camAt(t1), d1 = 150 + 140 * b, l1 = side * (80 + 150 * c), h1 = (d - .5) * 160;
+    const p1 = [0, 1, 2].map(k => c1[k] + f1[k] * d1 + r1[k] * l1 + u1[k] * h1);
+    const t2 = isH ? 2.8 : 2.62 + .3 * a, [c2, f2, r2, u2] = camAt(t2);
+    const d2 = isH ? 190 : 230 + 220 * b, l2 = isH ? 0 : side * (40 + 170 * c), h2 = isH ? 10 : (d - .5) * 300;
+    const p2 = [0, 1, 2].map(k => c2[k] + f2[k] * d2 + r2[k] * l2 + u2[k] * h2);
+    const ts = [DROP[0], t1, t2, DROP[1]], ps = [b0, p1, p2, b1];
+    const ms = [b0n.map((v, k) => (v - b0[k]) / .02), null, null, b1.map((v, k) => (v - b1p[k]) / .02)];
+    for (let i = 1; i < 3; i++) ms[i] = [0, 1, 2].map(k => (ps[i + 1][k] - ps[i - 1][k]) / (ts[i + 1] - ts[i - 1]));
+    s.drop = { ts, ps, ms, hero: isH, gl: 2.5 + .7 * ((j * .618) % 1) };
+    if (isH) s.drop.face = headQ(r2, u2, 0);
+    drops11.push(s);
+  });
+}
+function dropAt(k, t, out) {
+  let j = 0;
+  while (j < 2 && t > k.ts[j + 1]) j++;
+  const h = k.ts[j + 1] - k.ts[j], u = Math.min(1, Math.max(0, (t - k.ts[j]) / h)), u2 = u * u, u3 = u2 * u;
+  const h00 = 2 * u3 - 3 * u2 + 1, h10 = u3 - 2 * u2 + u, h01 = 3 * u2 - 2 * u3, h11 = u3 - u2;
+  const a = k.ps[j], b = k.ps[j + 1], ma = k.ms[j], mb = k.ms[j + 1];
+  for (let c = 0; c < 3; c++) out[c] = h00 * a[c] + h10 * h * ma[c] + h01 * b[c] + h11 * h * mb[c];
+  return out;
+}
+// Bubble trails shed off the falling panes' edges (taken from the dive tunnel's budget, so the bubble count is unchanged)
+function dropTrail() {
+  const T = [], p = [0, 0, 0], sd = simAt(3) - 3;
+  T.cut = simAt(3.45);
+  drops11.forEach((s, j) => {
+    const rr = Math.sqrt(s.area) * .45;
+    for (let i = 0; i < 46; i++) {
+      const t = 2.4 + .85 * i / 46 + .01 * ((i * 7 + j * 3) % 5);
+      dropAt(s.drop, t, p);
+      const a = (i * 2.399 + j) % (Math.PI * 2);
+      T.push([p[0] + Math.cos(a) * rr, p[1] + Math.sin(a) * rr * .6, p[2] + Math.sin(a * 1.7) * rr * .3, t + sd]);
+    }
+  });
+  return T;
+}
+function shardAt(s, t, out, sim = simT) {
   const ck = smooth01((t - s.cd) / .07);
-  sinkAt(s, simT - (t - hangT(t)), SIM_DIVE, sk);
+  sinkAt(s, sim - (t - hangT(t)), SIM_DIVE, sk);
   const cr = crownK(t);
   if (cr > 0) { sk[0] *= 1 - .62 * cr; sk[1] *= 1 - .62 * cr; sk[2] *= 1 - .35 * cr; }
   let px = s.cx + s.jx * ck + sk[0], py = s.cy + s.jy * ck + sk[1], pz = s.jz * ck + sk[2];
@@ -1062,6 +1122,13 @@ const nrm3 = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / 
 // then one band of light sweeps across the hovering cluster (4.3–5.0 s)
 const SEA_L = nrm3([.15, .35, -1]);
 function flashAt(s, t, p, q) {
+  if (s.drop && t > 2.45 && t < 3.35) {
+    // Falling panes catch the light shafts as they turn, one after another
+    const n2 = [2 * (q[0] * q[2] + q[3] * q[1]), 2 * (q[1] * q[2] - q[3] * q[0]), 1 - 2 * (q[0] * q[0] + q[1] * q[1])], cp = camera.position;
+    const V = nrm3([cp.x - p[0], cp.y - p[1], cp.z - p[2]]), h = nrm3([SUNW.x + V[0], SUNW.y + V[1], SUNW.z + V[2]]);
+    const g = Math.pow(Math.abs(n2[0] * h[0] + n2[1] * h[1] + n2[2] * h[2]), 10), w = Math.exp(-Math.pow((t - s.drop.gl) / .16, 2));
+    return (1.9 * w + .25) * g * smooth01((t - 2.45) / .1) * (1 - smooth01((t - 3.15) / .2));
+  }
   if (t < .7 || (t > 1.95 && t < 3.3) || t > 5.4) return 0;
   const nx = 2 * (q[0] * q[2] + q[3] * q[1]), ny = 2 * (q[1] * q[2] - q[3] * q[0]), nz = 1 - 2 * (q[0] * q[0] + q[1] * q[1]);
   const cp = camera.position, V = nrm3([cp.x - p[0], cp.y - p[1], cp.z - p[2]]);
@@ -1157,6 +1224,10 @@ function updateShards(t) {
     let q, glow, m = 0;
     if (t < s.ft) {
       q = shardAt(s, t, hp);
+      if (s.drop && t > DROP[0] && t < DROP[1]) {
+        dropAt(s.drop, t, hp);
+        if (s.drop.hero) q = qSlerp(q, s.drop.face, smooth01((t - 2.55) / .2) * (1 - smooth01((t - 2.98) / .25)));
+      }
       const ck = smooth01((t - s.cd) / .07);
       // Sea light bleeds through cracks; flares on the second knock before fading
       glow = s.cl * ck * (t > T_HOLD + .01 ? 1.8 : 1) * (1 - smooth01((t - T_BURST - .1) / .45));
