@@ -9,6 +9,8 @@ import { T as ST, YS, SUNA, HDIR, LAT, at, look, pieceAt, headQ } from './sea.js
 // S0 continues from sea end; IN enters cloud base, SW swaps the single overhead cloud for an endless cloud sea while blind inside, OUT breaks through the top
 export const K = { S0: ST.END, IN: 12.72, SW: 12.92, OUT: 13.12, VISTA: 13.6, FORM0: 13.85, FORM1: 15.0, END: 15.9 };
 const ss = x => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+// Cloud tears open around the sun: start, hole fills the frame, effect off (camera is out on top)
+export const TEAR = [12.93, 13.09, 13.1];
 const TAU = Math.PI * 2;
 
 // ———————— Camera ————————
@@ -176,6 +178,7 @@ export function createSky(renderer, U, W, H, DPR) {
   Object.assign(U, {
     uNoiseRG: { value: makeRGNoise() }, uCloudK: { value: 0 }, uCloudT: { value: 0 }, uAsc: { value: new THREE.Vector2(ASC[0], ASC[1]) }, uIn: { value: 0 },
     uCloud: { value: rt.texture }, uCloudOn: { value: 0 },
+    uRush: { value: 0 }, uSunIn: { value: 0 }, uTear: { value: 0 }, uTearE: { value: 0 },
   });
   const cu = { ...U, uCRes: { value: new THREE.Vector2(1, 1) } };
   const g = new THREE.BufferGeometry();
@@ -194,6 +197,13 @@ export function createSky(renderer, U, W, H, DPR) {
       U.uCloudK.value = ss((t - 11.45) / .85);
       U.uCloudT.value = ss((t - K.SW + .06) / .12);
       U.uIn.value = ss((t - K.IN + .1) / .14) * (1 - ss((t - K.OUT + .08) / .14));
+      // Climbing at the light: the cloud darkens to violet and the sun swells ahead (12.56–13.0), then the cloud tears open around the sun
+      // from 12.93 and the hole sweeps past the edges as the camera bursts through. All zero from 13.1, so the cloud-top frames are untouched
+      const live = t > 12.5 && t < TEAR[2];
+      U.uRush.value = live ? ss((t - 12.56) / .16) * (1 - ss((t - 13.02) / .08)) : 0;
+      U.uSunIn.value = live ? ss((t - 12.72) / .22) * (1 - ss((t - 12.99) / .09)) : 0;
+      U.uTear.value = live && t > TEAR[0] ? .03 + 1.75 * Math.pow(ss((t - TEAR[0]) / (TEAR[1] - TEAR[0])), 1.5) : 0;
+      U.uTearE.value = live && t > TEAR[0] ? ss((t - TEAR[0]) / .03) * (1 - ss((t - 13.0) / .08)) : 0;
       const on = U.uCloudK.value > 0;
       U.uCloudOn.value = on ? 1 : 0;
       if (on) { renderer.setRenderTarget(rt); renderer.render(scene, camera); renderer.setRenderTarget(null); }

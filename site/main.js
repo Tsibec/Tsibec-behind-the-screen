@@ -461,12 +461,14 @@ void main(){
     // (no direct sun inside the cloud on the climb)
     if (air) {
       fc = col * .05 + env * F * .12 + (Lc * pow(rl, 160.) * 3.
-        + SUNC * uGlow * pow(max(dot(-V, uSunA), 0.), 4.) * pow(1. - ndv, 6.) * 1.6) * (1. - .9 * uIn);
+        + SUNC * uGlow * pow(max(dot(-V, uSunA), 0.), 4.) * pow(1. - ndv, 6.) * 1.6) * (1. - .9 * uIn * (1. - min(uTear * 3., 1.)));
       // Backlit feather edges: light comes through the thin outline in gold when the bird is between camera and sun.
       // Only birds big enough on screen (radius > ~10 px) get it, so distant ones stay dark silhouettes
       float px = 1. / max(fwidth(vEF.x), 1e-5), eR = vEF.y < 1.5 ? max(vEF.x, 0.) * px : 99.;
       fc += SUNC * vec3(1., .6, .3) * uGlow * pow(max(dot(-V, uSunA), 0.), 3.) * (exp(-eR * .6) * 1.8 + exp(-eR * .18) * .2)
-        * smoothstep(8., 18., px) * (1. - .9 * uIn);
+        * smoothstep(8., 18., px) * (1. - .9 * uIn * (1. - min(uTear * 3., 1.)));
+      // Climbing at the light: birds go black against the glow
+      fc *= 1. - .8 * uRush * (1. - min(uTear * 3., 1.));
     }
     col = mix(col, fc, ff);
   }

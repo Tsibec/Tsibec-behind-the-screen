@@ -2,7 +2,7 @@
 // hard cut to near-silence with a sub drone and faint ringing → drone swells with the black hole → pitches down to nothing as time freezes → chord returns bright on burst
 // Set continuous targets from time each frame (handles seeking and freeze-frame); one-shots trigger as time crosses their cue
 import { T as ST } from './sea.js';
-import { K as SK, BREATH, GLIDE } from './sky.js';
+import { K as SK, BREATH, GLIDE, TEAR } from './sky.js';
 import { U as SPU } from './space.js';
 
 const ss = x => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
@@ -42,6 +42,8 @@ export function createSound(ac, out) {
   // Thin air at the edge of space: the wind falls away to one faint high tone, which the sunrise then takes up into the warp sweep
   // The black hole showing up mid-warp: a low rumble under the shriek, on the warp bus so the hard cut takes it too
   const holeF = filt('lowpass', 160, .7), holeG = gain(0); osc('sine', 36).connect(holeG); osc('triangle', 54).connect(gain(.6)).connect(holeF).connect(holeG); holeG.connect(bed);
+  // Climbing at the light: a muffled roar that swells inside the cloud and is cut off when the cloud tears open
+  const cuF = filt('lowpass', 140, .8), cuG = gain(0); noise().connect(cuF).connect(cuG).connect(bed);
   const thin = osc('sine', 1760), thin2 = osc('sine', 2640), thG = gain(0); thin.connect(thG); thin2.connect(gain(.35)).connect(thG); thG.connect(bed);
 
   // One-shots: filtered/panned noise burst, upward sine blip (bubble), low thump
@@ -109,6 +111,14 @@ export function createSound(ac, out) {
       burst(n, b.d + .35, 'lowpass', 700 + 500 * j, .6, .22 * b.a);
       for (let i = 0; i < 40; i++) { const u = i / 39, d = b.d * Math.pow(u, .9); burst(n + d + .015 * Math.random(), .05 + .03 * Math.random(), 'bandpass', 600 + 700 * Math.random() + 500 * j, 1.2, .14 * b.a * (1 - .5 * u), (Math.random() * 2 - 1) * (.15 + .8 * u)); }
     }]),
+    // The cloud tears open around the sun: a bright tearing whoosh sweeping upward
+    [TEAR[0], n => {
+      const s = ac.createBufferSource(); s.buffer = nb; const b = filt('bandpass', 900, 1.1), g = gain(0);
+      b.frequency.setValueAtTime(900, n); b.frequency.exponentialRampToValueAtTime(6000, n + .32);
+      g.gain.setValueAtTime(0, n); g.gain.linearRampToValueAtTime(.34, n + .02); g.gain.exponentialRampToValueAtTime(.0001, n + .55);
+      s.connect(b).connect(g).connect(comp); s.start(n, Math.random() * 1.5); s.stop(n + .6);
+      burst(n + .01, .4, 'highpass', 2600, .7, .16);
+    }],
     // Enter the cloud
     [SK.IN - .15, n => burst(n, 1.1, 'bandpass', 700, .6, .3)],
     // Flock bursts out of the cloud top ahead of the camera: a rush and a thick flurry of wingbeats, thinning toward the sun
@@ -151,6 +161,8 @@ export function createSound(ac, out) {
       ris.forEach((o, i) => set(o.frequency, 110 * (1 << i) * Math.pow(2, 2.6 * ss((t - SPU.IGN0) / (SPU.STOP - SPU.IGN0))), n, .03));
       set(nG.gain, live ? .65 * ss((t - SPU.WARP0 + .1) / .55) : 0, n, live ? .04 : .005);
       set(nF.frequency, 300 + 7000 * ss((t - SPU.WARP0) / (SPU.STOP - SPU.WARP0)), n, .05);
+      set(cuG.gain, t > 12.5 && t < TEAR[0] + .02 ? .38 * ss((t - 12.58) / .35) : 0, n, t < TEAR[0] ? .05 : .012);
+      set(cuF.frequency, 140 + 360 * ss((t - 12.58) / .35), n, .05);
       set(holeG.gain, live ? .42 * ss((t - SPU.CUT + .1) / .3) : 0, n, live ? .04 : .004);
       // Hard cut
       set(bed.gain, live ? 1 : 0, n, live ? .02 : .004);
