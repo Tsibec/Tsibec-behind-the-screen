@@ -334,7 +334,7 @@ void main(){
 
 const SHARD_VS = `
 attribute vec3 aDstL; attribute vec3 aBirdL; attribute vec3 aNS; attribute vec3 aND; attribute vec2 aUvS; attribute vec2 aUvD; attribute vec2 aEF; attribute float aId;
-uniform highp sampler2D uState;
+uniform highp sampler2D uState; uniform float uWing;
 varying vec3 vN; varying vec3 vW; varying vec2 vUvS; varying vec2 vUvD; varying vec2 vEF; varying vec4 vFx; varying vec2 vHeat; varying float vFish;
 varying vec2 vLoc; varying vec3 vAx; varying vec3 vAy;
 vec3 qrot(vec4 q, vec3 v){ return v + 2. * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
@@ -345,7 +345,13 @@ void main(){
   vFx = texelFetch(uState, ivec2(id, 2), 0);
   vec4 s3 = texelFetch(uState, ivec2(id, 3), 0);
   vec4 s4 = texelFetch(uState, ivec2(id, 4), 0);
-  vec3 lp = mix(mix(position, aDstL, s0.w), aBirdL, s3.w);
+  // Shard → fish comes alive head first: each vertex folds a little behind the one ahead of it, so the mouth forms, the body bends,
+  // and the tail unfolds last. Fish → bird: body first, the fins stretch out and open into wings toward the tips
+  float hlr = max(s4.w, 1.), ud = clamp((1. - aDstL.x / hlr) * .5, 0., 1.), ub = clamp(abs(aBirdL.y) / (hlr * 1.2), 0., 1.);
+  float mv = smoothstep(0., 1., clamp(s0.w * 1.45 - .45 * ud, 0., 1.)), mb = smoothstep(0., 1., clamp(s3.w * 1.5 - .5 * ub, 0., 1.));
+  vec3 lp = mix(mix(position, aDstL, mv), aBirdL, mb);
+  // While folding the back half curls sideways and springs straight as the tail opens
+  lp.z += hlr * .6 * sin(3.14159 * mv) * ud * ud * (1. - s3.w);
   // Glass thickness is 6; flatten to 40% once morphed into fish so they don't look boxy up close
   lp.z = (lp.z + 3.) * mix(1., .4, s0.w) - 3.;
   lp *= s3.x;
@@ -353,6 +359,9 @@ void main(){
   // Fish tail wag: bend along fin normal (local z), stronger toward the tail; bird wing flap: bends more farther along the span
   float L = max(s4.w * s3.x, 1.), xn = lp.x / L, yn = lp.y / L;
   float amp = s4.x * .7 * (.08 + .92 * smoothstep(.7, -1., xn)), wv = 3.2 * xn - s4.y, fl = s4.z * .55 * sin(s4.y);
+  // Before the sky (uWing = 1): a living wingbeat. The downstroke is quicker than the upstroke and the tips trail the shoulders
+  float wp0 = s4.y - .9 * uWing * abs(yn), fw = s4.z * .55 * sin(wp0 + .55 * uWing * cos(wp0));
+  fl = mix(fl, fw, uWing);
   lp.z += amp * L * sin(wv) + fl * L * yn * yn;
   vec2 g = vec2(amp * 3.2 * cos(wv), fl * 2. * yn);
   n = vec3(n.xy - n.z * g, n.z);
@@ -461,6 +470,11 @@ void main(){
     }
     // Light catching the glass as it sinks (whole face flashes; vFx.z is only a seam in the cast)
     g += vFx.z * (up * 1.5 + Lc * .9) * (vEF.y < 1.5 ? 1. : .4);
+    // First breath: the new fish's eye catches the light once as its tail opens (cool slot, unused until the burn)
+    if (vHeat.x < .001 && vHeat.y > .001 && vEF.y < 1.5) {
+      float er = length((vLoc - vec2(.64, .06)) * vec2(1., 1.25));
+      g += vHeat.y * (exp(-er * er * 1400.) * 9. + exp(-er * 16.) * .6) * vec3(.85, .97, 1.);
+    }
     // Right after the burst, shards near the screen plane still read as the dark screen with its text; they turn to glass as they sink away
     col = mix(col, g, 1. - smoothstep(-700., -150., vW.z) * (1. - ff));
   } else if (sea) {
@@ -654,7 +668,7 @@ const PACE_E = .1, pace2 = t => PACE2.reduce((r, [a, b, k]) => r - (1 - k) * smo
 // Pacing: story-time stretches played slower in real time so fast beats can be seen (all cue times stay in story time).
 // Rows are [start, end, rate]; the rate eases in over .16 s centred on start and back out over .16 s centred on end.
 // First half (to 12.35): the dive, shards turning into fish, the new fish rushing out, the lead fish breaking the surface, the school bursting out as birds, the birds past the lens
-const PACE = [[2, 2.5, .5], [4.5, 5.1, .6], [5.42, 6.2, .6], [9.6, 10.05, .4], [10.5, 10.9, .5], [11.5, 12.1, .6]];
+const PACE = [[2, 2.5, .5], [4.5, 5.42, .5], [5.42, 6.2, .6], [9.6, 10.05, .4], [10.5, 11.5, .5], [11.5, 12.1, .6]];
 const PACE_R = .16;
 const paceAt = t => { let k = 1; for (const [a, b, r] of PACE) k *= 1 - (1 - r) * smooth01((t - a) / PACE_R + .5) * (1 - smooth01((t - b) / PACE_R + .5)); return k; };
 // Real seconds the intro takes to play story time a → a + d
@@ -720,7 +734,7 @@ if (renderer) {
   const blank = new THREE.DataTexture(new Uint8Array([38, 38, 36, 255]), 1, 1); blank.needsUpdate = true;
   stateTex = new THREE.DataTexture(new Float32Array(20), 1, 5, THREE.RGBAFormat, THREE.FloatType); stateTex.needsUpdate = true;
   shardMat = new THREE.ShaderMaterial({
-    uniforms: { ...sea.U, uState: { value: stateTex }, uTerm: { value: blank }, uAtlas: { value: atlasTex }, uStarW: { value: new THREE.Vector3(0, 0, -380) }, uIgnite: { value: 0 }, uSeaOn: { value: 0 } },
+    uniforms: { ...sea.U, uState: { value: stateTex }, uTerm: { value: blank }, uAtlas: { value: atlasTex }, uStarW: { value: new THREE.Vector3(0, 0, -380) }, uIgnite: { value: 0 }, uSeaOn: { value: 0 }, uWing: { value: 0 } },
     vertexShader: SHARD_VS, fragmentShader: SHARD_FS, side: THREE.DoubleSide,
   });
   shardMesh = new THREE.Mesh(new THREE.BufferGeometry(), shardMat); shardMesh.frustumCulled = false; scene.add(shardMesh);
@@ -1168,10 +1182,11 @@ function flashAt(s, t, p, q) {
   const b = Math.exp(-Math.pow((u - sc) / 85, 2)) * smooth01((t - 4.25) / .1) * (1 - smooth01((t - 4.95) / .1));
   return 1.6 * g + .75 * b;
 }
-// Skim: after the slow-mo breach the new birds don't hang in the sun. 11.0–11.4 they drop to the water and rush the lens along the sun path,
-// 11.55–11.8 pull up and sweep past both sides and over it, then climb back into the flock exactly where it is at 12.35 (same position and velocity
-// at both ends, so nothing before 11.0 or from 12.35 on moves)
-const SKIM = [11.0, 12.35];
+// Skim: after the slow-mo breach the new birds don't hang in the sun. From 10.88 they peel off the top of the column one by one like a fountain
+// (highest first), each arcing out and down to the water, rush the lens along the sun path, 11.55–11.8 pull up and sweep past both sides
+// and over it, then roll back into the flock like a wave, exactly where it is at 12.35 (same position and velocity at both ends, so nothing
+// before a bird's own peel-off or from 12.35 on moves). Paths wobble a little, and birds bank into every turn
+const SKIM = [10.88, 12.35];
 let skimmers = [];
 const skA = {}, skB = {};
 function basePos(s, t, o) {
@@ -1181,47 +1196,94 @@ function basePos(s, t, o) {
 function planSkim(rng) {
   skimmers = [];
   const cam = t => { const [p, l] = seaCam(t, null); const f = nrm3([l[0] - p[0], 0, l[2] - p[2]]); return [p, f, [-f[2], 0, f[0]]]; };
+  const cand = [];
   shards.forEach((s, i) => {
     if (s.stay || !s.sk) return;
-    const r1 = rng(), r2 = rng(), r3 = rng(), r4 = rng(), r5 = rng(), r6 = rng();
-    const b0 = basePos(s, SKIM[0], skA), b0n = basePos(s, SKIM[0] + .02, skB);
-    if (b0[1] < YS + 30) return;   // Still in the water: leave it on its own path
+    const r = [rng(), rng(), rng(), rng(), rng(), rng(), rng(), rng()];
+    if (basePos(s, 11.0, skA)[1] < YS + 30) return;   // Still in the water: leave it on its own path
+    cand.push({ s, i, r, h: basePos(s, 10.92, skA)[1] });
+  });
+  cand.sort((x, y) => y.h - x.h);
+  const [, , rgt] = cam(11.6);
+  cand.forEach(({ s, i, r }, n) => {
+    const [r1, r2, r3, r4, r5, r6, r7, r8] = r;
+    const t0 = SKIM[0] + .3 * n / Math.max(1, cand.length - 1) + .03 * r7;
+    const b0 = basePos(s, t0, skA), b0n = basePos(s, t0 + .02, skB), v0 = b0n.map((v, c) => (v - b0[c]) / .02);
     const b1 = basePos(s, SKIM[1], skA), b1p = basePos(s, SKIM[1] - .02, skB);
     const side = r1 < .5 ? -1 : 1;
-    const ta = 11.24 + .14 * r2, [ca, fa, ra] = cam(ta), da = 420 + 620 * r3, la = side * (40 + 340 * r4);
+    // Out over the side of the column and over the top of its arc
+    const tc = t0 + .14, [, , rc] = cam(tc), ko = side * (45 + 80 * r8);
+    const pc = [b0[0] + v0[0] * .1 + rc[0] * ko, b0[1] + v0[1] * .1 + 35 + 45 * r5, b0[2] + v0[2] * .1 + rc[2] * ko];
+    const ta = t0 + .3 + .12 * r2, [ca, fa, ra] = cam(ta), da = 420 + 620 * r3, la = side * (40 + 340 * r4);
     const pa = [ca[0] + fa[0] * da + ra[0] * la, Math.max(YS + 50, ca[1] - 110 + 150 * r5), ca[2] + fa[2] * da + ra[2] * la];
-    const tb = 11.56 + .2 * r6, [cb, fb, rb] = cam(tb), db = 70 + 120 * r3, lb = side * (70 + 210 * r4);
+    const tb = Math.max(11.56 + .2 * r6, ta + .24), [cb, fb, rb] = cam(tb), db = 70 + 120 * r3, lb = side * (70 + 210 * r4);
     const pb = [cb[0] + fb[0] * db + rb[0] * lb, cb[1] + 50 + 190 * r5 * r5, cb[2] + fb[2] * db + rb[2] * lb];
-    const ts = [SKIM[0], ta, tb, SKIM[1]], ps = [b0, pa, pb, b1];
-    const ms = [b0n.map((v, c) => (v - b0[c]) / .02), null, null, b1.map((v, c) => (v - b1p[c]) / .02)];
-    for (let j = 1; j < 3; j++) ms[j] = [0, 1, 2].map(c => (ps[j + 1][c] - ps[j - 1][c]) / (ts[j + 1] - ts[j - 1]));
-    skimmers.push({ i, ts, ps, ms });
+    const ts = [t0, tc, ta, tb, SKIM[1]], ps = [b0, pc, pa, pb, b1];
+    const ms = [v0, null, null, null, b1.map((v, c) => (v - b1p[c]) / .02)];
+    for (let j = 1; j < 4; j++) ms[j] = [0, 1, 2].map(c => (ps[j + 1][c] - ps[j - 1][c]) / (ts[j + 1] - ts[j - 1]));
+    // Wobble (lateral, vertical), its speed and phase; where the bird sits across the flock for the regrouping wave
+    const wa = 12 + 26 * r7, ww = 6 + 5 * r8, wp = 6.28 * r6, lat = b1[0] * rgt[0] + b1[2] * rgt[2];
+    skimmers.push({ i, ts, ps, ms, wa, ww, wp, lat, rgt, tb });
   });
 }
 function skimAt(k, t, out) {
   let j = 0;
-  while (j < 2 && t > k.ts[j + 1]) j++;
+  while (j < k.ts.length - 2 && t > k.ts[j + 1]) j++;
   const h = k.ts[j + 1] - k.ts[j], u = Math.min(1, Math.max(0, (t - k.ts[j]) / h)), u2 = u * u, u3 = u2 * u;
   const h00 = 2 * u3 - 3 * u2 + 1, h10 = u3 - 2 * u2 + u, h01 = 3 * u2 - 2 * u3, h11 = u3 - u2;
   const a = k.ps[j], b = k.ps[j + 1], ma = k.ms[j], mb = k.ms[j + 1];
   for (let c = 0; c < 3; c++) out[c] = h00 * a[c] + h10 * h * ma[c] + h01 * b[c] + h11 * h * mb[c];
+  // Small wandering on top (sin² envelope: zero offset and zero speed at both ends), then a wave rolling across the flock as it regroups
+  const e = Math.sin(Math.PI * Math.min(1, Math.max(0, (t - k.ts[0]) / (SKIM[1] - k.ts[0])))), w = k.wa * e * e;
+  const lw = w * Math.sin(k.ww * t + k.wp), vw = .7 * w * Math.cos(.8 * k.ww * t + 2 * k.wp);
+  const rg = smooth01((t - 11.85) / .15) * (1 - smooth01((t - 12.1) / .25)), wv = 42 * rg * Math.sin(k.lat * .011 - 13 * (t - 11.85));
+  out[0] += k.rgt[0] * lw; out[1] += vw + wv; out[2] += k.rgt[2] * lw;
   return out;
 }
-const skP = [0, 0, 0], skQ = [0, 0, 0];
+const skP = [0, 0, 0], skQ = [0, 0, 0], skM = [0, 0, 0];
+// Banked heading: wings tip toward the inside of the turn (lean grows with sideways acceleration, at most ~50°); climb and dive pitch the body
+function bankQ(Pm, P, Pq, dt, bird) {
+  const v = [Pq[0] - P[0], Pq[1] - P[1], Pq[2] - P[2]], f = nrm3(v);
+  const ac = [0, 1, 2].map(c => (Pq[c] - 2 * P[c] + Pm[c]) / (dt * dt)), ad = ac[0] * f[0] + ac[1] * f[1] + ac[2] * f[2];
+  let al = [ac[0] - f[0] * ad, ac[1] - f[1] * ad, ac[2] - f[2] * ad];
+  const G = 1600, m = Math.hypot(al[0], al[1], al[2]), lim = G * 1.2;
+  if (m > lim) al = al.map(x => x * lim / m);
+  return headQ(v, [al[0], G + al[1], al[2]], bird);
+}
 function skimPass(t) {
   if (t <= SKIM[0] || t >= SKIM[1]) return;
-  const a = stateArr, wq = smooth01((t - SKIM[0]) / .18) * (1 - smooth01((t - SKIM[1] + .25) / .25));
+  const a = stateArr;
   for (const k of skimmers) {
-    skimAt(k, t, skP); skimAt(k, t + .02, skQ);
+    if (t <= k.ts[0]) continue;
+    const wq = smooth01((t - k.ts[0]) / .12) * (1 - smooth01((t - SKIM[1] + .25) / .25));
+    skimAt(k, t - .02, skM); skimAt(k, t, skP); skimAt(k, t + .02, skQ);
     let o = k.i * 4; a[o] = skP[0]; a[o + 1] = skP[1]; a[o + 2] = skP[2];
     if (wq > 0) {
       o = (N + k.i) * 4;
-      const q0 = [a[o], a[o + 1], a[o + 2], a[o + 3]], qf = headQ([skQ[0] - skP[0], skQ[1] - skP[1], skQ[2] - skP[2]], [0, 1, 0], a[(3 * N + k.i) * 4 + 3]);
+      const q0 = [a[o], a[o + 1], a[o + 2], a[o + 3]], qf = bankQ(skM, skP, skQ, .02, a[(3 * N + k.i) * 4 + 3]);
       const q = qSlerp(q0, qf, wq); a[o] = q[0]; a[o + 1] = q[1]; a[o + 2] = q[2]; a[o + 3] = q[3];
       // Beat hard on the rush and the pull-up
-      const f = (4 * N + k.i) * 4 + 2; a[f] = Math.max(a[f], .9 * wq * smooth01((t - 11.15) / .2));
+      const f = (4 * N + k.i) * 4 + 2; a[f] = Math.max(a[f], .9 * wq * smooth01((t - 11.15) / .2) * (.4 + .6 * smooth01((t - k.tb + .3) / .15) * (1 - smooth01((t - k.tb - .1) / .3))));
     }
   }
+}
+// Wingbeats with a life of their own (10.48–12.35): each bird beats at its own pace, frantic straight out of the water, slowing as it settles
+// into a glide with the odd burst of strokes (the skim pass adds the hard strokes of the rush and pull-up on top). Blends back to the sky's own beat by 12.35
+function wingPass(t) {
+  if (t < ST.SNAP || t >= SKIM[1]) return;
+  const a = stateArr, w = 1 - smooth01((t - 12.0) / .35), u = t - ST.SNAP;
+  shards.forEach((s, i) => {
+    if (s.lead) return;
+    const bo = (3 * N + i) * 4 + 3, bd = a[bo];
+    if (bd < .01) return;
+    const f = (4 * N + i) * 4, r = (s.sw * 7.31) % 1, fr = 10 * (.8 + .4 * r);
+    // Same phase as the old beat at the snap, then its own frequency (×2.2 at first, easing off)
+    const ph = s.sw + 10 * ST.SNAP + fr * (u + 1.2 * .45 * (1 - Math.exp(-u / .45)));
+    a[f + 1] += w * (ph - a[f + 1]);
+    const burst = Math.pow(Math.max(0, Math.sin(1.9 * t + 6.28 * r)), 6);
+    const amp = bd * (.34 + .58 * Math.exp(-u / .5) + .4 * burst);
+    a[f + 2] += w * (amp - a[f + 2]);
+  });
 }
 // New fish's first breath (5.42–6.2): right after the fold the whole cluster turns to the lens as one with a silver flash running out
 // from the middle; the 8 nearest fish swim across just in front of the lens left and right, and the rest pour after them as one tight stream that runs in
@@ -1355,17 +1417,19 @@ function updateShards(t) {
       // Rim lights up just before the shard folds into a fish
       glow += 2.3 * smooth01((t - s.ft + .12) / .12);
     } else {
-      m = smooth01((t - s.ft) / .5);
+      m = smooth01((t - s.ft) / .6);
       fishAt(s, t, hp, hq);
-      q = qSlerp(shardAt(s, Math.min(t, s.ft + .5), v3s), hq, m);
+      q = qSlerp(shardAt(s, Math.min(t, s.ft + .6), v3s), hq, m);
       glow = 2.3 * (1 - smooth01((t - s.ft - .2) / .35));
     }
-    writeState(i, hp[0], hp[1], hp[2], m, q, 0, glow, flashAt(s, t, hp, q) + ringFlash(hp, t), 0, 1, 0, 0, m > 0 ? po.bird || 0 : 0);
-    // Tail flick once the fold completes, harder swimming on the dart, then the school's own rhythm
-    const fl = m > 0 ? m * (.45 + 1.4 * smooth01((t - s.ft - .42) / .08) * (1 - smooth01((t - s.ft - .55) / .3)) + .5 * smooth01((t - dartT(s)) / .15) * (1 - po.j)) : 0;
+    const eye = m > 0 ? smooth01((t - s.ft - .48) / .06) * (1 - smooth01((t - s.ft - .58) / .22)) : 0;
+    writeState(i, hp[0], hp[1], hp[2], m, q, 0, glow, flashAt(s, t, hp, q) + ringFlash(hp, t), 0, 1, 0, eye, m > 0 ? po.bird || 0 : 0);
+    // Tail flick once the fold completes (one big stroke as the tail opens), harder swimming on the dart, then the school's own rhythm
+    const fl = m > 0 ? m * (.45 + 2.2 * smooth01((t - s.ft - .5) / .08) * (1 - smooth01((t - s.ft - .62) / .3)) + .5 * smooth01((t - dartT(s)) / .15) * (1 - po.j)) : 0;
     writeFx(i, m > 0 ? fl + (po.swim - fl) * po.j : 0, m > 0 ? po.ph : 0, m > 0 ? po.flap * po.j : 0, s.hl);
   }
   gustPass(t);
+  wingPass(t);
   skimPass(t);
   stateTex.needsUpdate = true;
 }
@@ -1850,6 +1914,7 @@ function renderFrame() {
   shardMesh.visible = (sOn && tIntro < SPU.IGN1 + .2) || castOn || mode !== 'intro';
   sparkPts.visible = mode === 'intro' && sparkOn;
   shardMat.uniforms.uSeaOn.value = sOn ? 1 : 0;
+  shardMat.uniforms.uWing.value = sOn && mode === 'intro' ? 1 - smooth01((tIntro - 12.0) / .35) : 0;
   camera.updateMatrixWorld();
   space.frame(camera, renderer, tIntro, sOn);
   if (sOn && !space.opaque) { const sw = simT - (tIntro - fishW(tIntro)); sea.frame(camera, sw, sw, H, RS); sky.frame(camera, tIntro); if (tIntro < SPU.IGN1 + .2) sea.refract(camera); } else sea.U.uCloudOn.value = 0;
