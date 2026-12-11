@@ -72,7 +72,7 @@ export const TEXT = TEXTS[LANG];
 const GH = 'https://github.com/czynk5tcn2-afk/Tsibec-';
 const TILES = {
   en: [
-    ['Fluid & Shinjuku', 'WebGL fluid toy + neon rain corridor with live audio synthesis', GH + 'fluid-lab'],
+    ['Fluid Lab', 'Charge qi in a WebGL golden fluid, parry palms, live synth audio', 'https://fluid.tsibec.com/'],
     ['Dopamine Schedule', 'Timetable & spaced-repetition study app with WebGL showcase', GH + 'dopamine-schedule'],
     ['Desktop Companion', 'Borderless Swift macOS companion watching AI quota limits', GH + 'desk-pet'],
     ['Drop', 'Cross-device clipboard & file relay on Cloudflare Workers + R2', GH + 'drop'],
@@ -83,7 +83,7 @@ const TILES = {
     ['Make your own', 'Fork it on GitHub and put your nine links here', GH + 'behind-the-screen'],
   ],
   zh: [
-    ['流体实验室 · 新宿', 'WebGL 流体玩具，加一条霓虹雨夜长廊，声音现场合成', GH + 'fluid-lab'],
+    ['流体实验室', 'WebGL 金色流体蓄气、接掌练功，声音现场合成，点开就能玩', 'https://fluid.tsibec.com/'],
     ['多巴胺课程表', '课程表＋间隔复习刷题，点开就是在线演示', 'https://schedule.tsibec.com/'],
     ['薰子桌宠', 'Swift 写的无边框 Mac 桌宠，顺便盯着 AI 额度', GH + 'desk-pet'],
     ['随手传', '手机电脑互传文字、图片和文件，跑在 Cloudflare 上', GH + 'drop'],
@@ -147,7 +147,7 @@ const pixelW = (str, u) => (str.length * 6 - 1) * u;
 function ruledText(c, t, x, y, w, col) { c.fillText(t, x, y); c.fillStyle = col; c.fillRect(x, y + 10, w, 2); }
 
 export const POSTERS = [
-  // 1 Fluid & Shinjuku: iridescent fluid swirl + neon rain skyline
+  // 1 Fluid Lab: iridescent fluid swirl + neon rain
   (c, x, y, S) => {
     c.save(); c.translate(x, y);
     const bg = c.createLinearGradient(0, 0, S, S);
@@ -172,7 +172,7 @@ export const POSTERS = [
     c.font = `italic 700 66px ${SCRIPT}`;
     neon(c, col => { c.fillStyle = col; c.fillText('Fluid Lab', 268, 224); }, '#ff3d9a', '#ffe3f2');
     c.font = `600 34px ${THIN}`; c.letterSpacing = '10px';
-    neon(c, col => { c.fillStyle = col; c.fillText('SHINJUKU', 268, 294); }, '#2fd4ff', '#dcf8ff');
+    neon(c, col => { c.fillStyle = col; c.fillText('PALM CLASH', 268, 294); }, '#2fd4ff', '#dcf8ff');
     c.letterSpacing = '0px';
     c.fillStyle = '#a8c7e6'; c.font = `500 20px ${MONO}`;
     c.fillText('WebGL · Procedural Synth', 256, 444);
