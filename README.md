@@ -2,6 +2,10 @@
 
 Knock on a terminal until it breaks: a Three.js trip through sea, sky, and a black hole that shatters into a 3x3 grid of nine interactive projects.
 
+**Live:** [tsibec.com](https://tsibec.com/). Put on headphones and knock.
+
+![Behind the Screen: the terminal breaks open into the sky](site/og.jpg)
+
 ## Local Preview
 
 ```bash

@@ -74,23 +74,23 @@ const TILES = {
   en: [
     ['Fluid Lab', 'Charge qi in a WebGL golden fluid, parry palms, live synth audio', 'https://fluid.tsibec.com/'],
     ['Dopamine Schedule', 'Timetable & spaced-repetition study app with WebGL showcase', GH + 'dopamine-schedule'],
-    ['Desktop Companion', 'Borderless Swift macOS companion watching AI quota limits', GH + 'desk-pet'],
+    ['Desktop Companion', 'Swift macOS desk pet that watches AI quota limits, ready to download', GH + 'desk-pet'],
     ['Drop', 'Cross-device clipboard & file relay on Cloudflare Workers + R2', GH + 'drop'],
     ['Skill Showcase', 'Zero-dependency interactive guide for building agent skills', GH + 'skill'],
-    ['QuickBall', 'Zero-permission pure Java Android floating shortcut ball', GH + 'quickball'],
+    ['QuickBall', 'Zero-permission Android floating shortcut ball, APK ready to install', GH + 'quickball'],
     ['Quota Log', 'Claude Code plugin logging 5h & weekly usage limits to CSV', GH + 'claude-mods'],
-    ['Chat Exporters', 'macOS menu bar apps exporting Claude & ChatGPT logs cleanly', GH + 'chat-export'],
+    ['Chat Exporters', 'Mac apps that export Claude & ChatGPT chats to clean Markdown', GH + 'chat-export'],
     ['Make your own', 'Fork it on GitHub and put your nine links here', GH + 'behind-the-screen'],
   ],
   zh: [
     ['流体实验室', 'WebGL 金色流体蓄气、接掌练功，声音现场合成，点开就能玩', 'https://fluid.tsibec.com/'],
     ['多巴胺课程表', '课程表＋间隔复习刷题，点开就是在线演示', 'https://schedule.tsibec.com/'],
-    ['薰子桌宠', 'Swift 写的无边框 Mac 桌宠，顺便盯着 AI 额度', GH + 'desk-pet'],
+    ['薰子桌宠', 'Swift 写的无边框 Mac 桌宠，顺便盯着 AI 额度，下载就能用', GH + 'desk-pet'],
     ['随手传', '手机电脑互传文字、图片和文件，跑在 Cloudflare 上', GH + 'drop'],
     ['Skill 速查卡', '零依赖的交互式指南：教你给 AI 写 skill，点开就能用', 'https://skill.tsibec.com/'],
-    ['快捷球', '纯 Java 写的安卓悬浮球，一个权限都不要', GH + 'quickball'],
+    ['快捷球', '纯 Java 写的安卓悬浮球，一个权限都不要，APK 下载就能装', GH + 'quickball'],
     ['额度记录', 'Claude Code 插件：把 5 小时和每周额度记进表格', GH + 'claude-mods'],
-    ['聊天记录导出', 'Mac 菜单栏小应用，把 Claude 和 ChatGPT 的记录干净导出', GH + 'chat-export'],
+    ['聊天记录导出', 'Mac 小应用，把 Claude 和 ChatGPT 的记录干净导出，下载就能用', GH + 'chat-export'],
     ['做一个你自己的', '去 GitHub 拷一份，换上你自己的九个链接', GH + 'behind-the-screen'],
   ],
 };
@@ -292,13 +292,13 @@ export const POSTERS = [
     rr(c, 84, 104, 344, 112, 14); c.fillStyle = '#26354d'; c.fill();
     c.strokeStyle = '#60a5fa'; c.lineWidth = 2; c.stroke();
     c.fillStyle = '#93c5fd'; c.font = `700 22px ${MONO}`; c.fillText('claude-export.app', 112, 148);
-    c.fillStyle = '#dbeafe'; c.font = `400 20px ${MONO}`; c.fillText('SQLite / JSONL -> .md', 112, 184);
+    c.fillStyle = '#dbeafe'; c.font = `400 20px ${MONO}`; c.fillText('JSONL / window -> .md', 112, 184);
     rr(c, 84, 232, 344, 112, 14); c.fillStyle = '#243c3a'; c.fill();
     c.strokeStyle = '#34d399'; c.lineWidth = 2; c.stroke();
     c.fillStyle = '#6ee7b7'; c.font = `700 22px ${MONO}`; c.fillText('chatgpt-export.app', 112, 276);
-    c.fillStyle = '#d1fae5'; c.font = `400 20px ${MONO}`; c.fillText('conversations.json -> .md', 112, 312);
+    c.fillStyle = '#d1fae5'; c.font = `400 20px ${MONO}`; c.fillText('desktop app -> .md', 112, 312);
     c.fillStyle = '#ffffff'; c.font = `700 48px ${SANS}`; c.fillText('Chat Exporters', 68, 424);
-    c.fillStyle = '#94a3b8'; c.font = `500 20px ${MONO}`; c.fillText('macOS Menu Bar · Swift + Python', 68, 466);
+    c.fillStyle = '#94a3b8'; c.font = `500 20px ${MONO}`; c.fillText('macOS · Swift + Python', 68, 466);
     c.restore();
   },
   // 9 Make your own: the page's own terminal, pointing at the source
