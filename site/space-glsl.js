@@ -2,7 +2,7 @@
 // Earth is a unit sphere (R = 1), uAlt is camera altitude above cloud tops (in Earth radii); the sphere surface represents cloud tops
 export const SPACE_FS = `
 uniform mat4 uInvProj; uniform mat4 uCamMat; uniform vec2 uRes;
-uniform float uK, uTilt, uThin, uTw, uTwK, uAlt, uA0, uPix, uStars, uSunI, uMWk, uWarp, uWS, uBHon, uTau, uSpin;
+uniform float uK, uTilt, uThin, uTw, uTwK, uAlt, uA0, uPix, uStars, uSunI, uMWk, uWarp, uWS, uBHon, uTau, uSpin, uHole;
 uniform vec3 uSun, uMW, uBHc; uniform mat3 uBHm;
 vec3 rayDir(vec2 ndc){ vec4 v = uInvProj * vec4(ndc, 1., 1.); return normalize(mat3(uCamMat) * (v.xyz / v.w)); }
 float h13(vec3 p){ p = fract(p * vec3(.1031, .1030, .0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
@@ -176,7 +176,13 @@ void main(){
     vec2 q = (gl_FragCoord.xy - .5 * uRes) / uRes.y;
     float r = length(q), ph = atan(q.y, q.x);
     float n = vn(vec3(cos(ph) * 40., sin(ph) * 40., log(r + 1e-3) * 2.4 - uWS));
-    col += vec3(.42, .58, 1.) * uWarp * (exp(-r * 16.) * .3 + exp(-r * 3.5) * .06 + smoothstep(.8, .97, n) * .1 * smoothstep(.04, .5, r));
+    // The hole ahead: the glow parts around a black disc rimmed by a thin warm ring
+    float E = uHole, re = max(r - E, 0.);
+    col += vec3(.42, .58, 1.) * uWarp * (exp(-re * 16.) * .3 + exp(-re * 3.5) * .06 + smoothstep(.8, .97, n) * .1 * smoothstep(.04, .5, re));
+    if (E > 0.) {
+      col *= smoothstep(E * .96, E, r);
+      col += vec3(1., .8, .56) * exp(-pow((r - E * 1.015) / (.0025 + .008 * E), 2.)) * (.55 + .2 * smoothstep(.02, .1, E));
+    }
   }
   gl_FragColor = vec4(col, uK);
 }`;
@@ -184,16 +190,30 @@ void main(){
 // Warp streaks: camera-space line segments flying in from afar (head leading, tail trailing), projecting radially outward from screen center
 export const WARP_VS = `
 attribute vec4 aP;
-uniform float uS, uLen, uZf, uW; uniform vec2 uRes;
+uniform float uS, uLen, uZf, uW, uHole, uSwirl; uniform vec2 uRes;
 varying vec2 vC; varying float vB; varying float vH; varying vec2 vQ;
+// Lens around the hole ahead (radius uHole, screen-height units): every point is pushed outward onto the outer image (Einstein ring at uHole) and swirled,
+// so streaks that would run into the centre bend round it and pile up into a bright ring. uHole = 0 leaves the plain radial streaks
+vec2 lens(vec2 q){
+  if (uHole <= 0.) return q;
+  vec2 u = q / uRes.y; float r = length(u), E = uHole;
+  float th = .5 * (r + sqrt(r * r + 4. * E * E)), ph = atan(u.y, u.x) + uSwirl * E * E / (th * th);
+  return vec2(cos(ph), sin(ph)) * th * uRes.y;
+}
 void main(){
   float z = -uZf + mod(aP.z * uZf + uS, uZf);
   vec3 h = vec3(aP.y * cos(aP.x), aP.y * sin(aP.x), min(z, -40.)), tl = vec3(h.xy, z - uLen);
   vec4 ch = projectionMatrix * vec4(h, 1.), ct = projectionMatrix * vec4(tl, 1.);
   vec2 sh = ch.xy / ch.w * .5 * uRes, st = ct.xy / ct.w * .5 * uRes, dv = sh - st;
   float L = length(dv);
-  vec2 dir = L > 1e-3 ? dv / L : vec2(1., 0.), nr = vec2(-dir.y, dir.x);
-  vec2 p = mix(sh + dir * uW, st - dir * uW, position.x) + nr * position.y * uW;
+  vec2 d0 = L > 1e-3 ? dv / L : vec2(1., 0.);
+  // The strip is cut into segments along its length so the lens can bend it
+  vec2 a = sh + d0 * uW, b = st - d0 * uW;
+  float s0 = position.x, s1 = s0 < .5 ? s0 + .05 : s0 - .05;
+  vec2 p0 = lens(mix(a, b, s0)), p1 = lens(mix(a, b, s1)), dd = s0 < .5 ? p0 - p1 : p1 - p0;
+  float ld = length(dd);
+  vec2 dir = ld > 1e-4 ? dd / ld : d0, nr = vec2(-dir.y, dir.x);
+  vec2 p = p0 + nr * position.y * uW;
   gl_Position = vec4(p / (.5 * uRes), 0., 1.);
   vC = position.xy; vQ = p / uRes.y;
   float zf = -z / uZf;
@@ -201,11 +221,14 @@ void main(){
   vH = aP.w;
 }`;
 export const WARP_FS = `
-uniform float uK;
+uniform float uK, uHole;
 varying vec2 vC; varying float vB; varying float vH; varying vec2 vQ;
 void main(){
   // Interpolation can overshoot 1 causing NaN from negative pow (which turns bloom black); clear the center so ✻ stays visible ahead
-  float a = exp(-vC.y * vC.y * 2.6) * pow(clamp(1. - vC.x, 0., 1.), 1.6) * smoothstep(.05, .22, length(vQ));
+  // Once the hole opens the centre is its: no clearing, nothing inside the shadow, streaks brighten where they pile up on the ring
+  float r = length(vQ), E = uHole;
+  float a = exp(-vC.y * vC.y * 2.6) * pow(clamp(1. - vC.x, 0., 1.), 1.6) * max(smoothstep(.05, .22, r), smoothstep(.03, .09, E));
+  if (E > 0.) a *= smoothstep(E * .97, E * 1.03, r) * (1. + 1.2 * exp(-pow((r - E) / (.01 + .06 * E), 2.)));
   vec3 c = vH > .82 ? vec3(1., .74, .42) : mix(vec3(.66, .78, 1.), vec3(1.), vH);
   gl_FragColor = vec4(c * a * vB * uK, 1.);
 }`;
@@ -213,8 +236,8 @@ void main(){
 // Golden sparks (burned birds, warp cluster, black hole golden threads): one per molten gold drop, brightness in aGlow
 export const SPARK_VS = `
 attribute float aGlow, aHeat, aSize;
-uniform float uPx, uSz, uSig, uT, uBoost, uSub;
-varying float vG, vR;
+uniform float uPx, uSz, uSig, uT, uBoost, uSub, uTail;
+varying float vG, vR, vL; varying vec2 vD;
 void main(){
   vec4 mv = modelViewMatrix * vec4(position, 1.);
   vG = aGlow * (.78 + .22 * sin(uT * 11. + position.x * .17 + position.y * .11));
@@ -225,17 +248,23 @@ void main(){
   s *= 1. + uBoost * smoothstep(11., 3., s);
   // As ✻ is stretched into threads its sparks pile onto one spot below the 2.5 px floor: dim those so the head glows instead of burning to a white ball
   vG *= mix(1., .3 + .7 * smoothstep(.6, 2.5, s), uSub);
-  gl_PointSize = clamp(s, 2.5, 48.);
+  s = clamp(s, 2.5, 48.);
+  // Warp: each spark trails a short comet tail outward, as if streaming back past the camera; the sprite grows to hold it, the head keeps its size
+  float S = uTail > 0. ? min(s * (1. + 3. * uTail), 72.) : s;
+  vL = S / s; vD = length(mv.xy) > 1e-4 ? normalize(mv.xy) * vec2(1., -1.) : vec2(1., 0.);
+  gl_PointSize = S;
 }`;
 export const SPARK_FS = `
-uniform float uRed;
-varying float vG, vR;
+uniform float uRed, uTail;
+varying float vG, vR, vL; varying vec2 vD;
 void main(){
   vec2 p = gl_PointCoord * 2. - 1.;
-  float r2 = dot(p, p);
-  if (r2 > 1.) discard;
+  float r2 = dot(p, p) * vL * vL, tl = 0.;
+  if (vL > 1.) { float al = dot(p, vD), ac = (p.x * vD.y - p.y * vD.x) * vL; tl = al > 0. ? exp(-ac * ac * 5.) * pow(1. - min(al, 1.), 1.4) * smoothstep(0., .5 / vL, al) : 0.; }
+  if (r2 > 1. && tl <= .002) discard;
+  r2 = min(r2, 1.);
   float core = exp(-r2 * 18.), halo = exp(-r2 * 4.) * (1. - r2);
-  vec3 c = vec3(1., .58, .22) * halo * .9 + vec3(1., .8, .48) * core * 2.6;
+  vec3 c = vec3(1., .58, .22) * halo * .9 + vec3(1., .8, .48) * core * 2.6 + vec3(1., .72, .4) * tl * .4 * uTail;
   // Near the black hole: time slows and light redshifts
   c = mix(c, vec3(1., .2, .06) * (halo * .9 + core * 1.7), uRed * vR);
   gl_FragColor = vec4(c * vG, 1.);

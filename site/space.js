@@ -36,6 +36,13 @@ const WA = .2, VMAX = 60000;
 const iss = x => (x <= 0 ? 0 : x >= 1 ? x - .5 : x * x * x - x * x * x * x / 2);
 const vAt = t => (t >= U.STOP ? 0 : ss((t - U.WARP0) / WA));
 const sAt = t => WA * iss((Math.min(t, U.STOP) - U.WARP0) / WA);
+// Mid-warp the black hole shows up dead ahead (radius in screen heights): a black dot from 17.0, a ringed hole by the camera jump at CUT,
+// then it swells past the screen corners just before the hard stop, so the cut lands on the shadow the viewer watched grow. 0 outside the warp
+const HL = [17, U.CUT, 17.28, U.STOP - .02];
+export const holeAt = t => (t < HL[0] || t >= U.STOP ? 0
+  : .03 * ss((t - HL[0]) / (HL[1] - HL[0])) + .06 * ss((t - HL[1]) / (HL[2] - HL[1])) + .56 * Math.max(1, Math.hypot(.5 * lay.asp, .5) / .55) * Math.pow(ss((t - HL[2]) / (HL[3] - HL[2])), 1.4));
+// ✻ holds its sky size in front of the camera through the warp and only shrinks to its hover size in the last moments before the stop
+const zoomK = t => ss((t - 17.26) / (U.STOP - .02 - 17.26));
 // Local "scene time" near the black hole: slows as ✻ falls and halts at FREEZE (disk, stars, and ✻ all stop)
 export const tauAt = t => {
   if (t <= U.FALL0) return t;
@@ -137,13 +144,14 @@ export function starFrame(t, base, cam, F) {
   skyCenter(t, va); F.cs[0] = va.x; F.cs[1] = va.y; F.cs[2] = va.z;
   F.wc = ss((t - U.WARP0 + .12) / .3); F.pf = 0; F.sig = F.sigH = 1;
   if (F.wc <= 0) return F;
-  const kw = ss((t - U.WARP0) / (U.STOP - U.WARP0)), tanH = Math.tan(cam.fov * Math.PI / 360);
+  const kw = ss((t - U.WARP0) / (U.STOP - U.WARP0)), kz = zoomK(t), tanH = Math.tan(cam.fov * Math.PI / 360);
   // Distance from camera: sky distance → hover distance (tracks FOV narrowing to hold screen size); surges far ahead at warp onset
   // Close to the hole the hover distance shrinks with the camera distance so ✻ stays in front of the shadow (sizes scale with it, screen size unchanged)
   const zk = Math.min(1, .45 * cam.pos.distanceTo(SW) / lay.Zf);
   const zs = va.distanceTo(vb.set(base.p[0], base.p[1] + riseAt(t), base.p[2])), zl = lay.Zf * zk * lay.tf / tanH;
-  const kick = ss((t - U.WARP0) / .22) * (1 - ss((t - U.WARP0 - .22) / (U.STOP - U.WARP0 - .3)));
-  const Z = (zs + (zl - zs) * kw) * (1 + 1.5 * kick);
+  // Sky distance is scaled against the warp's FOV flare so the ✻ keeps its screen size while the streaks open up around it
+  const zw = zs * Math.tan(base.fov * Math.PI / 360) / tanH;
+  const Z = zw + (zl - zw) * kz;
   va.set(1, 0, 0).applyQuaternion(cam.quat); F.ex[0] = va.x; F.ex[1] = va.y; F.ex[2] = va.z;
   vb.set(0, 1, 0).applyQuaternion(cam.quat); F.ey[0] = vb.x; F.ey[1] = vb.y; F.ey[2] = vb.z;
   vc.set(0, 0, -1).applyQuaternion(cam.quat); F.ez[0] = vc.x; F.ez[1] = vc.y; F.ez[2] = vc.z;
@@ -153,7 +161,7 @@ export function starFrame(t, base, cam, F) {
   F.cc[0] = cam.pos.x + F.ez[0] * Z + F.ex[0] * ox + F.ey[0] * oy;
   F.cc[1] = cam.pos.y + F.ez[1] * Z + F.ex[1] * ox + F.ey[1] * oy;
   F.cc[2] = cam.pos.z + F.ez[2] * Z + F.ex[2] * ox + F.ey[2] * oy;
-  F.sig = F.sigH = 1 + (SZ * zl * tanH / (.95 * STAR.RS) - 1) * kw;
+  F.sig = F.sigH = 1 + (SZ * zl * tanH / (.95 * STAR.RS) - 1) * kz;
   // Infall: ✻ never shrinks away. It settles a little smaller at the top of the shadow; the tidal stretch, slowdown and redshift (main.js) carry the fall, then time freezes it there
   if (x > 0) {
     F.pf = (1 - Math.pow(1 - x, 3)) * m;
@@ -190,7 +198,7 @@ export function createSpace(scene, W, DPR) {
   const Un = {
     uInvProj: { value: new THREE.Matrix4() }, uCamMat: { value: new THREE.Matrix4() }, uRes: { value: new THREE.Vector2(1, 1) },
     uK: { value: 0 }, uTilt: { value: 0 }, uThin: { value: 0 }, uTw: { value: 1 }, uTwK: { value: 0 }, uAlt: { value: A0 }, uA0: { value: A0 }, uPix: { value: .001 }, uStars: { value: 1 }, uSunI: { value: 1 }, uMWk: { value: 1 },
-    uWarp: { value: 0 }, uWS: { value: 0 }, uBHon: { value: 0 }, uTau: { value: 0 }, uSpin: { value: 1 },
+    uWarp: { value: 0 }, uWS: { value: 0 }, uBHon: { value: 0 }, uTau: { value: 0 }, uSpin: { value: 1 }, uHole: { value: 0 },
     uSun: { value: SUNA.clone() }, uMW: { value: new THREE.Vector3(.42, .78, -.46).normalize() },
     uBHc: { value: new THREE.Vector3(0, 0, 100) }, uBHm: { value: BH.mat },
   };
@@ -201,20 +209,24 @@ export function createSpace(scene, W, DPR) {
   // Warp streaks: ~1k lines scattered in a long cylinder ahead of camera (radius 60–2700), streaming in from ZF
   const M = W < 700 ? 900 : 1600, ZF = 24000;
   const wg = new THREE.InstancedBufferGeometry();
-  wg.setAttribute('position', new THREE.Float32BufferAttribute([0, -1, 0, 0, 1, 0, 1, -1, 0, 1, 1, 0], 3));
-  wg.setIndex([0, 2, 1, 1, 2, 3]);
+  // Each streak is a strip of NS segments so the lens around the hole can bend it
+  const NS = 10, wp = [], wi = [];
+  for (let j = 0; j <= NS; j++) wp.push(j / NS, -1, 0, j / NS, 1, 0);
+  for (let j = 0; j < NS; j++) { const a = 2 * j; wi.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+  wg.setAttribute('position', new THREE.Float32BufferAttribute(wp, 3));
+  wg.setIndex(wi);
   const ap = new Float32Array(M * 4);
   let seed = 7;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
   for (let i = 0; i < M; i++) { ap[i * 4] = rnd() * Math.PI * 2; ap[i * 4 + 1] = 60 + 2640 * Math.sqrt(rnd()); ap[i * 4 + 2] = rnd(); ap[i * 4 + 3] = rnd(); }
   wg.setAttribute('aP', new THREE.InstancedBufferAttribute(ap, 4));
   wg.instanceCount = M;
-  const Uw = { uS: { value: 0 }, uLen: { value: 0 }, uZf: { value: ZF }, uW: { value: 1.2 * DPR }, uRes: { value: new THREE.Vector2(1, 1) }, uK: { value: 0 } };
+  const Uw = { uS: { value: 0 }, uLen: { value: 0 }, uZf: { value: ZF }, uW: { value: 1.2 * DPR }, uRes: { value: new THREE.Vector2(1, 1) }, uK: { value: 0 }, uHole: { value: 0 }, uSwirl: { value: 1.3 } };
   // Quad corners are computed in screen space so winding varies: render double-sided
   const warp = new THREE.Mesh(wg, new THREE.ShaderMaterial({ uniforms: Uw, vertexShader: WARP_VS, fragmentShader: WARP_FS,
     transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
   warp.frustumCulled = false; warp.renderOrder = 7; warp.visible = false; scene.add(warp);
-  const sparkMat = new THREE.ShaderMaterial({ uniforms: { uPx: { value: 1 }, uSz: { value: 18 }, uSig: { value: 1 }, uT: { value: 0 }, uBoost: { value: 0 }, uSub: { value: 0 }, uRed: { value: 0 } },
+  const sparkMat = new THREE.ShaderMaterial({ uniforms: { uPx: { value: 1 }, uSz: { value: 18 }, uSig: { value: 1 }, uT: { value: 0 }, uBoost: { value: 0 }, uSub: { value: 0 }, uRed: { value: 0 }, uTail: { value: 0 } },
     vertexShader: SPARK_VS, fragmentShader: SPARK_FS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
   const v2 = new THREE.Vector2(), MW1 = Un.uMW.value.clone(), MW2 = new THREE.Vector3(.4, .92, -.02).normalize(), cp = [0, 0, 0];
   return {
@@ -243,7 +255,7 @@ export function createSpace(scene, W, DPR) {
       const far = t >= U.CUT;
       Un.uMW.value.copy(far ? MW2 : MW1); Un.uMWk.value = far ? 1.25 : 1;
       const v = vAt(t);
-      Un.uWarp.value = v * .9; Un.uWS.value = sAt(t) * 14;
+      Un.uWarp.value = v * .9; Un.uWS.value = sAt(t) * 14; Un.uHole.value = holeAt(t);
       // Black hole: appears the instant warp cuts; transform camera position into black hole local space
       Un.uBHon.value = t >= U.STOP ? 1 : 0;
       Un.uTau.value = tauAt(t); Un.uSpin.value = lay.sb[3] < 0 ? -1 : 1;
@@ -252,12 +264,14 @@ export function createSpace(scene, W, DPR) {
       if (warp.visible) {
         const w = warp.material.uniforms;
         w.uRes.value.copy(v2); w.uS.value = VMAX * sAt(t); w.uLen.value = VMAX * v * .07 + 20;
-        w.uK.value = ss((t - U.WARP0 + .02) / .1);
+        w.uK.value = ss((t - U.WARP0 + .02) / .1); w.uHole.value = holeAt(t);
       }
       // Sparks: boost small points during warp so distant ✻ isn't drowned by streaks; redshift near the black hole as time slows
       const su = sparkMat.uniforms;
       su.uPx.value = v2.y / 2 / Math.tan(camera.fov * Math.PI / 360); su.uT.value = tauAt(t);
-      su.uBoost.value = 1.2 * v;
+      // Boost fades before the stop so the ✻ lands on the hard cut at the same brightness it hovers at
+      su.uBoost.value = 1.2 * v * (1 - ss((t - 17.25) / (U.STOP - 17.25)));
+      su.uTail.value = ss((t - U.WARP0 - .03) / .12) * (1 - ss((t - 17.22) / .22));
       su.uSub.value = ss((t - U.FALL0) / .3);
       su.uRed.value = .9 * ss((t - U.FALL0) / .2);   // per-spark redness (aHeat) is set in main.js: tips first, heart last
     },

@@ -40,6 +40,8 @@ export function createSound(ac, out) {
   sub.connect(sG); sub2.connect(gain(.45)).connect(sG); sG.connect(comp);
   const ring = osc('sine', 6800), rgG = gain(0); ring.connect(rgG).connect(comp);
   // Thin air at the edge of space: the wind falls away to one faint high tone, which the sunrise then takes up into the warp sweep
+  // The black hole showing up mid-warp: a low rumble under the shriek, on the warp bus so the hard cut takes it too
+  const holeF = filt('lowpass', 160, .7), holeG = gain(0); osc('sine', 36).connect(holeG); osc('triangle', 54).connect(gain(.6)).connect(holeF).connect(holeG); holeG.connect(bed);
   const thin = osc('sine', 1760), thin2 = osc('sine', 2640), thG = gain(0); thin.connect(thG); thin2.connect(gain(.35)).connect(thG); thG.connect(bed);
 
   // One-shots: filtered/panned noise burst, upward sine blip (bubble), low thump
@@ -144,6 +146,7 @@ export function createSound(ac, out) {
       ris.forEach((o, i) => set(o.frequency, 110 * (1 << i) * Math.pow(2, 2.6 * ss((t - SPU.IGN0) / (SPU.STOP - SPU.IGN0))), n, .03));
       set(nG.gain, live ? .65 * ss((t - SPU.WARP0 + .1) / .55) : 0, n, live ? .04 : .005);
       set(nF.frequency, 300 + 7000 * ss((t - SPU.WARP0) / (SPU.STOP - SPU.WARP0)), n, .05);
+      set(holeG.gain, live ? .42 * ss((t - SPU.CUT + .1) / .3) : 0, n, live ? .04 : .004);
       // Hard cut
       set(bed.gain, live ? 1 : 0, n, live ? .02 : .004);
       // Sub drone: enters after hard stop, swells with the black hole, pitches down to silence as time freezes
