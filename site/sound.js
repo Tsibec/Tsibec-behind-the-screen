@@ -75,10 +75,17 @@ export function createSound(ac, out) {
     }],
     // New fish dart past the lens: a soft rush, left and right
     [ST.DART + .02, n => { burst(n, .55, 'bandpass', 520, .9, .28, -.5); burst(n + .08, .5, 'bandpass', 760, .9, .22, .55); }],
-    // School breaches: brighter splash followed by a burst of wingbeats (panned wide, thinning out)
-    [ST.BREACH, n => {
-      burst(n, .7, 'highpass', 900, .7, .45);
-      for (let i = 0; i < 34; i++) { const d = 1.3 * Math.pow(i / 34, 1.4); burst(n + .05 + d, .05 + .03 * Math.random(), 'bandpass', 900 + 900 * Math.random(), 1.3, .2 * (1 - d / 1.6), Math.random() * 1.6 - .8); }
+    // Lead fish breaks the surface above us: a muffled splash heard from under water
+    [ST.LEAD, n => burst(n, .5, 'lowpass', 900, .8, .3)],
+    // Lens comes up into the air: a short bright spill of water
+    [ST.BREACH, n => burst(n, .35, 'highpass', 1400, .7, .2)],
+    // Time hangs: one water drop falls back from the lead fish into the sea
+    [ST.SLOW0 + .11, n => { blip(n, 700, .14); ping(n + .015, 1650, .05, -.1); }],
+    // Time snaps back on the first wingbeat; the whole school bursts out behind it, then a flurry of wingbeats (panned wide, thinning out)
+    [ST.SNAP - .02, n => {
+      burst(n, .45, 'bandpass', 380, .7, .42); thump(n, 62, .3, .35);
+      burst(n + .06, .7, 'highpass', 900, .7, .45);
+      for (let i = 0; i < 34; i++) { const d = 1.1 * Math.pow(i / 34, 1.4); burst(n + .1 + d, .05 + .03 * Math.random(), 'bandpass', 900 + 900 * Math.random(), 1.3, .2 * (1 - d / 1.4), Math.random() * 1.6 - .8); }
     }],
     // Enter the cloud
     [SK.IN - .15, n => burst(n, 1.1, 'bandpass', 700, .6, .3)],
@@ -105,7 +112,7 @@ export function createSound(ac, out) {
       const hang = bump(t, ST.HANG0 - .15, ST.HANG0 + .05, ST.HANG1, ST.HANG1 + .2);
       set(wG.gain, .5 * bump(t, ST.SPLASH - .05, ST.SPLASH + .25, ST.BREACH - .15, ST.BREACH + .1) * (1 - .6 * hang), n, .05);
       set(wF.frequency, (300 + 90 * Math.sin(t * 1.3)) * (1 - .45 * hang), n, .1);
-      const air0 = .5 * bump(t, ST.DIVE, ST.DIVE + .3, ST.SPLASH - .05, ST.SPLASH + .05) + .3 * bump(t, ST.BREACH, ST.BREACH + .2, ST.FLY, ST.END)
+      const air0 = .5 * bump(t, ST.DIVE, ST.DIVE + .3, ST.SPLASH - .05, ST.SPLASH + .05) + .06 * bump(t, ST.BREACH, ST.BREACH + .05, ST.SLOW0 - .02, ST.SLOW0 + .06) + .3 * bump(t, ST.SNAP - .04, ST.SNAP + .12, ST.FLY, ST.END)
         + .5 * bump(t, SK.IN - .5, SK.IN, SK.OUT, SK.OUT + .5) + .2 * bump(t, SK.OUT, SK.VISTA, SPU.RISE0, SPU.RISE0 + .3)
         + .5 * bump(t, SPU.RISE0, SPU.RISE0 + .4, SPU.LIMB0 + .05, SPU.LIMB1);
       // The flock glides for a beat before the ✻ grows: the wind drops away
@@ -125,7 +132,7 @@ export function createSound(ac, out) {
       set(bed.gain, live ? 1 : 0, n, live ? .02 : .004);
       // Sub drone: enters after hard stop, swells with the black hole, pitches down to silence as time freezes
       // True silence through the hush after the cut, then creeps up from below as the camera pulls back (much quieter than warp, audible on headphones)
-      const sv = live ? .13 * bump(t, ST.HANG0 - .15, ST.HANG0 + .1, ST.FISH1 - .2, ST.FISH1 + .4) : t >= T_RES ? 0 : .34 * ss((t - SPU.APP0 + .05) / 1.1) * (1 - ss((t - SPU.FALL0 - .2) / (SPU.FREEZE - SPU.FALL0 - .1)));
+      const sv = live ? .13 * bump(t, ST.HANG0 - .15, ST.HANG0 + .1, ST.FISH1 - .2, ST.FISH1 + .4) + .1 * bump(t, ST.SLOW0 - .04, ST.SLOW0 + .08, ST.SLOW1, ST.SNAP) : t >= T_RES ? 0 : .34 * ss((t - SPU.APP0 + .05) / 1.1) * (1 - ss((t - SPU.FALL0 - .2) / (SPU.FREEZE - SPU.FALL0 - .1)));
       set(sG.gain, sv, n, .06);
       const sf = 38 + 10 * ss((t - SPU.APP0) / 1.4) - 26 * ss((t - SPU.FALL0) / (SPU.FREEZE - SPU.FALL0));
       set(sub.frequency, sf, n, .05); set(sub2.frequency, sf * 2, n, .05);

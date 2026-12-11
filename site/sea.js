@@ -5,7 +5,20 @@ import { makeSeaTex, makeFloorTex, FLOOR_D } from './sea-tex.js';
 import { SEA_BG_FS, SHAFT_FS, FULL_VS, BUBBLE_VS, BUBBLE_FS, SNOW_VS, SNOW_FS, FOAM_VS, FOAM_FS } from './sea-glsl.js';
 
 export const YS = 1100;   // Sea surface height (screen center is 1100 units underwater)
-export const T = { BURST: .4, DIVE: 1.8, SPLASH: 2.4, HANG0: 4.3, HANG1: 4.6, FISH0: 4.6, FISH1: 5.4, DART: 5.4, ORB: 5, RISE: 7.6, BREACH: 10, FLY: 11.2, END: 11.9 };
+export const T = { BURST: .4, DIVE: 1.8, SPLASH: 2.4, HANG0: 4.3, HANG1: 4.6, FISH0: 4.6, FISH1: 5.4, DART: 5.4, ORB: 5, RISE: 7.6, LEAD: 9.8, BREACH: 10, SLOW0: 10.14, SLOW1: 10.4, SNAP: 10.48, FLY: 11.2, END: 11.9 };
+// Breach slow-motion: fish, spray and the water's own clock (fish time) slow to 7% from 10.14 to 10.4 while the lead fish spreads its fins into wings,
+// then snap back running ~1.9× and catch up exactly by 11.15, so nothing before 10.02 or after 11.15 moves differently
+const WS = [[10.02, 10.14, 1, .07], [10.14, 10.4, .07, .07], [10.4, 10.48, .07, 1.893], [10.48, 11.15, 1.893, 1]];
+export const fishW = t => {
+  if (t <= WS[0][0] || t >= WS[3][1]) return t;
+  let w = WS[0][0];
+  for (const [a, b, p, q] of WS) {
+    const D = b - a, x = Math.min(1, (t - a) / D);
+    w += D * (p * x + (q - p) * (x * x * x - x * x * x * x / 2));
+    if (t <= b) break;
+  }
+  return w;
+};
 // Hang: the sinking shards slow to a near stop (4.3–4.6) and hover while they turn into fish. Warped clock for their sinking
 const HANG_R = .12;
 export const hangT = t => {
@@ -82,10 +95,13 @@ const KEYS = [
   [7.2, [700, -900, -1250], [0, -950, -1700], 54],
   [8.1, [420, -1000, -1250], [0, -300, -1700], 66],
   [8.9, [220, -520, -1420], [-30, 800, -1720], 84],
-  [9.5, [190, 380, -1250], [-40, 1700, -1760], 76],
-  [T.BREACH, at(0, 0, 0), look(at(0, 0, 0), .05), 54, 1],
-  [10.8, at(35, 0, 15), look(at(35, 0, 15), .07), 54, 1],
-  [T.FLY, at(55, 110, 60), look(at(55, 110, 60), .16), 54],
+  // Ride up right behind the lead fish, looking up past it at the surface; level off with it as the lens breaks through (split-surface shot)
+  [9.5, at(-70, -640, 170), at(-110, 40, 460), 74],
+  [T.BREACH, at(0, 0, 0), look(at(0, 0, 0), .1), 54, 1],
+  // Creep in on the lead fish while time hangs, then rise out of the water behind the flock and tilt up after it
+  [T.SLOW1, at(8, 0, 60), look(at(8, 0, 60), .12), 54, 1],
+  [10.9, at(28, 70, 170), look(at(28, 70, 170), .2), 54],
+  [11.35, at(52, 215, 235), look(at(52, 215, 235), .22), 53],
   [T.END, at(70, 380, 260), look(at(70, 380, 260), .2), 52],
 ];
 // Dive trajectory passes through the screen at the knock point
@@ -154,6 +170,16 @@ export function planSea(shards, rng, P, W, H, nSchool) {
     s.cx = (rng() - .5) * W * .8; s.cy = H * (.06 + .36 * rng());
     school.push(s);
   }
+  // Every leaper breaches in one burst right after the slow-motion snaps back (fish time 10.16–10.71 ≈ real 10.5–10.85), so the school comes out as one column.
+  // Only the rise speed changes; the same random draws keep every fish where it was before 7.6 s
+  [...shards, ...school].forEach(s => {
+    if (s.stay) return;
+    const L = Math.min(11, Math.max(9.4, s.tr + s.dr));
+    s.dr = 10.16 + .55 * (L - 9.4) / 1.6 - s.tr;
+  });
+  // Lead fish: the biggest shard-born fish rises just ahead of the lens, breaches first and turns into a bird in close-up
+  const lead = shards.reduce((b, s) => (!b || s.hl > b.hl ? s : b), null);
+  if (lead) { lead.lead = true; lead.hl = Math.min(lead.hl, 46); lead.dr = LEAD_T - lead.tr; lead.lv = LEAD_V[1]; }
   return school;
 }
 
@@ -175,7 +201,7 @@ export function sinkAt(s, simT, simDive, out) {
 function schoolAt(s, t, out) {
   const x = c01((t - s.tr) / s.dr), xe = x * x * (3 - 2 * x);
   const th = s.bth + s.bw * (t - T.ORB) + 1.4 * s.bw * s.dr * (x * x * x - x * x * x * x / 2);
-  const r = s.br * Math.cos(s.bph) * (1 - (s.stay ? .1 : .5) * xe);
+  const r = s.br * Math.cos(s.bph) * (1 - (s.stay ? .1 : .72) * xe);
   const yb = CB[1] + s.br * Math.sin(s.bph) * (1 - xe) + 26 * Math.sin(1.3 * t + s.bs);
   // Stayers level off 160–420 below the surface and keep circling; leapers breach with full upward speed
   const hd = (s.stay ? YS - 160 - 260 * ((s.sw * 4.3) % 1) : YS - 25) - yb, m = s.stay ? 0 : Math.min(2.5, s.lv * s.dr / Math.max(hd, 1));
@@ -189,12 +215,71 @@ const P0 = [0, 0, 0], P1 = [0, 0, 0];
 // Breach horizontal velocity: keeps a bit of swirl while fanning out toward the sun (away from camera). P0 holds the exit point
 function leapV(s, leapT) {
   schoolAt(s, leapT, P0); schoolAt(s, leapT - .02, P1);
-  const side = (P0[0] - CB[0]) * LAT[0] + (P0[2] - CB[2]) * LAT[2] < 0 ? -1 : 1;
-  const fw = 60 + 160 * ((s.sw * 3.1) % 1), sd = side * (230 + 330 * ((s.sw * 7.3) % 1));
-  return [(P0[0] - P1[0]) * 6 + HDIR.x * fw + LAT[0] * sd, (P0[2] - P1[2]) * 6 + HDIR.z * fw + LAT[2] * sd];
+  // Pull in toward the line to the sun instead of fanning out left and right, so the flock rises as one column in the middle of the frame
+  const lo = (P0[0] - CB[0]) * LAT[0] + (P0[2] - CB[2]) * LAT[2];
+  const fw = 150 + 260 * ((s.sw * 3.1) % 1), sd = -.45 * lo + 160 * (((s.sw * 7.3) % 1) - .5);
+  return [(P0[0] - P1[0]) * 2 + HDIR.x * fw + LAT[0] * sd, (P0[2] - P1[2]) * 2 + HDIR.z * fw + LAT[2] * sd];
+}
+// ———— Lead fish ————
+// Swims up out of the vortex to just ahead of the lens (8.6–9.5), breaches nearly vertically at 9.8 a little left of the sun line,
+// hangs at the top of its leap in front of the sun while time slows, its fins opening into wings (real time 10.14–10.42),
+// then flies off toward the sun ahead of the flock on the first wingbeat
+const LEAD_T = 9.8, LEAD_A = 8.6, LEAD_B = 9.5, LEAD_F = fishW(T.SLOW1);
+const LEAD_P = at(-60, -430, 330), LEAD_V = [60, 360, 40];   // velocity at breach: lateral, up, forward
+const LEAD_Q = at(-30, 0, 330);
+const lv3 = (l, u, f) => [LAT[0] * l + HDIR.x * f, u, LAT[2] * l + HDIR.z * f];
+const herm3 = (a, ma, b, mb, h, u, out) => {
+  const u2 = u * u, u3 = u2 * u, h00 = 2 * u3 - 3 * u2 + 1, h10 = u3 - 2 * u2 + u, h01 = 3 * u2 - 2 * u3, h11 = u3 - u2;
+  for (let c = 0; c < 3; c++) out[c] = h00 * a[c] + h10 * h * ma[c] + h01 * b[c] + h11 * h * mb[c];
+  return out;
+};
+const LA = [0, 0, 0], LB = [0, 0, 0];
+function leadPos(s, tf, out) {
+  const vb = lv3(...LEAD_V);
+  if (tf < LEAD_A) return schoolAt(s, tf, out), out;
+  if (tf < LEAD_B) {
+    schoolAt(s, LEAD_A, LA); schoolAt(s, LEAD_A - .02, LB);
+    const ma = [0, 1, 2].map(c => (LA[c] - LB[c]) / .02);
+    return herm3(LA, ma, LEAD_P, [0, 1150, 0], LEAD_B - LEAD_A, (tf - LEAD_A) / (LEAD_B - LEAD_A), out);
+  }
+  if (tf < LEAD_T) return herm3(LEAD_P, [0, 1150, 0], LEAD_Q, [vb[0], 900, vb[2]], LEAD_T - LEAD_B, (tf - LEAD_B) / (LEAD_T - LEAD_B), out);
+  // Leap: the water drag falls away, so it decelerates from 900 to 470 in the first 0.05 s, then a ballistic arc
+  const u = Math.min(tf, LEAD_F) - LEAD_T, kick = 430 * .05 * (1 - Math.exp(-u / .05));
+  out[0] = LEAD_Q[0] + vb[0] * u; out[2] = LEAD_Q[2] + vb[2] * u;
+  out[1] = LEAD_Q[1] + vb[1] * u + kick - 650 * u * u;
+  if (tf > LEAD_F) {
+    // Flight: first wingbeat lifts it, then it accelerates up and away toward the sun
+    const w = tf - LEAD_F, uf = LEAD_F - LEAD_T, vy = Math.max(0, vb[1] - 1300 * uf), sp = 330 * w + 700 * w * w;
+    out[0] += vb[0] * w * .3 + SUNA.x * sp; out[2] += vb[2] * w * .3 + SUNA.z * sp;
+    out[1] += vy * w + SUNA.y * sp + 90 * w + 40 * w * w;
+  }
+  return out;
+}
+function leadAt(s, t, o) {
+  const tf = fishW(t);
+  leadPos(s, tf, P0); leadPos(s, tf + .02, P1);
+  o.x = P0[0]; o.y = P0[1]; o.z = P0[2];
+  let dir = [P1[0] - P0[0], P1[1] - P0[1], P1[2] - P0[2]];
+  // Stays upright at the top of the leap, leaning a little toward the sun, so we look up at its back and the spread wings curve
+  const up = ss((tf - LEAD_T + .15) / .1) * (1 - ss((tf - LEAD_F - .05) / .3));
+  dir = [dir[0] + 7 * up * HDIR.x, dir[1] + 14 * up, dir[2] + 7 * up * HDIR.z];
+  // Fins open into wings on real time, while the world around it hangs; body plane keeps facing the lens through the change
+  const bird = ss((t - T.SLOW0 + .01) / .27);
+  // Fish: back turns from up to sideways as it heads for the surface, so its flank faces the lens. Bird: same plane (wings along the side axis),
+  // tipping flat only once it flies off. Both bases match at the morph, so the shape changes without the body turning
+  const k = ss((tf - 8.8) / .6), fl = ss((tf - LEAD_F) / .4);
+  const qf = headQ(dir, [LAT[0] * k, 1 - k, LAT[2] * k], 0), qb = headQ(dir, [HDIR.x * (1 - fl), fl, HDIR.z * (1 - fl)], 1);
+  o.q = qSlerp(qf, qb, bird);
+  o.bird = bird; o.swim = .5 * (1 - ss((tf - LEAD_T + .1) / .15));
+  // Wings held open while time hangs; the first full downstroke lands as time snaps back
+  o.flap = bird * (.55 + .4 * ss((t - T.SNAP + .1) / .12));
+  o.ph = t < T.SLOW0 ? 13 * tf + s.sw : Math.PI / 2 + 11 * Math.max(0, t - T.SLOW1 - .02) * ss((t - T.SLOW1) / .06);
+  return o;
 }
 // Single fish state at time t: position, orientation, fish→bird morph, wag/flap. Distant school fish swim in from the dark first
-export function pieceAt(s, t, o) {
+export function pieceAt(s, tr, o) {
+  if (s.lead) return leadAt(s, tr, o);
+  const t = fishW(tr);
   const leapT = s.stay ? 1e9 : s.tr + s.dr;
   let dir, bird = 0, swim = .45;
   if (t < leapT) {
@@ -218,11 +303,13 @@ export function pieceAt(s, t, o) {
       dir = [hx, s.lv - 1300 * tau, hz];
     } else {
       // Birds: climb toward the sun at varied speeds, stretching into a long stream
-      const u = tau - ta, k = .75 + .5 * ((s.sw * 5.7) % 1), sp = k * (300 * u + 380 * u * u), v = k * (300 + 760 * u);
+      const u = tau - ta, k = .6 + .8 * ((s.sw * 5.7) % 1), sp = k * (300 * u + 380 * u * u), v = k * (300 + 760 * u);
       o.x = P0[0] + hx * (ta + u * .6) + SUNA.x * sp;
-      o.y = P0[1] + s.lv * ta - 650 * ta * ta + SUNA.y * sp + k * (200 * u + 170 * u * u);
+      // Climb rate varies on its own, so the flock stretches into a tall column rising toward the cloud base
+      const kc = .45 + 1.1 * ((s.sw * 8.9) % 1);
+      o.y = P0[1] + s.lv * ta - 650 * ta * ta + SUNA.y * sp + kc * (320 * u + 220 * u * u);
       o.z = P0[2] + hz * (ta + u * .6) + SUNA.z * sp;
-      dir = [hx * .6 + SUNA.x * v, SUNA.y * v + k * (200 + 340 * u), hz * .6 + SUNA.z * v];
+      dir = [hx * .6 + SUNA.x * v, SUNA.y * v + kc * (320 + 440 * u), hz * .6 + SUNA.z * v];
     }
     bird = ss((tau - ta * .45) / (ta * .7));
     o.q = headQ(dir, [0, 1, 0], bird);
@@ -271,7 +358,24 @@ export function buildBubbles(shards, P, simAt, rng, fish) {
   const t2 = T.DIVE + .5, s2 = simAt(t2), F = [];
   fish.forEach(s => {
     if (s.stay) return;
-    const lt = s.tr + s.dr, [hx, hz] = leapV(s, lt), st = s2 + lt - t2, big = s.hl > 28, nc = big ? 22 : 12, nk = big ? 10 : 5;
+    const lt = s.tr + s.dr, st = s2 + lt - t2;
+    if (s.lead) {
+      // Lead fish, right by the lens: a big crown of backlit drops and a tall column; they hang in the air with it while time slows
+      const vb = lv3(...LEAD_V);
+      for (let k = 0; k < 90; k++) {
+        const a = (k + rng() * .7) / 90 * TAU, sp = 60 + 200 * rng(), up = 250 + 380 * rng();
+        add(LEAD_Q[0] + Math.cos(a) * s.hl * .4, YS + 2, LEAD_Q[2] + Math.sin(a) * s.hl * .4, st - .02 + .05 * rng(),
+          vb[0] * .3 + Math.cos(a) * sp, up, vb[2] * .3 + Math.sin(a) * sp, 1.2 + 3.4 * rng() * rng(), .9 + .5 * rng(), 1.3, 1);
+      }
+      for (let k = 0; k < 40; k++) {
+        const a = rng() * TAU, sp = 10 + 40 * rng(), up = 380 + 300 * rng();
+        add(LEAD_Q[0] + Math.cos(a) * s.hl * .15, YS + 2, LEAD_Q[2] + Math.sin(a) * s.hl * .15, st + .02 + .14 * rng(),
+          vb[0] * .7 + Math.cos(a) * sp, up, vb[2] * .7 + Math.sin(a) * sp, 1.5 + 3 * rng(), .9 + .5 * rng(), 1.3, 1);
+      }
+      F.push(LEAD_Q[0], LEAD_Q[2], st, s.hl * .9);
+      return;
+    }
+    const [hx, hz] = leapV(s, lt), big = s.hl > 28, nc = big ? 22 : 12, nk = big ? 10 : 5;
     for (let k = 0; k < nc; k++) {
       const a = (k + rng() * .6) / nc * TAU, sp = 90 + 170 * rng(), up = s.lv * (.22 + .3 * rng());
       add(P0[0] + Math.cos(a) * s.hl * .5, YS + 3, P0[2] + Math.sin(a) * s.hl * .5, st + .04 * rng(),

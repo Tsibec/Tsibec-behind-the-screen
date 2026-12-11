@@ -198,6 +198,10 @@ void main(){
   else {
     vec3 lp = lensP(ndc);
     float dl = lensDl(ndc);
+    // As the lens lifts out, the water drains down it unevenly: tongues of water cling and run down (dr: 0 sitting in the surface, 1 just lifted)
+    float dh = cameraPosition.y - uYs, dr = smoothstep(.5, 6., dh) * (1. - smoothstep(30., 70., dh));
+    float lx = ndc.x * uLens.x, n1 = textureLod(uNoise, vec2(lx * .045, .37), 0.).g, n2 = textureLod(uNoise, vec2(lx * .19, .71), 0.).g;
+    if (dr > 0.) dl -= dr * (.7 + 1.3 * (.5 + .5 * sin(lx * .42 + n1 * 3.)) + .45 * sin(lx * 1.15 + n2 * 4.));
     wet = dl < 0.;
     if (wet) col = seaFloor(lp, rd, waterView(lp, rd));
     else {
@@ -215,7 +219,17 @@ void main(){
       col = cl.rgb + (cl.a > .004 ? airView(lp, rd) * cl.a : vec3(0.));
     }
     // Waterline: dark meniscus band when the lens straddles the surface
-    if (abs(cameraPosition.y - uYs) < 160.) col *= 1. - .55 * exp(-dl * dl / 3.);
+    if (abs(cameraPosition.y - uYs) < 160.) {
+      // Draining: the band turns into a bright lip, and a wet sheet with drips trails just above it
+      col *= 1. - .55 * (1. - .7 * dr) * exp(-dl * dl / 3.);
+      if (dr > 0. && dl > 0.) {
+        float len = 2. + 16. * smoothstep(.45, .85, n1) + 5. * n2, drip = exp(-dl / len) * smoothstep(.35, .65, n2 + .25 * n1);
+        float sheet = exp(-dl / 2.2);
+        vec3 warm = vec3(1., .78, .55) * uGlow * uSunK;
+        col = mix(col, col * vec3(.82, .92, .96) + warm * .04, dr * max(sheet, .3 * drip));
+        col += warm * dr * (.35 * exp(-dl * dl / 1.2) + .06 * drip);
+      }
+    }
   }
   if (wet) col += shaftAt();
   gl_FragColor = vec4(col, 1.);
@@ -229,7 +243,9 @@ void main(){
   vec3 rd = rayDir(ndc), ro = cameraPosition;
   float t0 = 0.;
   if (uWall > .5 && ro.z > 0.) { if (rd.z >= 0.) { gl_FragColor = vec4(0.); return; } t0 = -ro.z / rd.z; }
-  if (ro.y > uYs) { gl_FragColor = vec4(0.); return; }
+  // Lens just above the surface while the waterline drains off it: keep lighting the water below as if from the surface
+  if (ro.y > uYs + 45.) { gl_FragColor = vec4(0.); return; }
+  ro.y = min(ro.y, uYs - .5);
   float t1 = t0 + 2600.;
   vec3 p0 = ro + rd * t0;
   if (rd.y > .001) t1 = min(t1, t0 + (uYs - p0.y) / rd.y);
@@ -340,10 +356,10 @@ void main(){
   q.y /= vEl;
   float r = length(q);
   if (r > 1.) discard;
-  float a = atan(q.y, q.x), life = 1. - smoothstep(.6, 2.4, vAge);
+  float a = atan(q.y, q.x), life = 1. - smoothstep(.3, 1.6, vAge);
   // Broken white-water ring (lumpy along its length) plus the churned patch in the middle that fades first
   float lump = .55 + .45 * sin(a * 7. + vRnd * 40.) * sin(a * 3. - vRnd * 17.);
   float ring = exp(-pow((r - .78) / .12, 2.)) * lump, core = exp(-r * r * 5.) * exp(-vAge * 3.);
-  // Rings overlap by the dozen where the school breaches, so each one stays faint
-  gl_FragColor = vec4(vec3(1., .82, .66) * (ring * .09 + core * .16) * life * uGlow * uSunK, 1.);
+  // The whole school breaches in one column, so a hundred rings pile up on one spot: each stays very faint
+  gl_FragColor = vec4(vec3(1., .82, .66) * (ring * .03 + core * .05) * life * uGlow * uSunK, 1.);
 }`;

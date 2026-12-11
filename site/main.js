@@ -5,7 +5,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { T as ST, YS, SUNA, slowmo, createSea, planSea, planCam, setCamTail, sinkAt, cloudAt, hangT, SUNW, pieceAt, headQ, qSlerp, seaCam, buildBubbles, FISH, BIRD, FISH_CX } from './sea.js';
+import { T as ST, YS, SUNA, slowmo, createSea, planSea, planCam, setCamTail, sinkAt, cloudAt, hangT, SUNW, pieceAt, fishW, headQ, qSlerp, seaCam, buildBubbles, FISH, BIRD, FISH_CX } from './sea.js';
 import { SEA_COMMON } from './sea-glsl.js';
 import { CLOUD_BASE, CLOUD_FOG } from './sky-glsl.js';
 import { K as SK, SKY_KEYS, createSky, planSky, skyBirdAt, starPt, STAR } from './sky.js';
@@ -1520,7 +1520,7 @@ function renderFrame() {
   shardMat.uniforms.uSeaOn.value = sOn ? 1 : 0;
   camera.updateMatrixWorld();
   space.frame(camera, renderer, tIntro, sOn);
-  if (sOn && !space.opaque) { sea.frame(camera, simT, simT, H, RS); sky.frame(camera, tIntro); if (tIntro < SPU.IGN1 + .2) sea.refract(camera); } else sea.U.uCloudOn.value = 0;
+  if (sOn && !space.opaque) { const sw = simT - (tIntro - fishW(tIntro)); sea.frame(camera, sw, sw, H, RS); sky.frame(camera, tIntro); if (tIntro < SPU.IGN1 + .2) sea.refract(camera); } else sea.U.uCloudOn.value = 0;
   if (space.opaque) sea.on = false;
   camera.updateMatrixWorld();
   // Project ✻'s 3D position to screen space so the background star tracks and scales as the camera orbits
