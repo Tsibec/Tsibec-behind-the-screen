@@ -12,26 +12,33 @@ float vn(vec3 x){
   return mix(mix(mix(h13(i), h13(i + vec3(1., 0., 0.)), f.x), mix(h13(i + vec3(0., 1., 0.)), h13(i + vec3(1., 1., 0.)), f.x), f.y),
              mix(mix(h13(i + vec3(0., 0., 1.)), h13(i + vec3(1., 0., 1.)), f.x), mix(h13(i + vec3(0., 1., 1.)), h13(i + vec3(1., 1., 1.)), f.x), f.y), f.z);
 }
-// Stars: project ray onto a cube face and hash grid cells, at most one star per cell
+// Stars: project ray onto a cube face and hash grid cells, at most one star per cell. Each pixel sums the 3x3 cells around it,
+// so a bright star's glow (wider than a small cell) isn't cut off at its cell border into a square; a soft window ends it by 1.15 cells
 vec3 stars(vec3 d){
   vec3 col = vec3(0.), a = abs(d);
   float bb = dot(d, uMW), band = exp(-bb * bb / .02);   // Much denser stars along the Milky Way
+  vec2 uv; vec3 q;
+  if (a.x >= a.y && a.x >= a.z) { uv = d.yz / a.x; q = vec3(sign(d.x), 0., 0.); }
+  else if (a.y >= a.z) { uv = d.xz / a.y; q = vec3(0., sign(d.y), 0.); }
+  else { uv = d.xy / a.z; q = vec3(0., 0., sign(d.z)); }
+  float fq = dot(q, vec3(1., 2., 3.));
   for (int L = 0; L < 2; L++) {
-    float n = L == 0 ? 60. : 170.;
-    vec2 uv; vec3 q;
-    if (a.x >= a.y && a.x >= a.z) { uv = d.yz / a.x; q = vec3(sign(d.x), 0., 0.); }
-    else if (a.y >= a.z) { uv = d.xz / a.y; q = vec3(0., sign(d.y), 0.); }
-    else { uv = d.xy / a.z; q = vec3(0., 0., sign(d.z)); }
-    vec2 c = floor(uv * n);
-    vec3 r = h33(vec3(c, dot(q, vec3(1., 2., 3.)) + float(L) * 7.));
-    if (r.z > (L == 0 ? .24 : .13) * (1. + 2.2 * band)) continue;
-    vec2 sp = (c + .2 + .6 * r.xy) / n;
-    vec3 sd = q.x != 0. ? vec3(q.x, sp) : q.y != 0. ? vec3(sp.x, q.y, sp.y) : vec3(sp, q.z);
-    float ang = length(cross(d, normalize(sd)));
-    float b = pow(h13(vec3(c, 9.1 + float(L))), 9.);
-    float sg = uPix * (.65 + 1.6 * b);
-    vec3 tint = mix(vec3(.62, .76, 1.), vec3(1., .8, .58), h13(vec3(c.yx, 3.3 + float(L))));
-    col += tint * (.06 + 3.2 * b) * exp(-ang * ang / (2. * sg * sg));
+    float n = L == 0 ? 60. : 170., th = (L == 0 ? .24 : .13) * (1. + 2.2 * band);
+    vec2 c0 = floor(uv * n);
+    for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+      vec2 c = c0 + vec2(float(i), float(j));
+      vec3 r = h33(vec3(c, fq + float(L) * 7.));
+      if (r.z > th) continue;
+      vec2 sp = (c + .2 + .6 * r.xy) / n;
+      float cd = length(uv - sp) * n;
+      if (cd > 1.15) continue;
+      vec3 sd = q.x != 0. ? vec3(q.x, sp) : q.y != 0. ? vec3(sp.x, q.y, sp.y) : vec3(sp, q.z);
+      float ang = length(cross(d, normalize(sd)));
+      float b = pow(h13(vec3(c, 9.1 + float(L))), 9.);
+      float sg = uPix * (.6 + .9 * b);
+      vec3 tint = mix(vec3(.62, .76, 1.), vec3(1., .8, .58), h13(vec3(c.yx, 3.3 + float(L))));
+      col += tint * (.06 + 3.2 * b) * exp(-ang * ang / (2. * sg * sg)) * smoothstep(1.15, .9, cd);
+    }
   }
   return col;
 }
@@ -51,6 +58,9 @@ vec4 disk(vec3 p, float r, vec3 k){
   float n1 = vn(vec3(q * 2.3, r * .9)), n2 = vn(vec3(q * 7., r * 4.2) + 4.1), n3 = vn(vec3(q * 21., r * 12.) + 9.3);
   float edge = smoothstep(RIN, RIN + 1.1, r) * (1. - smoothstep(ROUT * .5, ROUT, r));
   float tex = .35 + .9 * n1 * (.55 + .45 * n2) + .22 * n3;
+  // Fine filaments for the close pass in front of the camera; faded out once they'd shrink below ~2 px (footprint from camera distance) so the far disk doesn't shimmer
+  float n4 = mix(.5, vn(vec3(q * 64., r * 38.) + 2.7), 1. - smoothstep(.008, .025, length(p - uBHc) * uPix));
+  tex *= .75 + .5 * n4;
   float beta = inversesqrt(max(r - 2., .4));
   float g = sqrt(max(1. - beta * beta, .05)) / (1. - beta * uSpin * dot(vec3(-p.z, 0., p.x) / r, k)) * sqrt(1. - 2. / r);
   float T = pow(RIN / r, .7) * g;
@@ -117,7 +127,8 @@ void main(){
     float by = (1. + a) * rd.y, disc = by * by - a * (2. + a), tHit = disc > 0. && rd.y < 0. ? -by - sqrt(disc) : -1.;
     float hT = rd.y < 0. ? max((1. + a) * sqrt(1. - rd.y * rd.y) - 1., 0.) : a;   // Minimum ray altitude (tangent height)
     up = exp(-(a - uA0) / 1.6e-3);                                               // Remaining atmosphere overhead (1 at start)
-    od = rd.y < 0. ? exp(-hT / 2.2e-3) : up;
+    // Looking level, the ray grazes the most air: ease from that horizon value to the overhead value up as the ray tilts up (a hard switch at rd.y = 0 drew a straight seam across the sky)
+    od = rd.y < 0. ? exp(-hT / 2.2e-3) : mix(exp(-a / 2.2e-3), up, smoothstep(0., .2, rd.y));
     // Sky glow: violet dusk and golden sunward glow at low altitude; fades to black higher up, leaving only Earth's atmospheric limb (blue, orange sunward)
     vec3 low = mix(vec3(.3, .2, .42), vec3(1., .52, .24), pow(max(mu, 0.), 3.));
     vec3 rim = mix(vec3(.12, .32, 1.), vec3(1., .45, .16), pow(max(mu, 0.), 5.));
@@ -191,14 +202,19 @@ void main(){
 // Golden sparks (burned birds, warp cluster, black hole golden threads): one per molten gold drop, brightness in aGlow
 export const SPARK_VS = `
 attribute float aGlow, aHeat, aSize;
-uniform float uPx, uSz, uSig, uT;
+uniform float uPx, uSz, uSig, uT, uBoost, uSub;
 varying float vG, vR;
 void main(){
   vec4 mv = modelViewMatrix * vec4(position, 1.);
   vG = aGlow * (.78 + .22 * sin(uT * 11. + position.x * .17 + position.y * .11));
   gl_Position = aGlow < .002 ? vec4(2., 2., 2., 1.) : projectionMatrix * mv;
   vR = aHeat;
-  gl_PointSize = clamp(uSz * uSig * max(aSize, 1.) * uPx / max(1., -mv.z), 2.5, 48.);
+  float s = uSz * uSig * max(aSize, 1.) * uPx / max(1., -mv.z);
+  // Warp boost only enlarges sparks that would shrink to specks; near ones keep their size so the close ✻ doesn't bloat into a white blob
+  s *= 1. + uBoost * smoothstep(11., 3., s);
+  // As ✻ is stretched into threads its sparks pile onto one spot below the 2.5 px floor: dim those so the head glows instead of burning to a white ball
+  vG *= mix(1., .3 + .7 * smoothstep(.6, 2.5, s), uSub);
+  gl_PointSize = clamp(s, 2.5, 48.);
 }`;
 export const SPARK_FS = `
 uniform float uRed;

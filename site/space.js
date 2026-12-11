@@ -188,7 +188,7 @@ export function createSpace(scene, W, DPR) {
   const warp = new THREE.Mesh(wg, new THREE.ShaderMaterial({ uniforms: Uw, vertexShader: WARP_VS, fragmentShader: WARP_FS,
     transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
   warp.frustumCulled = false; warp.renderOrder = 7; warp.visible = false; scene.add(warp);
-  const sparkMat = new THREE.ShaderMaterial({ uniforms: { uPx: { value: 1 }, uSz: { value: 18 }, uSig: { value: 1 }, uT: { value: 0 }, uRed: { value: 0 } },
+  const sparkMat = new THREE.ShaderMaterial({ uniforms: { uPx: { value: 1 }, uSz: { value: 18 }, uSig: { value: 1 }, uT: { value: 0 }, uBoost: { value: 0 }, uSub: { value: 0 }, uRed: { value: 0 } },
     vertexShader: SPARK_VS, fragmentShader: SPARK_FS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
   const v2 = new THREE.Vector2(), MW1 = Un.uMW.value.clone(), MW2 = new THREE.Vector3(.4, .92, -.02).normalize(), cp = [0, 0, 0];
   return {
@@ -221,10 +221,11 @@ export function createSpace(scene, W, DPR) {
         w.uRes.value.copy(v2); w.uS.value = VMAX * sAt(t); w.uLen.value = VMAX * v * .07 + 20;
         w.uK.value = ss((t - U.WARP0 + .02) / .1);
       }
-      // Sparks: boost point size during warp so distant ✻ isn't drowned by streaks; redshift near the black hole as time slows
+      // Sparks: boost small points during warp so distant ✻ isn't drowned by streaks; redshift near the black hole as time slows
       const su = sparkMat.uniforms;
       su.uPx.value = v2.y / 2 / Math.tan(camera.fov * Math.PI / 360); su.uT.value = tauAt(t);
-      su.uSz.value = 18 * (1 + 1.2 * v);
+      su.uBoost.value = 1.2 * v;
+      su.uSub.value = ss((t - U.FALL0) / .3);
       su.uRed.value = .8 * ss((t - U.FALL0 - .35) / (U.FREEZE - U.FALL0 - .35));
     },
   };
