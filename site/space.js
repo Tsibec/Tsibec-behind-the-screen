@@ -198,7 +198,7 @@ export function createSpace(scene, W, DPR) {
   const Un = {
     uInvProj: { value: new THREE.Matrix4() }, uCamMat: { value: new THREE.Matrix4() }, uRes: { value: new THREE.Vector2(1, 1) },
     uK: { value: 0 }, uTilt: { value: 0 }, uThin: { value: 0 }, uTw: { value: 1 }, uTwK: { value: 0 }, uAlt: { value: A0 }, uA0: { value: A0 }, uPix: { value: .001 }, uStars: { value: 1 }, uSunI: { value: 1 }, uMWk: { value: 1 },
-    uWarp: { value: 0 }, uWS: { value: 0 }, uBHon: { value: 0 }, uTau: { value: 0 }, uSpin: { value: 1 }, uHole: { value: 0 },
+    uWarp: { value: 0 }, uWS: { value: 0 }, uBHon: { value: 0 }, uTau: { value: 0 }, uSpin: { value: 1 }, uHole: { value: 0 }, uCool: { value: 0 }, uSparse: { value: 0 },
     uSun: { value: SUNA.clone() }, uMW: { value: new THREE.Vector3(.42, .78, -.46).normalize() },
     uBHc: { value: new THREE.Vector3(0, 0, 100) }, uBHm: { value: BH.mat },
   };
@@ -258,6 +258,9 @@ export function createSpace(scene, W, DPR) {
       Un.uWarp.value = v * .9; Un.uWS.value = sAt(t) * 14; Un.uHole.value = holeAt(t);
       // Black hole: appears the instant warp cuts; transform camera position into black hole local space
       Un.uBHon.value = t >= U.STOP ? 1 : 0;
+      // The sky around the hole thins to sparse sharp stars on black as the camera pulls back; the disk cools with ✻ as time stops
+      Un.uSparse.value = t >= U.STOP ? ss((t - 18.1) / .6) : 0;
+      Un.uCool.value = ss((t - U.FALL0) / (U.FREEZE - U.FALL0));
       Un.uTau.value = tauAt(t); Un.uSpin.value = lay.sb[3] < 0 ? -1 : 1;
       toLocal([camera.position.x, camera.position.y, camera.position.z], cp);
       Un.uBHc.value.set(cp[0], cp[1], cp[2]);

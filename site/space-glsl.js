@@ -2,7 +2,7 @@
 // Earth is a unit sphere (R = 1), uAlt is camera altitude above cloud tops (in Earth radii); the sphere surface represents cloud tops
 export const SPACE_FS = `
 uniform mat4 uInvProj; uniform mat4 uCamMat; uniform vec2 uRes;
-uniform float uK, uTilt, uThin, uTw, uTwK, uAlt, uA0, uPix, uStars, uSunI, uMWk, uWarp, uWS, uBHon, uTau, uSpin, uHole;
+uniform float uK, uTilt, uThin, uTw, uTwK, uAlt, uA0, uPix, uStars, uSunI, uMWk, uWarp, uWS, uBHon, uTau, uSpin, uHole, uCool, uSparse;
 uniform vec3 uSun, uMW, uBHc; uniform mat3 uBHm;
 vec3 rayDir(vec2 ndc){ vec4 v = uInvProj * vec4(ndc, 1., 1.); return normalize(mat3(uCamMat) * (v.xyz / v.w)); }
 float h13(vec3 p){ p = fract(p * vec3(.1031, .1030, .0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
@@ -38,7 +38,7 @@ vec3 stars(vec3 d){
       float sg = uPix * (.6 + .9 * b);
       vec3 tint = mix(vec3(.62, .76, 1.), vec3(1., .8, .58), h13(vec3(c.yx, 3.3 + float(L))));
       // Thin: drop the dense fine layer and the faintest stars, leaving a sparse scatter
-      float keep = mix(1., L == 0 ? smoothstep(.004, .04, b) : 0., uThin);
+      float keep = mix(1., L == 0 ? smoothstep(.004, .04, b) : 0., max(uThin, uSparse));
       col += tint * (.06 + 3.2 * b) * exp(-ang * ang / (2. * sg * sg)) * smoothstep(1.15, .9, cd) * keep;
     }
   }
@@ -49,7 +49,7 @@ vec3 milky(vec3 d){
   float b = dot(d, uMW);
   float n = vn(d * 7.) * .55 + vn(d * 19.) * .3 + vn(d * 53.) * .15;
   float dust = smoothstep(.48, .72, vn(d * 13. + 3.)) * exp(-b * b / .004);
-  return vec3(.5, .55, .78) * exp(-b * b / .03) * (.2 + n) * (1. - .45 * dust) * .22 * uMWk;
+  return vec3(.5, .55, .78) * exp(-b * b / .03) * (.2 + n) * (1. - .45 * dust) * .22 * uMWk * (1. - .9 * uSparse);
 }
 // Accretion disk (in units of M, radius RIN–ROUT): Keplerian differential rotation shears texture into golden filaments;
 // approaching side beams bright white, receding side dims to deep orange (Doppler), hotter toward the inner edge
@@ -65,11 +65,17 @@ vec4 disk(vec3 p, float r, vec3 k){
   tex *= .75 + .5 * n4;
   float beta = inversesqrt(max(r - 2., .4));
   float g = sqrt(max(1. - beta * beta, .05)) / (1. - beta * uSpin * dot(vec3(-p.z, 0., p.x) / r, k)) * sqrt(1. - 2. / r);
-  float T = pow(RIN / r, .7) * g;
-  vec3 col = mix(vec3(.62, .17, .035), vec3(1., .58, .2), smoothstep(.25, .7, T));
-  col = mix(col, vec3(1., .84, .58), smoothstep(.75, 1.35, T));
+  // Burning: white-gold at the inner edge → orange → deep red → dark at the rim; the approaching side beams far brighter and whiter, the receding side is embers.
+  // uCool: as time stops the whole disk cools toward deep red and dims (the bright side holds out longest)
+  // Art direction: drop the transverse (time-dilation) redshift so the near disk, seen side-on up close, burns instead of going dull; keep only the beaming
+  float gn = g / max(sqrt(max(1. - beta * beta, .05)) * sqrt(1. - 2. / r), .05);
+  float T = pow(RIN / r, .95) * pow(gn, .8) * (1. - .55 * uCool * (1. - .3 * smoothstep(1.3, 2.2, gn)));
+  vec3 col = mix(vec3(.34, .04, .012), vec3(.9, .2, .04), smoothstep(.12, .38, T));
+  col = mix(col, vec3(1., .5, .12), smoothstep(.36, .62, T));
+  col = mix(col, vec3(1., .74, .34), smoothstep(.68, 1.02, T));
+  col = mix(col, vec3(1., .95, .84), smoothstep(1.15, 1.6, T));
   // Approaching side bright, receding side dim, with soft highlight compression so disk texture never clips to flat white
-  vec3 x = col * pow(g, 1.5) * pow(RIN / r, 1.2) * 1.15 * tex;
+  vec3 x = col * pow(gn, 2.2) * pow(RIN / r, 1.8) * .72 * tex * (1. - .4 * uCool);
   return vec4(1.6 * (1. - exp(-x / 1.6)), clamp(edge * (.5 + .5 * n2 + .3 * n1), 0., .96));
 }
 // Black hole: trace rays backward from camera. Geodesics stay in the camera-BH-ray plane, integrating Schwarzschild u'' = 3u² − u (u = 1/r) over deflection angle φ;
@@ -169,6 +175,13 @@ void main(){
     vec3 sunC = mix(vec3(1., .93, .85), vec3(1., .6, .32), min(up, 1.));
     col += step(0., mu) * sunC * (smoothstep(.0072, .0058, sd) * 9. + exp(-sd * 70.) * .7 + exp(-sd * 10.) * .1 * (1. + 2. * min(up, 1.))) * uSunI;
     col += (stars(rl) + milky(rl)) * uStars * smoothstep(.3, .03, up) * (1. - min(od * 3., 1.) * (1. - up));
+  }
+  // Photon ring: a hair-thin white-gold line hugging the shadow (rays grazing the critical impact parameter 3√3), only once the hole is in full view
+  if (uBHon > 0. && uSparse > 0.) {
+    vec3 O = uBHc, d = uBHm * rd, e1 = normalize(O);
+    float cz = dot(d, e1), b = length(O) * sqrt(max(1. - cz * cz, 0.));
+    // Behind the disk only where the disk is (nearly) clear, so it doesn't draw a line through the near side
+    if (cz < 0.) col += vec3(1., .9, .74) * exp(-pow((b - 5.25) / (.035 + .004 * length(O)), 2.)) * 1.3 * uSparse * (1. - .45 * uCool) * tr;
   }
   col = acc + col * tr;
   // Warp: blue-white core glow dead ahead with radial streaks rushing outward
