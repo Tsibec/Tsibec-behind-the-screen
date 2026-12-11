@@ -150,6 +150,9 @@ void main(){
     float hEl = asin(clamp(re.y, -1., 1.)) + acos(1. / (1. + a));
     vec3 tw = mix(vec3(.05, .08, .26), vec3(.95, .42, .16), pow(max(mu, 0.), 8.)) * (.3 + .7 * pow(max(mu, 0.), 2.));
     col += tw * exp(-max(hEl, 0.) / uTw) * step(0., hEl) * uTwK * 1.4;
+    // A thin, clearly blue line of atmosphere hugging the limb (uE, 15.9–16.85 s): a few pixels thick, whitening at its base, only gold right at the sun
+    if (uE > 0. && hEl >= 0.) { float hp = hEl / uPix, bw = exp(-pow((hp - 3.2) / 2.6, 2.)) * (1. - .85 * pow(max(mu, 0.), 900.));
+      col = mix(col, vec3(.1, .34, 1.2), uE * bw * .85) + uE * vec3(.5, .7, 1.) * exp(-hp / .9) * .5; }
     if (tHit > 0.) {
       earth = true;
       vec3 P = vec3(0., 1. + a, 0.) + re * tHit, N = normalize(P);
@@ -197,9 +200,12 @@ void main(){
         float gl = exp(-ratio * ratio / .004) * (.35 + mix(.6, 3.2 * pow(vn(vec3(X * 1800., uTau * 3.)), 4.), glK)) * smoothstep(-.02, .05, df);
         vec3 sN = mix(vec3(.001, .0018, .0045), vec3(.012, .03, .075) + vec3(1., .72, .42) * gl * (1.2 + 1.5 * warm), lit);
         // City lights: on land, in clusters, pinpoints up close that average into a warm glow far off; dimmed under cloud, gone in sunlight
-        float land = smoothstep(.48, .56, vn(P * 9. + 1.3) + .25 * (vn(P * 40.) - .5)), clus = smoothstep(.6, .85, vn(P * 160. + 3.)) * (.4 + .6 * smoothstep(.5, .8, vn(P * 700. + 1.)));
-        float lK = 1. - smoothstep(.3, .8, px * 2200.), lp = mix(.06, 14. * pow(vn(P * 2200. + 7.), 12.), lK);
-        vec3 city = vec3(1., .6, .26) * land * clus * lp * (1. - lit) * (1. - .85 * clN) * 1.6;
+        float land = smoothstep(.48, .56, vn(P * 9. + 1.3) + .25 * (vn(P * 40.) - .5)), dens = .75 * pow(smoothstep(.5, .95, vn(P * 160. + 3.) + .25 * (vn(P * 600. + 1.) - .5)), 1.6);   // Town density: dense cores thinning out to scattered lights
+        // Pinpoints: at most one round light per 1 km cell, a pixel or two wide up close; farther off they average into the cluster glow
+        vec2 cc = X / 1.5e-4, ci = floor(cc), cf = fract(cc) - (.2 + .6 * vec2(h13(vec3(ci, 8.1)), h13(vec3(ci, 1.9))));
+        float hh = h13(vec3(ci, 3.7)), rr = max(px * .8, 1e-5) / 1.5e-4, pt = exp(-dot(cf, cf) / (rr * rr)) * step(1. - dens, hh) * (.4 + 1.2 * h13(vec3(ci, 5.3)));
+        float lK = 1. - smoothstep(.3, .8, px / 1.5e-4), lp = mix(.05 * dens, pt * 4., lK) + .06 * dens * dens;
+        vec3 city = vec3(1., .6, .26) * land * lp * (1. - lit) * (1. - .85 * clN) * 1.6;
         vec3 flash = vec3(.7, .82, 1.) * uFl * exp(-rho * rho * 2.5) * (.3 + .7 * clN) * 2.2;
         g = mix(g, mix(sN, cN, clN) + city + flash, uE);
         dayH = mix(day, lit * (.6 + .4 * warm), uE);
