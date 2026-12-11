@@ -8,7 +8,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { T as ST, YS, SUNA, slowmo, createSea, planSea, planCam, setCamTail, sinkAt, cloudAt, hangT, SUNW, pieceAt, fishW, headQ, qSlerp, seaCam, buildBubbles, FISH, BIRD, FISH_CX } from './sea.js';
 import { SEA_COMMON } from './sea-glsl.js';
 import { CLOUD_BASE, CLOUD_FOG } from './sky-glsl.js';
-import { K as SK, SKY_KEYS, createSky, planSky, skyBirdAt, starPt, STAR } from './sky.js';
+import { K as SK, SKY_KEYS, createSky, planSky, skyBirdAt, starPt, STAR, breathG } from './sky.js';
 import { U as SPU, createSpace, layoutSpace, riseAt, spaceCam, starFrame, newFrame, sparkPt, igniteTime, tauAt, shadowAng, rimPoint, BH, FALL_S } from './space.js';
 import { createSound } from './sound.js';
 import { RaysPass } from './rays.js';
@@ -1057,7 +1057,8 @@ function updateShards(t) {
       skyBirdAt(s, t, po);
       po.y += riseAt(t) * 1.12;
       // The sunrise sweeps out along the spokes: each bird flashes gold the instant it's reached and is gone into its sparks within ~0.15 s
-      const tg = s.sk.tig, heat = smooth01((t - tg + .13) / .14), gone = smooth01((t - tg + .01) / .12);
+      // Breathing waves flash each bird's backlit edge gold as they pass (well before the sunrise burns them for real)
+      const tg = s.sk.tig, heat = Math.max(smooth01((t - tg + .13) / .14), .85 * po.glow), gone = smooth01((t - tg + .01) / .12);
       writeState(i, po.x, po.y, po.z, 1, po.q, 0, 0, 0, 0, po.sc * (1 - gone), heat, 0, po.bird);
       writeFx(i, po.swim, po.ph, po.flap, s.hl);
       continue;
@@ -1538,7 +1539,7 @@ function renderFrame() {
   comp.enabled = mode === 'intro' && (liqOn || shockA > .003 || sOn);
   // God rays: fade in after breaking through the clouds, peak as birds form ✻ in front of the sun, gone once we rise off it into space
   // ...and flare once more as the sun breaks over Earth's limb behind ✻
-  const rk = sOn ? (smooth01((tIntro - SK.OUT) / .6) * .12 + smooth01((tIntro - SK.FORM0) / 1.1) * .36) * (1 - smooth01((tIntro - SK.END) / .4))
+  const rk = sOn ? (smooth01((tIntro - SK.OUT) / .6) * .12 + smooth01((tIntro - SK.FORM0) / 1.1) * .36 * (1 + .45 * breathG(tIntro))) * (1 - smooth01((tIntro - SK.END) / .4))
     + .3 * smooth01((tIntro - SPU.SUNUP) / .05) * (1 - smooth01((tIntro - SPU.SUNUP - .08) / .3)) : 0;
   rays.enabled = rk > .001;
   comp.uniforms.uRaysK.value = rk;

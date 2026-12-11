@@ -122,6 +122,23 @@ function pathAt(k, t, out) {
 }
 const A = [0, 0, 0, 0, 0, 0], B = [0, 0, 0, 0, 0, 0];
 function posAt(s, t, out) { if (t >= s.sk.t4) slotAt(s, t, out); else pathAt(s.sk, t, out); return out; }
+// The formed ✻ breathes twice: a wave of hard wingbeats runs out from the heart along all eight spokes (each bird beats once as it's reached,
+// its backlit edge flashing gold, the formation swelling a few percent), a held-breath glide, then a second faster, brighter wave that lands on the lift-off.
+// Same heart-outward path the sunrise later burns along. All done by 15.8 s
+export const BREATH = [{ t0: 14.7, d: .4, a: 1 }, { t0: 15.4, d: .3, a: 1.35 }], BW = .08, GLIDE = [15.12, 15.4];
+// Pulse (0..~1.35) for a bird at radial position u; ph gets the synced stroke phase while the pulse is on
+export function breathAt(u, t, o) {
+  let e = 0, ph = 0;
+  for (const b of BREATH) {
+    const x = (t - b.t0 - b.d * u) / BW;
+    if (x > -1 && x < 1) { const w = Math.cos(x * Math.PI / 2) ** 2; e += w * b.a; ph = Math.PI / 2 + Math.PI * x; }
+  }
+  if (o) o.bph = ph;
+  return e;
+}
+// Whole-flock level (for the light through the gaps and the sound): on while a wave is travelling
+export const breathG = t => BREATH.reduce((v, b) => v + b.a * ss((t - b.t0 + .04) / .08) * (1 - ss((t - b.t0 - b.d) / .14)), 0);
+const glideK = t => ss((t - GLIDE[0]) / .08) * (1 - ss((t - GLIDE[1] + .04) / .08));
 // Single bird state in sky: pos, orientation, wing flap; rolls wings toward camera with head outward on ✻
 export function skyBirdAt(s, t, o) {
   const k = s.sk;
@@ -139,6 +156,16 @@ export function skyBirdAt(s, t, o) {
   o.flap = (.75 - .32 * hk) * o.bird * (1 - .8 * ss((t - K.VISTA + .1) / .15) * (1 - ss((t - K.FORM0 - .05) / .25)));
   // Once formed, random wingbeats sync into waves rippling outward from the center
   o.ph = 10 * t - 3 * Math.max(0, t - k.t4 + .3) + s.sw * (1 - ss((t - k.t4 - .1) / .9)) - k.u * 9 * ss((t - k.t4 - .1) / .9);
+  // Breathing: hold-breath glide between the two waves; each wave forces one big synced downstroke and a slight outward swell
+  o.glow = 0;
+  if (t > BREATH[0].t0 - .1 && t < BREATH[1].t0 + BREATH[1].d + .1) {
+    const e = breathAt(k.u, t, o), w = Math.min(1, e);
+    o.flap = o.flap * (1 - .85 * glideK(t)) * (1 - w) + 1.15 * e * o.bird;
+    o.ph += (o.bph - o.ph) * w;
+    const sw = RS * .045 * e * k.u;
+    o.x += B[3] * sw; o.y += B[4] * sw; o.z += B[5] * sw;
+    o.glow = e;
+  }
   o.sc = 1 + (k.sc - 1) * ss((t - k.t4 + .8) / .9);
   return o;
 }

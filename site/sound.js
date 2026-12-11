@@ -2,7 +2,7 @@
 // hard cut to near-silence with a sub drone and faint ringing → drone swells with the black hole → pitches down to nothing as time freezes → chord returns bright on burst
 // Set continuous targets from time each frame (handles seeking and freeze-frame); one-shots trigger as time crosses their cue
 import { T as ST } from './sea.js';
-import { K as SK } from './sky.js';
+import { K as SK, BREATH, GLIDE } from './sky.js';
 import { U as SPU } from './space.js';
 
 const ss = x => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
@@ -87,6 +87,12 @@ export function createSound(ac, out) {
       burst(n + .06, .7, 'highpass', 900, .7, .45);
       for (let i = 0; i < 34; i++) { const d = 1.1 * Math.pow(i / 34, 1.4); burst(n + .1 + d, .05 + .03 * Math.random(), 'bandpass', 900 + 900 * Math.random(), 1.3, .2 * (1 - d / 1.4), Math.random() * 1.6 - .8); }
     }],
+    // ✻ breathes: one deep whump of thousands of wings — a low thump under a dense rush of short wing flutters spreading out with the wave (second one brighter)
+    ...BREATH.map((b, j) => [b.t0, n => {
+      thump(n, 48 + 8 * j, .32 * b.a, .8);
+      burst(n, b.d + .35, 'lowpass', 700 + 500 * j, .6, .22 * b.a);
+      for (let i = 0; i < 40; i++) { const u = i / 39, d = b.d * Math.pow(u, .9); burst(n + d + .015 * Math.random(), .05 + .03 * Math.random(), 'bandpass', 600 + 700 * Math.random() + 500 * j, 1.2, .14 * b.a * (1 - .5 * u), (Math.random() * 2 - 1) * (.15 + .8 * u)); }
+    }]),
     // Enter the cloud
     [SK.IN - .15, n => burst(n, 1.1, 'bandpass', 700, .6, .3)],
     // Flock bursts out of the cloud top ahead of the camera: a rush and a thick flurry of wingbeats, thinning toward the sun
@@ -116,7 +122,8 @@ export function createSound(ac, out) {
         + .5 * bump(t, SK.IN - .5, SK.IN, SK.OUT, SK.OUT + .5) + .2 * bump(t, SK.OUT, SK.VISTA, SPU.RISE0, SPU.RISE0 + .3)
         + .5 * bump(t, SPU.RISE0, SPU.RISE0 + .4, SPU.LIMB0 + .05, SPU.LIMB1);
       // The flock glides for a beat before the ✻ grows: the wind drops away
-      const air = air0 * (1 - .75 * bump(t, SK.VISTA - .12, SK.VISTA + .04, SK.FORM0, SK.FORM0 + .25));
+      // ...and once more as the ✻ holds its breath between its two wingbeats
+      const air = air0 * (1 - .75 * bump(t, SK.VISTA - .12, SK.VISTA + .04, SK.FORM0, SK.FORM0 + .25)) * (1 - .8 * bump(t, GLIDE[0] - .05, GLIDE[0] + .08, GLIDE[1] - .06, GLIDE[1] + .04));
       set(aG.gain, air, n, .05); set(aF.frequency, 500 + 1500 * Math.min(air, 1), n, .08);
       // Chord: enters at sunrise, swells on ascent, opens fully at warp
       const pad = Math.min(1, .5 * ss((t - SK.VISTA) / 1.6) + .3 * ss((t - SPU.RISE0) / 1.2) + .4 * ss((t - SPU.WARP0) / .6));
