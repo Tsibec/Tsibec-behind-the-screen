@@ -603,7 +603,7 @@ const links = [...gridEl.children];
   const u = TEXT.ui, root = document.documentElement;
   root.lang = u.html; document.title = u.title; root.style.setProperty('--snd-w', u.sndW);
   $('.bar strong').textContent = u.brand; gridEl.setAttribute('aria-label', u.grid);
-  links.forEach((a, i) => a.setAttribute('aria-label', `${i + 1} ${SITES[i][0]}`));
+  links.forEach((a, i) => { a.href = SITES[i][3]; a.setAttribute('aria-label', `${i + 1} ${SITES[i][0]}`); });
   skipBtn.textContent = u.skip; sndBtn.textContent = TEXT.sound.off; $('.sr').textContent = u.sr;
   $('#again').setAttribute('aria-label', u.again); $('#again .lbl').textContent = ' ' + u.again;
   const [to, label] = u.other;

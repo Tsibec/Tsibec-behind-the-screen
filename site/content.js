@@ -1,6 +1,5 @@
-// Everything this page says and shows lives here, in English and Chinese: the terminal script, the nine tiles and their posters.
-// The engine (main.js and the scene files) never changes per site. To make the page yours, edit this file,
-// the nine links in index.html, and nothing else. Drop a language by deleting it from LANGS, TEXTS and TILES.
+// Everything this page says and shows lives here, in English and Chinese: the terminal script, the nine tiles, their links and posters.
+// The engine (main.js and the scene files) never changes per site. To make the page yours, edit this file and nothing else. Drop a language by deleting it from LANGS, TEXTS and TILES.
 //
 // Each poster is drawn once into a 512 x 512 square of a canvas atlas, using system fonts only.
 // Keep the top-left 80 x 80 corner quiet: the engine draws the tile number there.
@@ -68,34 +67,36 @@ const TEXTS = {
 };
 export const TEXT = TEXTS[LANG];
 
-// The nine tiles, in grid order: [name, one line shown under the grid] per language, plus the color that floods the screen on the way out.
-// The links themselves are the nine <a> in index.html, the same for every language.
+// The nine tiles, in grid order, per language: [name, one line shown under the grid, where the tile goes].
+// A tile can send each language somewhere different, e.g. a live demo in that language.
+const GH = 'https://github.com/czynk5tcn2-afk/Tsibec-';
 const TILES = {
   en: [
-    ['Fluid & Shinjuku', 'WebGL fluid toy + neon rain corridor with live audio synthesis'],
-    ['Dopamine Schedule', 'Timetable & spaced-repetition study app with WebGL showcase'],
-    ['Desktop Companion', 'Borderless Swift macOS companion watching AI quota limits'],
-    ['Drop', 'Cross-device clipboard & file relay on Cloudflare Workers + R2'],
-    ['Skill Showcase', 'Zero-dependency interactive guide for building agent skills'],
-    ['QuickBall', 'Zero-permission pure Java Android floating shortcut ball'],
-    ['Quota Log', 'Claude Code plugin logging 5h & weekly usage limits to CSV'],
-    ['Chat Exporters', 'macOS menu bar apps exporting Claude & ChatGPT logs cleanly'],
-    ['Make your own', 'Fork it on GitHub and put your nine links here'],
+    ['Fluid & Shinjuku', 'WebGL fluid toy + neon rain corridor with live audio synthesis', GH + 'fluid-lab'],
+    ['Dopamine Schedule', 'Timetable & spaced-repetition study app with WebGL showcase', GH + 'dopamine-schedule'],
+    ['Desktop Companion', 'Borderless Swift macOS companion watching AI quota limits', GH + 'desk-pet'],
+    ['Drop', 'Cross-device clipboard & file relay on Cloudflare Workers + R2', GH + 'drop'],
+    ['Skill Showcase', 'Zero-dependency interactive guide for building agent skills', GH + 'skill'],
+    ['QuickBall', 'Zero-permission pure Java Android floating shortcut ball', GH + 'quickball'],
+    ['Quota Log', 'Claude Code plugin logging 5h & weekly usage limits to CSV', GH + 'claude-mods'],
+    ['Chat Exporters', 'macOS menu bar apps exporting Claude & ChatGPT logs cleanly', GH + 'chat-export'],
+    ['Make your own', 'Fork it on GitHub and put your nine links here', GH + 'behind-the-screen'],
   ],
   zh: [
-    ['流体实验室 · 新宿', 'WebGL 流体玩具，加一条霓虹雨夜长廊，声音现场合成'],
-    ['多巴胺课程表', '课程表＋间隔复习刷题，带一个 WebGL 展示页'],
-    ['薰子桌宠', 'Swift 写的无边框 Mac 桌宠，顺便盯着 AI 额度'],
-    ['随手传', '手机电脑互传文字、图片和文件，跑在 Cloudflare 上'],
-    ['Skill 速查卡', '零依赖的交互式指南：教你给 AI 写 skill'],
-    ['快捷球', '纯 Java 写的安卓悬浮球，一个权限都不要'],
-    ['额度记录', 'Claude Code 插件：把 5 小时和每周额度记进表格'],
-    ['聊天记录导出', 'Mac 菜单栏小应用，把 Claude 和 ChatGPT 的记录干净导出'],
-    ['做一个你自己的', '去 GitHub 拷一份，换上你自己的九个链接'],
+    ['流体实验室 · 新宿', 'WebGL 流体玩具，加一条霓虹雨夜长廊，声音现场合成', GH + 'fluid-lab'],
+    ['多巴胺课程表', '课程表＋间隔复习刷题，点开就是在线演示', 'https://schedule.tsibec.com/'],
+    ['薰子桌宠', 'Swift 写的无边框 Mac 桌宠，顺便盯着 AI 额度', GH + 'desk-pet'],
+    ['随手传', '手机电脑互传文字、图片和文件，跑在 Cloudflare 上', GH + 'drop'],
+    ['Skill 速查卡', '零依赖的交互式指南：教你给 AI 写 skill，点开就能用', 'https://skill.tsibec.com/'],
+    ['快捷球', '纯 Java 写的安卓悬浮球，一个权限都不要', GH + 'quickball'],
+    ['额度记录', 'Claude Code 插件：把 5 小时和每周额度记进表格', GH + 'claude-mods'],
+    ['聊天记录导出', 'Mac 菜单栏小应用，把 Claude 和 ChatGPT 的记录干净导出', GH + 'chat-export'],
+    ['做一个你自己的', '去 GitHub 拷一份，换上你自己的九个链接', GH + 'behind-the-screen'],
   ],
 };
 const FLOOD = ['#140b24', '#0d1b3e', '#fff3f6', '#0b192c', '#1e1b18', '#10251c', '#231f20', '#1a2436', '#1f1e1c'];
-export const SITES = TILES[LANG].map(([name, line], i) => [name, line, FLOOD[i]]);
+// [name, line, flood color, url]
+export const SITES = TILES[LANG].map(([name, line, url], i) => [name, line, FLOOD[i], url]);
 
 // Images the posters may draw, loaded before the atlas is painted: { key: 'img/file.webp' }
 export const IMAGES = {};

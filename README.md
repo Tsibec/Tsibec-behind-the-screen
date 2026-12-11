@@ -12,10 +12,7 @@ Then open the local URL printed by the server.
 
 ## Make It Your Own
 
-Everything rendered on the page lives in two files:
-
-- `site/content.js`: terminal intro script per language (`TEXTS`), tile names and taglines per language (`TILES`), flood colors, and procedural 512x512 canvas posters (`POSTERS`).
-- `site/index.html`: the nine destination links inside `#grid`.
+Everything rendered on the page lives in `site/content.js`: terminal intro script per language (`TEXTS`), tile names, taglines and links per language (`TILES`, so a tile can send each language to a different page), flood colors, and procedural 512x512 canvas posters (`POSTERS`).
 
 The Three.js scene engine (`site/main.js`, `site/sea*.js`, `site/sky*.js`, `site/space*.js`, `site/sound.js`, `site/rays.js`, `site/style.css`) stays unchanged.
 
