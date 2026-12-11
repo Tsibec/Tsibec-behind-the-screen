@@ -98,6 +98,11 @@ export function createSound(ac, out) {
       burst(n + .06, .7, 'highpass', 900, .7, .45);
       for (let i = 0; i < 34; i++) { const d = 1.1 * Math.pow(i / 34, 1.4); burst(n + .1 + d, .05 + .03 * Math.random(), 'bandpass', 900 + 900 * Math.random(), 1.3, .2 * (1 - d / 1.4), Math.random() * 1.6 - .8); }
     }],
+    // The new birds rush the lens low over the water and pull up past it: a wide roar of wind splitting left and right, with wingbeats whipping by close
+    [11.38, n => {
+      burst(n, .75, 'bandpass', 520, .7, .34, -.65); burst(n + .1, .7, 'bandpass', 780, .7, .3, .65);
+      for (let i = 0; i < 18; i++) { const d = .45 * Math.pow(i / 18, 1.2), sd = i % 2 ? 1 : -1; burst(n + .1 + d, .06 + .03 * Math.random(), 'bandpass', 700 + 900 * Math.random(), 1.3, .2 * (1 - d / .7), sd * (.4 + .5 * Math.random())); }
+    }],
     // ✻ breathes: one deep whump of thousands of wings — a low thump under a dense rush of short wing flutters spreading out with the wave (second one brighter)
     ...BREATH.map((b, j) => [b.t0, n => {
       thump(n, 48 + 8 * j, .32 * b.a, .8);

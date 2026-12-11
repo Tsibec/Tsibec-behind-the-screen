@@ -880,6 +880,7 @@ function buildIntro(P) {
   shards = shards.concat(school);
   aimBurst(P);
   planSky(shards, mulberry32(5), SK.S0 - simAt(SK.S0));
+  planSkim(mulberry32(9));
   buildDrops(rng);
   rebuildGeometry();
 }
@@ -1073,6 +1074,61 @@ function flashAt(s, t, p, q) {
   const b = Math.exp(-Math.pow((u - sc) / 85, 2)) * smooth01((t - 4.25) / .1) * (1 - smooth01((t - 4.95) / .1));
   return 1.6 * g + .75 * b;
 }
+// Skim: after the slow-mo breach the new birds don't hang in the sun. 11.0–11.4 they drop to the water and rush the lens along the sun path,
+// 11.55–11.8 pull up and sweep past both sides and over it, then climb back into the flock exactly where it is at 12.35 (same position and velocity
+// at both ends, so nothing before 11.0 or from 12.35 on moves)
+const SKIM = [11.0, 12.35];
+let skimmers = [];
+const skA = {}, skB = {};
+function basePos(s, t, o) {
+  if (t >= SK.S0) { skyBirdAt(s, t, o); o.y += riseAt(t) * 1.12; } else pieceAt(s, t, o);
+  return [o.x, o.y, o.z];
+}
+function planSkim(rng) {
+  skimmers = [];
+  const cam = t => { const [p, l] = seaCam(t, null); const f = nrm3([l[0] - p[0], 0, l[2] - p[2]]); return [p, f, [-f[2], 0, f[0]]]; };
+  shards.forEach((s, i) => {
+    if (s.stay || !s.sk) return;
+    const r1 = rng(), r2 = rng(), r3 = rng(), r4 = rng(), r5 = rng(), r6 = rng();
+    const b0 = basePos(s, SKIM[0], skA), b0n = basePos(s, SKIM[0] + .02, skB);
+    if (b0[1] < YS + 30) return;   // Still in the water: leave it on its own path
+    const b1 = basePos(s, SKIM[1], skA), b1p = basePos(s, SKIM[1] - .02, skB);
+    const side = r1 < .5 ? -1 : 1;
+    const ta = 11.24 + .14 * r2, [ca, fa, ra] = cam(ta), da = 420 + 620 * r3, la = side * (40 + 340 * r4);
+    const pa = [ca[0] + fa[0] * da + ra[0] * la, Math.max(YS + 50, ca[1] - 110 + 150 * r5), ca[2] + fa[2] * da + ra[2] * la];
+    const tb = 11.56 + .2 * r6, [cb, fb, rb] = cam(tb), db = 70 + 120 * r3, lb = side * (70 + 210 * r4);
+    const pb = [cb[0] + fb[0] * db + rb[0] * lb, cb[1] + 50 + 190 * r5 * r5, cb[2] + fb[2] * db + rb[2] * lb];
+    const ts = [SKIM[0], ta, tb, SKIM[1]], ps = [b0, pa, pb, b1];
+    const ms = [b0n.map((v, c) => (v - b0[c]) / .02), null, null, b1.map((v, c) => (v - b1p[c]) / .02)];
+    for (let j = 1; j < 3; j++) ms[j] = [0, 1, 2].map(c => (ps[j + 1][c] - ps[j - 1][c]) / (ts[j + 1] - ts[j - 1]));
+    skimmers.push({ i, ts, ps, ms });
+  });
+}
+function skimAt(k, t, out) {
+  let j = 0;
+  while (j < 2 && t > k.ts[j + 1]) j++;
+  const h = k.ts[j + 1] - k.ts[j], u = Math.min(1, Math.max(0, (t - k.ts[j]) / h)), u2 = u * u, u3 = u2 * u;
+  const h00 = 2 * u3 - 3 * u2 + 1, h10 = u3 - 2 * u2 + u, h01 = 3 * u2 - 2 * u3, h11 = u3 - u2;
+  const a = k.ps[j], b = k.ps[j + 1], ma = k.ms[j], mb = k.ms[j + 1];
+  for (let c = 0; c < 3; c++) out[c] = h00 * a[c] + h10 * h * ma[c] + h01 * b[c] + h11 * h * mb[c];
+  return out;
+}
+const skP = [0, 0, 0], skQ = [0, 0, 0];
+function skimPass(t) {
+  if (t <= SKIM[0] || t >= SKIM[1]) return;
+  const a = stateArr, wq = smooth01((t - SKIM[0]) / .18) * (1 - smooth01((t - SKIM[1] + .25) / .25));
+  for (const k of skimmers) {
+    skimAt(k, t, skP); skimAt(k, t + .02, skQ);
+    let o = k.i * 4; a[o] = skP[0]; a[o + 1] = skP[1]; a[o + 2] = skP[2];
+    if (wq > 0) {
+      o = (N + k.i) * 4;
+      const q0 = [a[o], a[o + 1], a[o + 2], a[o + 3]], qf = headQ([skQ[0] - skP[0], skQ[1] - skP[1], skQ[2] - skP[2]], [0, 1, 0], a[(3 * N + k.i) * 4 + 3]);
+      const q = qSlerp(q0, qf, wq); a[o] = q[0]; a[o + 1] = q[1]; a[o + 2] = q[2]; a[o + 3] = q[3];
+      // Beat hard on the rush and the pull-up
+      const f = (4 * N + k.i) * 4 + 2; a[f] = Math.max(a[f], .9 * wq * smooth01((t - 11.15) / .2));
+    }
+  }
+}
 function updateShards(t) {
   for (let i = 0; i < N; i++) {
     const s = shards[i];
@@ -1115,6 +1171,7 @@ function updateShards(t) {
     const fl = m > 0 ? m * (.45 + 1.4 * smooth01((t - s.ft - .42) / .08) * (1 - smooth01((t - s.ft - .55) / .3)) + .5 * smooth01((t - dartT(s)) / .15) * (1 - po.j)) : 0;
     writeFx(i, m > 0 ? fl + (po.swim - fl) * po.j : 0, m > 0 ? po.ph : 0, m > 0 ? po.flap * po.j : 0, s.hl);
   }
+  skimPass(t);
   stateTex.needsUpdate = true;
 }
 function buildSteady(reuse) {
