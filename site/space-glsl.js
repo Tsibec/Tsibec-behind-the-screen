@@ -2,7 +2,7 @@
 // Earth is a unit sphere (R = 1), uAlt is camera altitude above cloud tops (in Earth radii); the sphere surface represents cloud tops
 export const SPACE_FS = `
 uniform mat4 uInvProj; uniform mat4 uCamMat; uniform vec2 uRes;
-uniform float uK, uTilt, uThin, uTw, uTwK, uAlt, uA0, uPix, uStars, uSunI, uMWk, uWarp, uWS, uBHon, uTau, uSpin, uHole, uCool, uSparse, uRing, uRingX;
+uniform float uK, uTilt, uThin, uTw, uTwK, uAlt, uA0, uPix, uStars, uSunI, uMWk, uWarp, uWS, uBHon, uTau, uSpin, uHole, uCool, uSparse, uRing, uRingX, uE, uSw, uDh, uFl;
 uniform vec3 uSun, uMW, uBHc; uniform mat3 uBHm;
 vec3 rayDir(vec2 ndc){ vec4 v = uInvProj * vec4(ndc, 1., 1.); return normalize(mat3(uCamMat) * (v.xyz / v.w)); }
 float h13(vec3 p){ p = fract(p * vec3(.1031, .1030, .0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
@@ -165,8 +165,47 @@ void main(){
       vec3 sea = vec3(.01, .028, .07) * (.3 + .7 * day) + vec3(1., .8, .6) * spec * 1.6;
       vec3 cloud = mix(vec3(1., .68, .55), vec3(1., .93, .86), smoothstep(.05, .45, nl)) * (.1 + 1.05 * day * (.5 + .5 * f));
       vec3 g = mix(sea, cloud, cl);
+      float dayH = day;
+      // A planet, not a floor (uE, 15.9–16.85 s): cloud masses, cloud streets and a spiral storm at real scale; the limb's shadow sweeps in from the camera to the horizon
+      // as the sun goes behind it (uSw rising), night side with city lights in the gaps and one lightning flash (uFl); at sunrise the light runs back from the horizon
+      // to the frame bottom, cloud tops gold with long blue shadows, a glint path on the sea from the sun down under the ✻, lights going out as it passes
+      if (uE > 0.) {
+        vec2 X = P.xz, F2 = normalize(fh.xz), L2 = vec2(-F2.y, F2.x);
+        float df = dot(X, F2), dl = dot(X, L2), px = tHit * uPix;           // px: ground footprint of one pixel (Earth radii)
+        float big = vn(P * 7. + 3.1), mid = vn(P * 55.);
+        vec2 sd = vec2(cos(.62), sin(.62)); sd = vec2(F2.x * sd.x - F2.y * sd.y, F2.x * sd.y + F2.y * sd.x);
+        float stK = 1. - smoothstep(.15, .4, px * 650.), streets = (.5 + .5 * sin(dot(X, sd) * 2100. + 7. * vn(P * 120.))) * stK * smoothstep(.45, .7, vn(P * 22. + 5.));
+        vec2 sv = X - (F2 * .062 - L2 * .011);
+        float rho = length(sv) / .022, th = atan(sv.y, sv.x), arm = .5 + .5 * cos(2. * th + 5.5 * log(rho + .04) - 1.2 * vn(P * 300.));
+        float storm = exp(-rho * rho * .5) * (.25 + .75 * arm) * smoothstep(.08, .2, rho);
+        float covN = .52 + .38 * (mid - .5) + .34 * (big - .5) - .3 * smoothstep(.05, .6, up);
+        float fN = f + .2 * (streets - .5 * stK) + .55 * storm;
+        // Soft, wispy edges and thin cloud between the masses (hard-edged same-size blobs are what read as a camouflage floor)
+        float clN = smoothstep(covN - .12, covN + .3, fN + .12 * (vn(q * .25) - .5));
+        float sw = exp(-rho * rho * .3);                                   // Storm: solid spiral arms, clear gaps, an open eye
+        clN = mix(clN, smoothstep(.3, .62, arm) * smoothstep(.12, .3, rho), sw * .92);
+        float u = df / max(uDh, 1e-4) - uSw, lit = smoothstep(-.1, .1, u), warm = exp(-max(u, 0.) / .35) * lit;
+        // Relief toward the sun: tops facing it bright, the far side falls into long blue shadow
+        vec3 sq = q * .3, sh3 = vec3(F2.x, 0., F2.y) * .7;
+        float rel = mix(clamp(.88 + .95 * (vn(sq) - vn(sq + sh3)) + .15 * (f - .5), .25, 1.2), .6 + .5 * arm, sw * .7);
+        vec3 cLit = mix(vec3(1., .92, .84), vec3(1., .6, .28), warm) * (.5 + .45 * fN) * rel * .9;
+        cLit = mix(vec3(.16, .24, .48) * (.5 + .5 * fN), cLit, smoothstep(.3, .75, rel));
+        vec3 cNight = vec3(.006, .009, .02) * (.5 + .8 * fN);
+        vec3 cN = mix(cNight, cLit, lit);
+        // Sea: near black at night; lit, a sparkling glint path straight from the sun toward the camera
+        float ratio = df > 0. ? dl / df : 9., glK = 1. - smoothstep(.2, .6, px * 1800.);
+        float gl = exp(-ratio * ratio / .004) * (.35 + mix(.6, 3.2 * pow(vn(vec3(X * 1800., uTau * 3.)), 4.), glK)) * smoothstep(-.02, .05, df);
+        vec3 sN = mix(vec3(.001, .0018, .0045), vec3(.012, .03, .075) + vec3(1., .72, .42) * gl * (1.2 + 1.5 * warm), lit);
+        // City lights: on land, in clusters, pinpoints up close that average into a warm glow far off; dimmed under cloud, gone in sunlight
+        float land = smoothstep(.48, .56, vn(P * 9. + 1.3) + .25 * (vn(P * 40.) - .5)), clus = smoothstep(.6, .85, vn(P * 160. + 3.)) * (.4 + .6 * smoothstep(.5, .8, vn(P * 700. + 1.)));
+        float lK = 1. - smoothstep(.3, .8, px * 2200.), lp = mix(.06, 14. * pow(vn(P * 2200. + 7.), 12.), lK);
+        vec3 city = vec3(1., .6, .26) * land * clus * lp * (1. - lit) * (1. - .85 * clN) * 1.6;
+        vec3 flash = vec3(.7, .82, 1.) * uFl * exp(-rho * rho * 2.5) * (.3 + .7 * clN) * 2.2;
+        g = mix(g, mix(sN, cN, clN) + city + flash, uE);
+        dayH = mix(day, lit * (.6 + .4 * warm), uE);
+      }
       float vz = max(dot(N, -re), 0.), hz = exp(-vz * 6.5);                 // Grazing view occluded by atmospheric haze
-      g = mix(g, mix(vec3(.4, .42, .85), vec3(1., .58, .32), pow(max(mu, 0.), 2.)) * (.25 + .9 * day), hz * .8);
+      g = mix(g, mix(vec3(.4, .42, .85), vec3(1., .58, .32), pow(max(mu, 0.), 2.)) * (.25 + .9 * dayH), hz * .8);
       col = g + rim * .15 * hz;
     }
   }
