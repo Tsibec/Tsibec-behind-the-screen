@@ -10,7 +10,8 @@ const T_RES = SPU.BANG;
 // Fade in a→b, fade out c→d
 const bump = (t, a, b, c, d) => ss((t - a) / (b - a)) * (1 - ss((t - c) / (d - c)));
 
-export function createSound(ac, out) {
+// real(a, d): real seconds the intro takes to play story time a → a + d (slowed stretches play longer), so offsets inside a one-shot stay on the picture
+export function createSound(ac, out, real = (a, d) => d) {
   const nb = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate), nd = nb.getChannelData(0);
   for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
   const gain = v => { const g = ac.createGain(); g.gain.value = v; return g; };
@@ -82,17 +83,17 @@ export function createSound(ac, out) {
       [.1, .23, .31, .46, .58, .64, .77, .86].forEach((d, i) => ping(n + d, 2900 + 700 * Math.sin(i * 2.3), .032 + .012 * (i % 2), Math.sin(i * 1.9) * .6));
     }],
     // Shards turn into fish: a ripple of glass pings spreading out from the nearest, under a soft low bloom
-    [ST.FISH0, n => {
+    [ST.FISH0, (n, w) => {
       thump(n, 70, .16, .9);
-      for (let i = 0; i < 14; i++) { const u = i / 13; ping(n + .7 * Math.pow(u, 1.25) + .02 * Math.random(), 3200 - 1400 * u + 150 * Math.random(), .06 * (1 - .5 * u), (Math.random() * 2 - 1) * (.2 + .7 * u)); }
+      for (let i = 0; i < 14; i++) { const u = i / 13; ping(w(.7 * Math.pow(u, 1.25) + .02 * Math.random()), 3200 - 1400 * u + 150 * Math.random(), .06 * (1 - .5 * u), (Math.random() * 2 - 1) * (.2 + .7 * u)); }
     }],
     // The new fish turn as one (a silver shimmer), then the nearest eight sweep across in front of the lens, each a close whoosh on its own side
-    [5.4, n => {
-      for (let i = 0; i < 6; i++) ping(n + .03 * i, 3400 - 160 * i, .022, (i % 2 ? 1 : -1) * .3 * i / 5);
-      for (let j = 0; j < 8; j++) burst(n + .1 + .28 * j / 7, .2, 'bandpass', 900 + 500 * ((j * .618) % 1), 1.1, .09 * (1 - .3 * j / 7), (j % 2 ? 1 : -1) * (.65 + .3 * ((j * .37) % 1)));
+    [5.4, (n, w) => {
+      for (let i = 0; i < 6; i++) ping(w(.03 * i), 3400 - 160 * i, .022, (i % 2 ? 1 : -1) * .3 * i / 5);
+      for (let j = 0; j < 8; j++) burst(w(.1 + .28 * j / 7), .2, 'bandpass', 900 + 500 * ((j * .618) % 1), 1.1, .09 * (1 - .3 * j / 7), (j % 2 ? 1 : -1) * (.65 + .3 * ((j * .37) % 1)));
     }],
     // New fish dart past the lens: a soft rush, left and right
-    [ST.DART + .02, n => { burst(n, .55, 'bandpass', 520, .9, .28, -.5); burst(n + .08, .5, 'bandpass', 760, .9, .22, .55); }],
+    [ST.DART + .02, (n, w) => { burst(n, .55, 'bandpass', 520, .9, .28, -.5); burst(w(.08), .5, 'bandpass', 760, .9, .22, .55); }],
     // Diving under the school as it closes into a ring: a slow low rush
     [6.05, n => { burst(n, 1.2, 'lowpass', 420, .6, .3, -.2); thump(n + .1, 48, .14, 1.1); }],
     // The whole ring turns head-up at once: one hush of thousands of fins, then a ring of glass shimmer running round
@@ -109,15 +110,15 @@ export function createSound(ac, out) {
     // Time hangs: one water drop falls back from the lead fish into the sea
     [ST.SLOW0 + .11, n => { blip(n, 700, .14); ping(n + .015, 1650, .05, -.1); }],
     // Time snaps back on the first wingbeat; the whole school bursts out behind it, then a flurry of wingbeats (panned wide, thinning out)
-    [ST.SNAP - .02, n => {
+    [ST.SNAP - .02, (n, w) => {
       burst(n, .45, 'bandpass', 380, .7, .42); thump(n, 62, .3, .35);
-      burst(n + .06, .7, 'highpass', 900, .7, .45);
-      for (let i = 0; i < 34; i++) { const d = 1.1 * Math.pow(i / 34, 1.4); burst(n + .1 + d, .05 + .03 * Math.random(), 'bandpass', 900 + 900 * Math.random(), 1.3, .2 * (1 - d / 1.4), Math.random() * 1.6 - .8); }
+      burst(w(.06), .7, 'highpass', 900, .7, .45);
+      for (let i = 0; i < 34; i++) { const d = 1.1 * Math.pow(i / 34, 1.4); burst(w(.1 + d), .05 + .03 * Math.random(), 'bandpass', 900 + 900 * Math.random(), 1.3, .2 * (1 - d / 1.4), Math.random() * 1.6 - .8); }
     }],
     // The new birds rush the lens low over the water and pull up past it: a wide roar of wind splitting left and right, with wingbeats whipping by close
-    [11.38, n => {
-      burst(n, .75, 'bandpass', 520, .7, .34, -.65); burst(n + .1, .7, 'bandpass', 780, .7, .3, .65);
-      for (let i = 0; i < 18; i++) { const d = .45 * Math.pow(i / 18, 1.2), sd = i % 2 ? 1 : -1; burst(n + .1 + d, .06 + .03 * Math.random(), 'bandpass', 700 + 900 * Math.random(), 1.3, .2 * (1 - d / .7), sd * (.4 + .5 * Math.random())); }
+    [11.38, (n, w) => {
+      burst(n, .75, 'bandpass', 520, .7, .34, -.65); burst(w(.1), .7, 'bandpass', 780, .7, .3, .65);
+      for (let i = 0; i < 18; i++) { const d = .45 * Math.pow(i / 18, 1.2), sd = i % 2 ? 1 : -1; burst(w(.1 + d), .06 + .03 * Math.random(), 'bandpass', 700 + 900 * Math.random(), 1.3, .2 * (1 - d / .7), sd * (.4 + .5 * Math.random())); }
     }],
     // ✻ breathes: one deep whump of thousands of wings — a low thump under a dense rush of short wing flutters spreading out with the wave (second one brighter)
     ...BREATH.map((b, j) => [b.t0, n => {
@@ -151,7 +152,7 @@ export function createSound(ac, out) {
     update(t, dt) {
       const n = ac.currentTime;
       if (last < 0 || t < last - .3) last = t;
-      for (const [te, f] of ONE) if (last < te && t >= te) f(n);
+      for (const [te, f] of ONE) if (last < te && t >= te) f(n, d => n + real(te, d));
       // Underwater bubbles: individual blips rising
       if (t > ST.SPLASH && t < ST.BREACH && (t < ST.HANG0 - .1 || t > ST.HANG1 + .05) && Math.random() < dt * (t < ST.FISH1 ? 9 : 4)) blip(n + Math.random() * .03, 380 + Math.random() * 900, .035 + .03 * Math.random());
       last = t;

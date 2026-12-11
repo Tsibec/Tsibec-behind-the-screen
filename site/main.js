@@ -651,6 +651,14 @@ const SIM_DIVE = simAt(ST.DIVE);
 // the plunge into the hole and the cut to black, the black hole opening like an eye. The warp rush, the silence and the third knock keep their speed
 const PACE2 = [[SK.IN - .12, SK.OUT - .02, .5], [SPU.LIMB0 + .15, SPU.SUNUP, .33], [SPU.SUNUP, SPU.IGN1, .4], [SPU.CUT, SPU.STOP, .5], [SPU.APP0 + .2, SPU.APP0 + .65, .4]];
 const PACE_E = .1, pace2 = t => PACE2.reduce((r, [a, b, k]) => r - (1 - k) * smooth01((t - a + PACE_E / 2) / PACE_E) * (1 - smooth01((t - b + PACE_E / 2) / PACE_E)), 1);
+// Pacing: story-time stretches played slower in real time so fast beats can be seen (all cue times stay in story time).
+// Rows are [start, end, rate]; the rate eases in over .16 s centred on start and back out over .16 s centred on end.
+// First half (to 12.35): the dive, shards turning into fish, the new fish rushing out, the lead fish breaking the surface, the school bursting out as birds, the birds past the lens
+const PACE = [[2, 2.5, .5], [4.5, 5.1, .6], [5.42, 6.2, .6], [9.6, 10.05, .4], [10.5, 10.9, .5], [11.5, 12.1, .6]];
+const PACE_R = .16;
+const paceAt = t => { let k = 1; for (const [a, b, r] of PACE) k *= 1 - (1 - r) * smooth01((t - a) / PACE_R + .5) * (1 - smooth01((t - b) / PACE_R + .5)); return k; };
+// Real seconds the intro takes to play story time a → a + d
+const paceDur = (a, d) => { let s = 0; for (let x = 0; x < d; x += 1 / 240) s += Math.min(1 / 240, d - x) / (paceAt(a + x) * Math.max(pace2(a + x), .25)); return s; };
 setCamTail(SKY_KEYS);
 const Q0 = [0, 0, 0, 1];
 
@@ -1722,7 +1730,7 @@ function initAudio() {
   for (const n of SFX) {
     fetch('sfx/' + n + '.mp3').then(r => r.arrayBuffer()).then(b => ac.decodeAudioData(b)).then(d => { buf[n] = d; }).catch(() => {});
   }
-  snd = createSound(ac, ac.destination);
+  snd = createSound(ac, ac.destination, paceDur);
 }
 const sndLabel = () => {
   const t = TEXT.sound;
@@ -1897,7 +1905,7 @@ function loop(now) {
   if (mode === 'intro') {
     if (introSpeed > 0) {
       const st = holding ? Math.min(dt, Math.max(0, T_HOLD - tIntro)) : wait3 ? Math.min(dt * introSpeed, Math.max(0, SPU.WAIT - tIntro)) : dt * introSpeed;
-      const sp = st * Math.max(pace2(tIntro), .25); tIntro += sp; simT += sp * slowmo(tIntro); updateIntro(true);
+      const sp = st * Math.max(pace2(tIntro), .25) * paceAt(tIntro); tIntro += sp; simT += sp * slowmo(tIntro); updateIntro(true);
     }
   } else if (mode === 'steady') updateSteady(dt);
   else if (mode === 'exit') updateExit();
