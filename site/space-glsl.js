@@ -2,7 +2,7 @@
 // Earth is a unit sphere (R = 1), uAlt is camera altitude above cloud tops (in Earth radii); the sphere surface represents cloud tops
 export const SPACE_FS = `
 uniform mat4 uInvProj; uniform mat4 uCamMat; uniform vec2 uRes;
-uniform float uK, uAlt, uA0, uPix, uStars, uSunI, uMWk, uWarp, uWS, uBHon, uTau, uSpin;
+uniform float uK, uTilt, uThin, uTw, uTwK, uAlt, uA0, uPix, uStars, uSunI, uMWk, uWarp, uWS, uBHon, uTau, uSpin;
 uniform vec3 uSun, uMW, uBHc; uniform mat3 uBHm;
 vec3 rayDir(vec2 ndc){ vec4 v = uInvProj * vec4(ndc, 1., 1.); return normalize(mat3(uCamMat) * (v.xyz / v.w)); }
 float h13(vec3 p){ p = fract(p * vec3(.1031, .1030, .0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
@@ -37,7 +37,9 @@ vec3 stars(vec3 d){
       float b = pow(h13(vec3(c, 9.1 + float(L))), 9.);
       float sg = uPix * (.6 + .9 * b);
       vec3 tint = mix(vec3(.62, .76, 1.), vec3(1., .8, .58), h13(vec3(c.yx, 3.3 + float(L))));
-      col += tint * (.06 + 3.2 * b) * exp(-ang * ang / (2. * sg * sg)) * smoothstep(1.15, .9, cd);
+      // Thin: drop the dense fine layer and the faintest stars, leaving a sparse scatter
+      float keep = mix(1., L == 0 ? smoothstep(.004, .04, b) : 0., uThin);
+      col += tint * (.06 + 3.2 * b) * exp(-ang * ang / (2. * sg * sg)) * smoothstep(1.15, .9, cd) * keep;
     }
   }
   return col;
@@ -124,19 +126,28 @@ void main(){
   bool earth = false;
   // Earth: shrinks to a speck once warp starts (huge uAlt), skip shading beyond threshold
   if (a < 30.) {
-    float by = (1. + a) * rd.y, disc = by * by - a * (2. + a), tHit = disc > 0. && rd.y < 0. ? -by - sqrt(disc) : -1.;
-    float hT = rd.y < 0. ? max((1. + a) * sqrt(1. - rd.y * rd.y) - 1., 0.) : a;   // Minimum ray altitude (tangent height)
+    // Earth's frame pitched by uTilt about the horizontal axis across the sun's azimuth (limb rises toward the sun); sun disk and stars stay in world frame
+    vec3 fh = normalize(vec3(S.x, 0., S.z));
+    float ct = cos(uTilt), st = sin(uTilt), fa = dot(rd, fh), fs = dot(S, fh);
+    vec3 re = rd + fh * (fa * ct + rd.y * st - fa) + vec3(0., rd.y * ct - fa * st - rd.y, 0.);
+    vec3 SE = S + fh * (fs * ct + S.y * st - fs) + vec3(0., S.y * ct - fs * st - S.y, 0.);
+    float by = (1. + a) * re.y, disc = by * by - a * (2. + a), tHit = disc > 0. && re.y < 0. ? -by - sqrt(disc) : -1.;
+    float hT = re.y < 0. ? max((1. + a) * sqrt(1. - re.y * re.y) - 1., 0.) : a;   // Minimum ray altitude (tangent height)
     up = exp(-(a - uA0) / 1.6e-3);                                               // Remaining atmosphere overhead (1 at start)
-    // Looking level, the ray grazes the most air: ease from that horizon value to the overhead value up as the ray tilts up (a hard switch at rd.y = 0 drew a straight seam across the sky)
-    od = rd.y < 0. ? exp(-hT / 2.2e-3) : mix(exp(-a / 2.2e-3), up, smoothstep(0., .2, rd.y));
+    // Looking level, the ray grazes the most air: ease from that horizon value to the overhead value up as the ray tilts up (a hard switch at re.y = 0 drew a straight seam across the sky)
+    od = re.y < 0. ? exp(-hT / 2.2e-3) : mix(exp(-a / 2.2e-3), up, smoothstep(0., .2, re.y));
     // Sky glow: violet dusk and golden sunward glow at low altitude; fades to black higher up, leaving only Earth's atmospheric limb (blue, orange sunward)
     vec3 low = mix(vec3(.3, .2, .42), vec3(1., .52, .24), pow(max(mu, 0.), 3.));
     vec3 rim = mix(vec3(.12, .32, 1.), vec3(1., .45, .16), pow(max(mu, 0.), 5.));
     col = mix(rim * 1.6, low, min(up, 1.)) * od + rim * .08 * exp(-hT / 1.2e-2) * (1. - up);
+    // Twilight dome: glow over the limb, brightest toward the hidden sun, its height uTw (radians above the limb) shrinking as we climb
+    float hEl = asin(clamp(re.y, -1., 1.)) + acos(1. / (1. + a));
+    vec3 tw = mix(vec3(.05, .08, .26), vec3(.95, .42, .16), pow(max(mu, 0.), 8.)) * (.3 + .7 * pow(max(mu, 0.), 2.));
+    col += tw * exp(-max(hEl, 0.) / uTw) * step(0., hEl) * uTwK * 1.4;
     if (tHit > 0.) {
       earth = true;
-      vec3 P = vec3(0., 1. + a, 0.) + rd * tHit, N = normalize(P);
-      float nl = dot(N, S), day = smoothstep(-.1, .15, nl), fp = tHit * uPix * 2600.;
+      vec3 P = vec3(0., 1. + a, 0.) + re * tHit, N = normalize(P);
+      float nl = dot(N, SE), day = smoothstep(-.1, .15, nl), fp = tHit * uPix * 2600.;
       vec3 q = P * 900.;
       q += vec3(vn(P * 160.), vn(P * 160. + 5.2), vn(P * 160. + 9.7)) * 2.4;
       float f = 0., w = .5, fr = 1., tw = 0.;
@@ -144,11 +155,11 @@ void main(){
       for (int k = 0; k < 6; k++) { float lod = 1. - smoothstep(.3, .7, fp * fr); f += w * mix(.5, vn(q * fr + float(k) * 7.3), lod); tw += w; w *= .52; fr *= 2.07; }
       f /= tw;
       float cov = .46 + .34 * (vn(P * 55.) - .5) + .16 * (vn(P * 18. + 2.) - .5) - .14 * min(up, 1.), cl = smoothstep(cov, cov + .2, f);
-      float spec = pow(max(dot(reflect(rd, N), S), 0.), 1600.) * day;
+      float spec = pow(max(dot(reflect(re, N), SE), 0.), 1600.) * day;
       vec3 sea = vec3(.01, .028, .07) * (.3 + .7 * day) + vec3(1., .8, .6) * spec * 1.6;
       vec3 cloud = mix(vec3(1., .68, .55), vec3(1., .93, .86), smoothstep(.05, .45, nl)) * (.1 + 1.05 * day * (.5 + .5 * f));
       vec3 g = mix(sea, cloud, cl);
-      float vz = max(dot(N, -rd), 0.), hz = exp(-vz * 6.5);                 // Grazing view occluded by atmospheric haze
+      float vz = max(dot(N, -re), 0.), hz = exp(-vz * 6.5);                 // Grazing view occluded by atmospheric haze
       g = mix(g, mix(vec3(.4, .42, .85), vec3(1., .58, .32), pow(max(mu, 0.), 2.)) * (.25 + .9 * day), hz * .8);
       col = g + rim * .15 * hz;
     }

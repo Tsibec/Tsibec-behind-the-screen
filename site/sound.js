@@ -39,6 +39,8 @@ export function createSound(ac, out) {
   const sub = osc('sine', 38), sub2 = osc('sine', 76), sG = gain(0);
   sub.connect(sG); sub2.connect(gain(.45)).connect(sG); sG.connect(comp);
   const ring = osc('sine', 6800), rgG = gain(0); ring.connect(rgG).connect(comp);
+  // Thin air at the edge of space: the wind falls away to one faint high tone, which the sunrise then takes up into the warp sweep
+  const thin = osc('sine', 1760), thin2 = osc('sine', 2640), thG = gain(0); thin.connect(thG); thin2.connect(gain(.35)).connect(thG); thG.connect(bed);
 
   // One-shots: filtered/panned noise burst, upward sine blip (bubble), low thump
   const burst = (t0, dur, type, f, q, v, pan = 0) => {
@@ -85,6 +87,8 @@ export function createSound(ac, out) {
       burst(n, .6, 'highpass', 1100, .7, .32);
       for (let i = 0; i < 26; i++) { const d = .5 * Math.pow(i / 26, 1.3); burst(n + .03 + d, .05 + .03 * Math.random(), 'bandpass', 800 + 1000 * Math.random(), 1.3, .17 * (1 - d / .7), Math.random() * 1.4 - .7); }
     }],
+    // Sun breaks over Earth's limb: a bright airy shimmer on top of the thin tone
+    [SPU.SUNUP, n => { burst(n, 1.1, 'bandpass', 3400, 1.1, .16, -.2); burst(n + .03, 1.0, 'bandpass', 5200, 1.4, .1, .25); }],
   ];
   let last = -1;
   const set = (p, v, n, k) => p.setTargetAtTime(v, n, k);
@@ -103,7 +107,7 @@ export function createSound(ac, out) {
       set(wF.frequency, (300 + 90 * Math.sin(t * 1.3)) * (1 - .45 * hang), n, .1);
       const air0 = .5 * bump(t, ST.DIVE, ST.DIVE + .3, ST.SPLASH - .05, ST.SPLASH + .05) + .3 * bump(t, ST.BREACH, ST.BREACH + .2, ST.FLY, ST.END)
         + .5 * bump(t, SK.IN - .5, SK.IN, SK.OUT, SK.OUT + .5) + .2 * bump(t, SK.OUT, SK.VISTA, SPU.RISE0, SPU.RISE0 + .3)
-        + .5 * bump(t, SPU.RISE0, SPU.RISE0 + .4, SPU.DARK - .4, SPU.DARK + .1);
+        + .5 * bump(t, SPU.RISE0, SPU.RISE0 + .4, SPU.LIMB0 + .05, SPU.LIMB1);
       // The flock glides for a beat before the ✻ grows: the wind drops away
       const air = air0 * (1 - .75 * bump(t, SK.VISTA - .12, SK.VISTA + .04, SK.FORM0, SK.FORM0 + .25));
       set(aG.gain, air, n, .05); set(aF.frequency, 500 + 1500 * Math.min(air, 1), n, .08);
@@ -112,6 +116,8 @@ export function createSound(ac, out) {
       set(pG.gain, live ? .5 * pad : 0, n, live ? .2 : .005);
       if (t < T_RES) set(pF.frequency, 400 + 2400 * ss((t - SK.VISTA) / 3) + 4000 * ss((t - SPU.WARP0) / .6), n, .1);
       set(rG.gain, live ? .3 * ss((t - SPU.IGN0) / .5) : 0, n, live ? .05 : .005);
+      set(thG.gain, live ? .045 * bump(t, SPU.LIMB0 + .05, SPU.LIMB1, SPU.SUNUP + .05, SPU.WARP0) : 0, n, .03);
+      set(thin.frequency, 1760 * Math.pow(2, .5 * ss((t - SPU.SUNUP) / (SPU.WARP0 - SPU.SUNUP))), n, .03); set(thin2.frequency, 2640 * Math.pow(2, .5 * ss((t - SPU.SUNUP) / (SPU.WARP0 - SPU.SUNUP))), n, .03);
       ris.forEach((o, i) => set(o.frequency, 110 * (1 << i) * Math.pow(2, 2.6 * ss((t - SPU.IGN0) / (SPU.STOP - SPU.IGN0))), n, .03));
       set(nG.gain, live ? .65 * ss((t - SPU.WARP0 + .1) / .55) : 0, n, live ? .04 : .005);
       set(nF.frequency, 300 + 7000 * ss((t - SPU.WARP0) / (SPU.STOP - SPU.WARP0)), n, .05);
@@ -134,7 +140,7 @@ export function createSound(ac, out) {
     },
     stop() {
       const n = ac.currentTime;
-      [wG, aG, pG, rG, nG, sG, rgG].forEach(g => g.gain.setTargetAtTime(0, n, .06));
+      [wG, aG, pG, rG, nG, sG, rgG, thG].forEach(g => g.gain.setTargetAtTime(0, n, .06));
       last = -1;
     },
   };

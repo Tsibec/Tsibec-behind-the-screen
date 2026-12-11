@@ -1051,7 +1051,8 @@ function updateShards(t) {
       if (s.stay || t > SPU.IGN1 + .2) { writeState(i, 0, -9e4, 0, 1, Q0, 0, 0, 0, 0, 0); continue; }
       skyBirdAt(s, t, po);
       po.y += riseAt(t) * 1.12;
-      const tg = s.sk.tig, heat = smooth01((t - tg + .26) / .28), gone = smooth01((t - tg + .03) / .15);
+      // The sunrise sweeps out along the spokes: each bird flashes gold the instant it's reached and is gone into its sparks within ~0.15 s
+      const tg = s.sk.tig, heat = smooth01((t - tg + .13) / .14), gone = smooth01((t - tg + .01) / .12);
       writeState(i, po.x, po.y, po.z, 1, po.q, 0, 0, 0, 0, po.sc * (1 - gone), heat, 0, po.bird);
       writeFx(i, po.swim, po.ph, po.flap, s.hl);
       continue;
@@ -1531,7 +1532,9 @@ function renderFrame() {
   dustMat.uniforms.uTiltPx.value.set(tilt.y * 90, -tilt.x * 90);
   comp.enabled = mode === 'intro' && (liqOn || shockA > .003 || sOn);
   // God rays: fade in after breaking through the clouds, peak as birds form ✻ in front of the sun, gone once we rise off it into space
-  const rk = sOn ? (smooth01((tIntro - SK.OUT) / .6) * .12 + smooth01((tIntro - SK.FORM0) / 1.1) * .36) * (1 - smooth01((tIntro - SK.END) / .4)) : 0;
+  // ...and flare once more as the sun breaks over Earth's limb behind ✻
+  const rk = sOn ? (smooth01((tIntro - SK.OUT) / .6) * .12 + smooth01((tIntro - SK.FORM0) / 1.1) * .36) * (1 - smooth01((tIntro - SK.END) / .4))
+    + .3 * smooth01((tIntro - SPU.SUNUP) / .05) * (1 - smooth01((tIntro - SPU.SUNUP - .08) / .3)) : 0;
   rays.enabled = rk > .001;
   comp.uniforms.uRaysK.value = rk;
   if (rays.enabled) {

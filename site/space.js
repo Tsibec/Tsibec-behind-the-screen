@@ -12,14 +12,25 @@ import { STAR, starPt } from './sky.js';
 // AIM0 camera pitches up to center ✻; IGN0–IGN1 birds ignite radially into sparks
 // WARP0 warp begins; CUT relocates camera to the black hole at peak warp (only camera-relative elements are visible, hiding the jump); STOP hard-cuts warp
 // STOP–APP0 hush: camera parked just outside the photon sphere, shadow fills the frame; APP0–APP1 pull back to the final framing; FALL0–FREEZE ✻ falls to the rim, slowing to a full stop; WAIT holds for the third knock; BANG burst
-export const U = { RISE0: 15.5, OPAQUE: 16.05, DARK: 16.6, AIM0: 16.25, IGN0: 16.5, IGN1: 16.8, WARP0: 16.85, CUT: 17.15, STOP: 17.5,
+// LIMB0–LIMB1 the cloud sea curves up into Earth's limb and swallows the sun; SUNUP the sun breaks over the limb right under ✻ (orbital sunrise) and sets off the ignition; DROP Earth falls away before warp
+export const U = { RISE0: 15.5, OPAQUE: 16.05, DARK: 16.6, LIMB0: 16.0, LIMB1: 16.34, SUNUP: 16.44, DROP: 16.66, AIM0: 16.25, IGN0: 16.47, IGN1: 16.8, WARP0: 16.85, CUT: 17.15, STOP: 17.5,
   APP0: 18.1, APP1: 19.3, FALL0: 19.3, FREEZE: 20.05, WAIT: 20.2, BANG: 20.5 };
 const ss = x => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 const ER = 6.371e6, A0 = 1500 / ER;
 // Actual world-space camera climb (added to birds too): only matters while sea and clouds remain visible
 export const riseAt = t => (t <= U.RISE0 ? 0 : 2600 * Math.pow(Math.min(t - U.RISE0, 1.5), 2));
 // Backdrop altitude above cloud tops: 1500m → ~600km logarithmically; Earth shrinks to a vanishing speck at warp
-const altAt = t => A0 * Math.exp(Math.log(400) * ss((t - U.RISE0) / (U.DARK + .3 - U.RISE0)) + Math.log(2e4) * ss((t - U.WARP0) / .35));
+// From DROP the climb steepens so Earth falls away below as a shrinking globe before warp
+const altAt = t => A0 * Math.exp(Math.log(400) * ss((t - U.RISE0) / (U.DARK + .3 - U.RISE0)) + Math.log(40) * ss((t - U.DROP) / (U.WARP0 + .1 - U.DROP))
+  + Math.log(2e4) * ss((t - U.WARP0) / .35));
+// Earth's frame pitches toward the sun so the limb rises to meet it (art direction: the sun sits 12° up and would never touch the true horizon).
+// Limb lifts just past the sun (sun hidden behind the curve, only the glowing atmosphere line) → sun breaks over it at SUNUP → Earth tips away and falls out of frame before warp
+const SUNE = Math.asin(SUNA.y), lsm = x => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * x * (x * (6 * x - 15) + 10));
+export const limbTilt = t => {
+  const a = altAt(t), dip = Math.acos(1 / (1 + a));
+  const over = .022 - .032 * lsm((t - U.SUNUP + .07) / .12);
+  return (dip + SUNE + over) * lsm((t - U.LIMB0) / (U.LIMB1 - U.LIMB0)) * (1 - lsm((t - U.DROP) / (U.WARP0 + .05 - U.DROP)));
+};
 // Warp speed (0–1) and distance traveled: ramps to max in WA seconds, holds until hard-cut at STOP
 const WA = .2, VMAX = 60000;
 const iss = x => (x <= 0 ? 0 : x >= 1 ? x - .5 : x * x * x - x * x * x * x / 2);
@@ -102,7 +113,8 @@ export const streamBase = () => lay.sb;
 // Ascent: climb from sky pose tilting slightly down to reveal Earth → pitch up to ✻ → rotate and jump to black hole at peak warp → approach black hole after hard stop
 export function spaceCam(t, base, out) {
   if (t < U.CUT) {
-    const ry = riseAt(t), dip = 190 * ss((t - U.RISE0 - .2) / .9);
+    // No look-down: ✻ stays face-on in the middle while Earth's limb rises up into frame by itself
+    const ry = riseAt(t), dip = 0;
     out.pos.set(base.p[0], base.p[1] + ry, base.p[2]);
     va.set(base.q[0], base.q[1] + ry - dip, base.q[2]).lerp(skyCenter(t, vb), ss((t - U.AIM0) / (U.WARP0 - U.AIM0)));
     lookQ(out.pos, va, out.quat);
@@ -178,7 +190,7 @@ export function createSpace(scene, W, DPR) {
   g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
   const Un = {
     uInvProj: { value: new THREE.Matrix4() }, uCamMat: { value: new THREE.Matrix4() }, uRes: { value: new THREE.Vector2(1, 1) },
-    uK: { value: 0 }, uAlt: { value: A0 }, uA0: { value: A0 }, uPix: { value: .001 }, uStars: { value: 1 }, uSunI: { value: 1 }, uMWk: { value: 1 },
+    uK: { value: 0 }, uTilt: { value: 0 }, uThin: { value: 0 }, uTw: { value: 1 }, uTwK: { value: 0 }, uAlt: { value: A0 }, uA0: { value: A0 }, uPix: { value: .001 }, uStars: { value: 1 }, uSunI: { value: 1 }, uMWk: { value: 1 },
     uWarp: { value: 0 }, uWS: { value: 0 }, uBHon: { value: 0 }, uTau: { value: 0 }, uSpin: { value: 1 },
     uSun: { value: SUNA.clone() }, uMW: { value: new THREE.Vector3(.42, .78, -.46).normalize() },
     uBHc: { value: new THREE.Vector3(0, 0, 100) }, uBHm: { value: BH.mat },
@@ -220,8 +232,15 @@ export function createSpace(scene, W, DPR) {
       Un.uPix.value = camera.fov * Math.PI / 180 / v2.y;
       Un.uInvProj.value.copy(camera.projectionMatrixInverse); Un.uCamMat.value.copy(camera.matrixWorld);
       // Sun dims as ✻ ignites (absorbing its light); stars stretch into warp streaks; after hard stop stars fade back sparsely, then reach full brightness as the black hole swells
-      Un.uSunI.value = 1 - ss((t - U.IGN0) / .35);
-      Un.uStars.value = t < U.STOP ? (1 - .6 * ss((t - U.IGN0) / .3)) * (1 - ss((t - U.WARP0) / .12)) : .62 + .38 * ss((t - U.APP0) / 1.2);
+      // Sun flares as it breaks over the limb, then dims as ✻ ignites (absorbing its light)
+      Un.uSunI.value = (1 + 1.1 * ss((t - U.SUNUP) / .05) * (1 - ss((t - U.SUNUP - .06) / .2))) * (1 - ss((t - U.IGN0 - .08) / .32));
+      Un.uTilt.value = on ? limbTilt(t) : 0;
+      // Twilight dome over the limb: the sky blackens from the top down, a glowing band hugging the limb narrows until only the thin atmosphere line is left
+      Un.uTw.value = .95 * Math.pow(.15, ss((t - U.LIMB0) / (U.SUNUP + .12 - U.LIMB0))) * (1 - .6 * ss((t - U.SUNUP - .1) / .25));
+      Un.uTwK.value = t < U.STOP ? ss((t - U.OPAQUE + .1) / .2) * (1 - ss((t - U.DROP) / .2)) : 0;
+      // On the climb only a sparse scatter of fine stars comes out, late; the full field returns after the hard stop
+      Un.uThin.value = t < U.STOP ? 1 : 0;
+      Un.uStars.value = t < U.STOP ? ss((t - U.LIMB0 - .25) / .3) * (1 - .5 * ss((t - U.IGN0) / .3)) * (1 - ss((t - U.WARP0) / .12)) : .62 + .38 * ss((t - U.APP0) / 1.2);
       const far = t >= U.CUT;
       Un.uMW.value.copy(far ? MW2 : MW1); Un.uMWk.value = far ? 1.25 : 1;
       const v = vAt(t);
