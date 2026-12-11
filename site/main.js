@@ -646,6 +646,11 @@ const T_BANG = SPU.BANG;
 // Simulation clock at t seconds since first knock (with bullet time)
 const simAt = t => { let a = 0; for (let x = 0; x < t; x += 1 / 240) a += Math.min(1 / 240, t - x) * slowmo(x); return a; };
 const SIM_DIVE = simAt(ST.DIVE);
+// Pacing, second half: the story clock runs slower over shots that need time to be seen (each window eased in and out over .1 s; rate 1 elsewhere,
+// so nothing before the sky changes). Anchored to the segment constants: clouds tearing open round the sun, night-side Earth, the sunrise sweep and storm,
+// the plunge into the hole and the cut to black, the black hole opening like an eye. The warp rush, the silence and the third knock keep their speed
+const PACE2 = [[SK.IN - .12, SK.OUT - .02, .5], [SPU.LIMB0 + .15, SPU.SUNUP, .33], [SPU.SUNUP, SPU.IGN1, .4], [SPU.CUT, SPU.STOP, .5], [SPU.APP0 + .2, SPU.APP0 + .65, .4]];
+const PACE_E = .1, pace2 = t => PACE2.reduce((r, [a, b, k]) => r - (1 - k) * smooth01((t - a + PACE_E / 2) / PACE_E) * (1 - smooth01((t - b + PACE_E / 2) / PACE_E)), 1);
 setCamTail(SKY_KEYS);
 const Q0 = [0, 0, 0, 1];
 
@@ -1892,7 +1897,7 @@ function loop(now) {
   if (mode === 'intro') {
     if (introSpeed > 0) {
       const st = holding ? Math.min(dt, Math.max(0, T_HOLD - tIntro)) : wait3 ? Math.min(dt * introSpeed, Math.max(0, SPU.WAIT - tIntro)) : dt * introSpeed;
-      tIntro += st; simT += st * slowmo(tIntro); updateIntro(true);
+      const sp = st * Math.max(pace2(tIntro), .25); tIntro += sp; simT += sp * slowmo(tIntro); updateIntro(true);
     }
   } else if (mode === 'steady') updateSteady(dt);
   else if (mode === 'exit') updateExit();
