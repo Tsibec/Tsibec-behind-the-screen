@@ -112,6 +112,7 @@ function drawTerm() {
       y += lh + 14;
       const s = RE.slice(0, term.re);
       at('●', x0, y); at(s, x0 + ind, y); curX = x0 + ind + c.measureText(s).width; curY = y;
+      term.reL = [x0, x0 + ind + c.measureText(RE).width, y + lh / 2];
     }
   }
   if (term.cursor && curX >= 0) { c.fillStyle = '#D77757'; c.fillRect(curX + 4, curY + lh * .2, Math.round(fs * .55), lh * .6); }
@@ -895,6 +896,13 @@ function aimBurst(P) {
   });
   orbit.yaw = (P[0] > 0 ? -1 : 1) * .82;
   orbit.ax = (P[0] + SW.x) / 2; orbit.ay = (P[1] + SW.y) / 2; orbit.az = -170;
+  // Hero piece: the biggest shard on the assistant's last line, parked 300 ahead of where the orbit is at 1.35 s, a little to the side
+  const L = term.reL || [16, W * .6, 150], ly = H / 2 - L[2], cand = shards.filter(s => !s.school && Math.abs(s.cy - ly) < 45 && s.cx > L[0] - W / 2 - 20 && s.cx < L[1] - W / 2 + 20);
+  const hero = cand.reduce((b, s) => (!b || s.area > b.area ? s : b), null);
+  if (hero) {
+    const [cp, cl] = orbitPose(1.35), f = nrm3([cl[0] - cp[0], cl[1] - cp[1], cl[2] - cp[2]]), sd = nrm3([f[2], 0, -f[0]]);
+    hero.hero = [cp[0] + f[0] * 300 + sd[0] * 45, cp[1] + f[1] * 300 - 35, cp[2] + f[2] * 300 + sd[2] * 45];
+  }
   // Dive trajectory and bubbles follow this knock position
   planCam(P);
   sea.setBubbles(buildBubbles(shards.filter(s => !s.school), P, simAt, mulberry32(3), shards));
@@ -995,12 +1003,22 @@ const sk = [0, 0, 0, 0, 0, 0, 0], po = {};
 const SPK0 = { k: 0, u: 0, v: 0, dz: 0, ph: 0 }, spkO = [0, 0, 0, 0, 0, 0], v3b = new THREE.Vector3();
 const hp = [0, 0, 0], v3s = [0, 0, 0], hq = [0, 0, 0, 1], fp0 = [0, 0, 0], fp1 = [0, 0, 0], DCAM = [.05, .35, .935];
 // Shard on its sinking path, herded into the cluster ahead of the camera; sinking slows to a hover from 4.3 s (hangT). Returns orientation
+// Bullet-time crown: the burst only opens a short way, so the broken screen stays in the portrait frame as a crown round the hole
+// while time hangs; it springs back out to its old path as the camera dives through the hole (gone by 2.6, so the sea is as before)
+const crownK = t => smooth01((t - .5) / .3) * (1 - smooth01((t - 1.75) / .85));
 function shardAt(s, t, out) {
   const ck = smooth01((t - s.cd) / .07);
   sinkAt(s, simT - (t - hangT(t)), SIM_DIVE, sk);
+  const cr = crownK(t);
+  if (cr > 0) { sk[0] *= 1 - .62 * cr; sk[1] *= 1 - .62 * cr; sk[2] *= 1 - .35 * cr; }
   let px = s.cx + s.jx * ck + sk[0], py = s.cy + s.jy * ck + sk[1], pz = s.jz * ck + sk[2];
   const pull = .88 * smooth01(sk[5] / 1.8);
   if (pull > 0) { const C = cloudAt(t); px += (C[0] + s.ox - px) * pull; py += (C[1] + s.oy - s.vt * .5 * sk[5] - py) * pull; pz += (C[2] + s.oz - pz) * pull; }
+  // The piece carrying the assistant's last line drifts out of the crown and hangs just off the orbit, so the camera sweeps right past it
+  if (s.hero) {
+    const h = smooth01((t - .55) / .75) * (1 - smooth01((t - 1.72) / .6)), H = s.hero;
+    px += (H[0] - px) * h; py += (H[1] - py) * h; pz += (H[2] - pz) * h;
+  }
   out[0] = px + sk[6]; out[1] = py; out[2] = pz;
   return qMul(qAxis(0, 0, 1, sk[4]), qAxis(s.ax, s.ay, s.az, s.tilt * ck + sk[3]));
 }
@@ -1039,10 +1057,17 @@ function fishAt(s, t, out, q) {
 const nrm3 = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
 // Light catching the glass while it sinks: faces flash as they tumble into the sun's reflection toward the camera,
 // then one band of light sweeps across the hovering cluster (4.3–5.0 s)
+const SEA_L = nrm3([.15, .35, -1]);
 function flashAt(s, t, p, q) {
-  if (t < 3.3 || t > 5.4) return 0;
+  if (t < .7 || (t > 1.95 && t < 3.3) || t > 5.4) return 0;
   const nx = 2 * (q[0] * q[2] + q[3] * q[1]), ny = 2 * (q[1] * q[2] - q[3] * q[0]), nz = 1 - 2 * (q[0] * q[0] + q[1] * q[1]);
-  const cp = camera.position, V = nrm3([cp.x - p[0], cp.y - p[1], cp.z - p[2]]), h = nrm3([SUNW.x + V[0], SUNW.y + V[1], SUNW.z + V[2]]);
+  const cp = camera.position, V = nrm3([cp.x - p[0], cp.y - p[1], cp.z - p[2]]);
+  if (t < 2) {
+    // Bullet time: sea light through the hole catches each pane in turn as the camera sweeps round the crown
+    const h = nrm3([SEA_L[0] + V[0], SEA_L[1] + V[1], SEA_L[2] + V[2]]);
+    return 1.5 * Math.pow(Math.abs(nx * h[0] + ny * h[1] + nz * h[2]), 30) * smooth01((t - .75) / .15) * (1 - smooth01((t - 1.7) / .2));
+  }
+  const _ = V, h = nrm3([SUNW.x + V[0], SUNW.y + V[1], SUNW.z + V[2]]);
   const g = Math.pow(Math.abs(nx * h[0] + ny * h[1] + nz * h[2]), 24) * smooth01((t - 3.35) / .25) * (1 - smooth01((t - 4.35) / .3));
   const c = cloudAt(t), u = (p[0] - c[0]) * .5 - (p[1] - c[1] + 110) * .87, sc = -520 + 1040 * smooth01((t - 4.28) / .7);
   const b = Math.exp(-Math.pow((u - sc) / 85, 2)) * smooth01((t - 4.25) / .1) * (1 - smooth01((t - 4.95) / .1));
