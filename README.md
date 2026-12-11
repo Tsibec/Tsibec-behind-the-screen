@@ -16,6 +16,10 @@ Everything rendered on the page lives in `site/content.js`: terminal intro scrip
 
 The Three.js scene engine (`site/main.js`, `site/sea*.js`, `site/sky*.js`, `site/space*.js`, `site/sound.js`, `site/rays.js`, `site/style.css`) stays unchanged.
 
+## Share Preview
+
+`site/og.jpg` (1200x630) is the image link previews show; the Open Graph and Twitter tags in `site/index.html` point to it at `https://tsibec.com/og.jpg`. Change those URLs when you host your own copy.
+
 ## Languages
 
 The page speaks English or Chinese, picked from the visitor's browser languages. `?lang=en` or `?lang=zh` forces one, and the button in the bottom-left corner switches and remembers the choice. To keep a single language, delete the other from `LANGS`, `TEXTS` and `TILES` in `content.js`.
