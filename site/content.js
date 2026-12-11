@@ -78,8 +78,8 @@ const TILES = {
     ['Drop', 'Cross-device clipboard & file relay on Cloudflare Workers + R2', GH + 'drop'],
     ['Skill Showcase', 'Zero-dependency interactive guide for building agent skills', GH + 'skill'],
     ['QuickBall', 'Zero-permission Android floating shortcut ball, APK ready to install', GH + 'quickball'],
-    ['Quota Log', 'Claude Code plugin logging 5h & weekly usage limits to CSV', GH + 'claude-mods'],
-    ['Chat Exporters', 'Mac apps that export Claude & ChatGPT chats to clean Markdown', GH + 'chat-export'],
+    ['AI Group Chat', 'Claude, ChatGPT & Gemini in one group chat, live demo (Chinese UI)', 'https://chat.tsibec.com/'],
+    ['Kacha', 'Android notepad with a jelly button that copies & clears, APK ready to install', GH + 'kacha'],
     ['Make your own', 'Fork it on GitHub and put your nine links here', GH + 'behind-the-screen'],
   ],
   zh: [
@@ -89,8 +89,8 @@ const TILES = {
     ['随手传', '手机电脑互传文字、图片和文件，跑在 Cloudflare 上', GH + 'drop'],
     ['Skill 速查卡', '零依赖的交互式指南：教你给 AI 写 skill，点开就能用', 'https://skill.tsibec.com/'],
     ['快捷球', '纯 Java 写的安卓悬浮球，一个权限都不要，APK 下载就能装', GH + 'quickball'],
-    ['额度记录', 'Claude Code 插件：把 5 小时和每周额度记进表格', GH + 'claude-mods'],
-    ['聊天记录导出', 'Mac 小应用，把 Claude 和 ChatGPT 的记录干净导出，下载就能用', GH + 'chat-export'],
+    ['多 AI 群聊', '把 Claude、ChatGPT、Gemini 拉进一个群一起讨论，点开就是在线演示', 'https://chat.tsibec.com/'],
+    ['打哈', '安卓随手记：按一下果冻就复制并清空，APK 下载就能装', GH + 'kacha'],
     ['做一个你自己的', '去 GitHub 拷一份，换上你自己的九个链接', GH + 'behind-the-screen'],
   ],
 };
@@ -265,40 +265,50 @@ export const POSTERS = [
     c.fillText('Pure Java · Zero Permissions', 256, 456);
     c.restore();
   },
-  // 7 Quota Log: crisp CSV ledger rows
+  // 7 AI Group Chat: colored avatars talking in one thread
   (c, x, y, S) => {
     c.save(); c.translate(x, y);
     c.fillStyle = '#231f20'; c.fillRect(0, 0, S, S);
-    rr(c, 50, 108, 412, 206, 12); c.fillStyle = '#2f2a2b'; c.fill();
-    const rows = [
-      ['18:00', '5h 34%', 'wk 62%', '#4ade80'],
-      ['18:10', '5h 49%', 'wk 64%', '#facc15'],
-      ['18:20', '5h 82%', 'wk 68%', '#f87171'],
+    const msgs = [
+      ['C', '#c78060', 'Diverge first.', 0],
+      ['G', '#4d8873', 'Then check the facts.', 0],
+      ['', '#6ea0ff', 'Then we decide.', 1],
     ];
-    rows.forEach(([t, h, w, col], i) => {
-      const ry = 158 + i * 56;
-      c.fillStyle = '#a8a29e'; c.font = `500 22px ${MONO}`; c.fillText(t, 76, ry);
-      c.fillStyle = '#fafaf9'; c.fillText(`${h} · ${w}`, 170, ry);
-      c.beginPath(); c.arc(426, ry - 7, 8, 0, TAU); c.fillStyle = col; c.fill();
+    msgs.forEach(([who, col, text, me], i) => {
+      const by = 104 + i * 74, bw = 300;
+      const bx = me ? S - 56 - bw : 112;
+      if (!me) {
+        c.beginPath(); c.arc(76, by + 26, 22, 0, TAU); c.fillStyle = col; c.fill();
+        c.fillStyle = '#ffffff'; c.font = `700 22px ${SANS}`; c.textAlign = 'center'; c.fillText(who, 76, by + 34); c.textAlign = 'left';
+      }
+      rr(c, bx, by, bw, 52, 16); c.fillStyle = me ? 'rgba(110,160,255,.28)' : '#2f2a2b'; c.fill();
+      c.fillStyle = '#f5f0e8'; c.font = `500 21px ${SANS}`; c.fillText(text, bx + 20, by + 33);
     });
-    c.fillStyle = '#fafaf9'; c.font = `700 56px ${SANS}`; c.fillText('Quota Log', 50, 404);
-    c.fillStyle = '#d6d3d1'; c.font = `500 21px ${MONO}`; c.fillText('Claude Code Hook -> CSV', 50, 448);
+    c.fillStyle = '#fafaf9'; c.font = `700 54px ${SANS}`; c.fillText('AI Group Chat', 50, 404);
+    c.fillStyle = '#d6d3d1'; c.font = `500 21px ${MONO}`; c.fillText('@Claude @ChatGPT @Gemini', 50, 448);
     c.restore();
   },
-  // 8 Chat Exporters: stacked markdown / JSON export cards
+  // 8 Kacha: a mint jelly with a face sitting on night hills
   (c, x, y, S) => {
     c.save(); c.translate(x, y);
-    c.fillStyle = '#1a2436'; c.fillRect(0, 0, S, S);
-    rr(c, 84, 104, 344, 112, 14); c.fillStyle = '#26354d'; c.fill();
-    c.strokeStyle = '#60a5fa'; c.lineWidth = 2; c.stroke();
-    c.fillStyle = '#93c5fd'; c.font = `700 22px ${MONO}`; c.fillText('claude-export.app', 112, 148);
-    c.fillStyle = '#dbeafe'; c.font = `400 20px ${MONO}`; c.fillText('JSONL / window -> .md', 112, 184);
-    rr(c, 84, 232, 344, 112, 14); c.fillStyle = '#243c3a'; c.fill();
-    c.strokeStyle = '#34d399'; c.lineWidth = 2; c.stroke();
-    c.fillStyle = '#6ee7b7'; c.font = `700 22px ${MONO}`; c.fillText('chatgpt-export.app', 112, 276);
-    c.fillStyle = '#d1fae5'; c.font = `400 20px ${MONO}`; c.fillText('desktop app -> .md', 112, 312);
-    c.fillStyle = '#ffffff'; c.font = `700 48px ${SANS}`; c.fillText('Chat Exporters', 68, 424);
-    c.fillStyle = '#94a3b8'; c.font = `500 20px ${MONO}`; c.fillText('macOS · Swift + Python', 68, 466);
+    c.beginPath(); c.rect(0, 0, S, S); c.clip();
+    const sky = c.createLinearGradient(0, 0, 0, S);
+    sky.addColorStop(0, '#16233a'); sky.addColorStop(1, '#1f3a4a');
+    c.fillStyle = sky; c.fillRect(0, 0, S, S);
+    c.fillStyle = '#fff8d6';
+    [[70, 70], [150, 46], [380, 64], [450, 112], [300, 40], [220, 92]].forEach(([sx, sy]) => { c.beginPath(); c.arc(sx, sy, 3, 0, TAU); c.fill(); });
+    c.fillStyle = '#2c5a52'; c.beginPath(); c.ellipse(110, 350, 240, 80, 0, 0, TAU); c.fill();
+    c.fillStyle = '#367064'; c.beginPath(); c.ellipse(420, 360, 220, 70, 0, 0, TAU); c.fill();
+    c.fillStyle = '#3f8574'; c.beginPath(); c.ellipse(256, 330, 200, 46, 0, 0, TAU); c.fill();
+    const jg = c.createRadialGradient(236, 200, 10, 256, 240, 110);
+    jg.addColorStop(0, '#d8fff0'); jg.addColorStop(1, '#5fd3b0');
+    c.beginPath(); c.moveTo(166, 300); c.bezierCurveTo(156, 150, 356, 150, 346, 300); c.quadraticCurveTo(256, 312, 166, 300); c.closePath();
+    c.fillStyle = jg; c.fill();
+    c.fillStyle = '#1d3b34';
+    c.beginPath(); c.arc(226, 240, 8, 0, TAU); c.fill(); c.beginPath(); c.arc(286, 240, 8, 0, TAU); c.fill();
+    c.strokeStyle = '#1d3b34'; c.lineWidth = 4; c.beginPath(); c.arc(256, 256, 14, 0.15 * Math.PI, 0.85 * Math.PI); c.stroke();
+    c.fillStyle = '#ffffff'; c.font = `700 62px ${SANS}`; c.fillText('Kacha', 50, 420);
+    c.fillStyle = '#a7f3d0'; c.font = `500 20px ${MONO}`; c.fillText('Pure Java · Android · tap to copy', 50, 464);
     c.restore();
   },
   // 9 Make your own: the page's own terminal, pointing at the source
