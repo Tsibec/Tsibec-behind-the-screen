@@ -5,7 +5,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { T as ST, YS, SUNA, slowmo, createSea, planSea, planCam, setCamTail, sinkAt, cloudAt, pieceAt, headQ, qSlerp, seaCam, buildBubbles, FISH, BIRD, FISH_CX } from './sea.js';
+import { T as ST, YS, SUNA, slowmo, createSea, planSea, planCam, setCamTail, sinkAt, cloudAt, hangT, SUNW, pieceAt, headQ, qSlerp, seaCam, buildBubbles, FISH, BIRD, FISH_CX } from './sea.js';
 import { SEA_COMMON } from './sea-glsl.js';
 import { CLOUD_BASE, CLOUD_FOG } from './sky-glsl.js';
 import { K as SK, SKY_KEYS, createSky, planSky, skyBirdAt, starPt, STAR } from './sky.js';
@@ -411,8 +411,8 @@ void main(){
     col = base + env * F + glint;
     float e = vEF.x / max(fwidth(vEF.x), 1e-5);
     float line = 1. - smoothstep(.3, 1.25, e), glow = exp(-e * .9);
-    col += (line * 1.9 + glow * .3) * vFx.y * (sea ? vec3(.5, .9, 1.) : lin(vec3(1., .72, .5)));
-    col += (line * 1.7 + glow * .55) * vFx.z * lin(vec3(.93, .6, .34)) * 1.5;
+    col += (line * 1.9 + glow * .3) * vFx.y * (sea ? vec3(.2, .74, 1.) : lin(vec3(1., .72, .5)));
+    if (!sea) col += (line * 1.7 + glow * .55) * vFx.z * lin(vec3(.93, .6, .34)) * 1.5;
   } else if (vEF.y < 1.5) {
     col = lin(vec3(.04, .045, .055)) + env * (.35 + F) + glint * .8;
   } else {
@@ -448,6 +448,8 @@ void main(){
       g = tr * tint * (1. - Fr) * (1. - .55 * rimD) + envg * Fr * mix(1.5, 2.1, ff) + glg * mix(1.4, 2., ff) + (up * mix(1.4, 2.4, ff) + Lc * .3) * rimB;
       if (vEF.y < .5) g += col * mix(.5, .08, ff);
     }
+    // Light catching the glass as it sinks (whole face flashes; vFx.z is only a seam in the cast)
+    g += vFx.z * (up * 1.5 + Lc * .9) * (vEF.y < 1.5 ? 1. : .4);
     // Right after the burst, shards near the screen plane still read as the dark screen with its text; they turn to glass as they sink away
     col = mix(col, g, 1. - smoothstep(-700., -150., vW.z) * (1. - ff));
   } else if (sea) {
@@ -986,6 +988,61 @@ function updateDrops(t) {
 }
 const sk = [0, 0, 0, 0, 0, 0, 0], po = {};
 const SPK0 = { k: 0, u: 0, v: 0, dz: 0, ph: 0 }, spkO = [0, 0, 0, 0, 0, 0], v3b = new THREE.Vector3();
+const hp = [0, 0, 0], v3s = [0, 0, 0], hq = [0, 0, 0, 1], fp0 = [0, 0, 0], fp1 = [0, 0, 0], DCAM = [.05, .35, .935];
+// Shard on its sinking path, herded into the cluster ahead of the camera; sinking slows to a hover from 4.3 s (hangT). Returns orientation
+function shardAt(s, t, out) {
+  const ck = smooth01((t - s.cd) / .07);
+  sinkAt(s, simT - (t - hangT(t)), SIM_DIVE, sk);
+  let px = s.cx + s.jx * ck + sk[0], py = s.cy + s.jy * ck + sk[1], pz = s.jz * ck + sk[2];
+  const pull = .88 * smooth01(sk[5] / 1.8);
+  if (pull > 0) { const C = cloudAt(t); px += (C[0] + s.ox - px) * pull; py += (C[1] + s.oy - s.vt * .5 * sk[5] - py) * pull; pz += (C[2] + s.oz - pz) * pull; }
+  out[0] = px + sk[6]; out[1] = py; out[2] = pz;
+  return qMul(qAxis(0, 0, 1, sk[4]), qAxis(s.ax, s.ay, s.az, s.tilt * ck + sk[3]));
+}
+// Fish born from a shard: hovers where it folded, darts out from the cluster toward and past the camera with the others at 5.4 s,
+// then curves away to its slot in the school (blend weight in po.j)
+const dartT = s => ST.DART + .08 * (s.ft - ST.FISH0);
+function fishPos(s, t, out) {
+  shardAt(s, Math.min(t, dartT(s)), out);
+  s.hx = out[0]; s.hy = out[1];
+  const x = t - dartT(s);
+  if (x > 0) {
+    // Burst open like a flower: outward across the frame, the nearest ones straight at the lens, grazing past it
+    const c = cloudAt(t), rx = s.hx - c[0], ry = s.hy - c[1] + 110, r = Math.hypot(rx, ry) || 1, near = s.ft < ST.FISH0 + .12 ? 1 : 0;
+    const d = nrm3(near ? [rx / r * .35 + DCAM[0], ry / r * .35 + DCAM[1], DCAM[2]] : [rx / r + DCAM[0] * .45, ry / r + DCAM[1] * .45, DCAM[2] * .45]);
+    const v = (near ? 900 : 380) + 150 * ((s.sw * 2.9) % 1), L = v * (x < .25 ? x * x / .5 : x - .125);
+    for (let k = 0; k < 3; k++) out[k] += d[k] * L;
+  }
+  pieceAt(s, t, po);
+  const j = smooth01((t - ST.DART - .1) / 1.1);
+  out[0] += (po.x - out[0]) * j; out[1] += (po.y - out[1]) * j; out[2] += (po.z - out[2]) * j;
+  po.j = j;
+  return out;
+}
+function fishAt(s, t, out, q) {
+  fishPos(s, t + .02, fp1); fishPos(s, t, out);
+  const j = po.j, qo = po.q;
+  // While hovering, fish lie across the cluster (circling it); from the dart they follow their own velocity
+  const c = cloudAt(t), rx = out[0] - c[0], ry = out[1] - c[1] + 110, tg = nrm3([-ry, rx, 0]);
+  const vel = [fp1[0] - out[0], fp1[1] - out[1], fp1[2] - out[2]], k = smooth01((t - dartT(s) + .05) / .2);
+  const vn = Math.hypot(...vel) > 1e-3 ? nrm3(vel) : tg;
+  const dir = [tg[0] + (vn[0] - tg[0]) * k, tg[1] + (vn[1] - tg[1]) * k, tg[2] + (vn[2] - tg[2]) * k];
+  const qa = headQ(Math.hypot(...dir) > 1e-3 ? dir : tg, [0, 1, 0], 0), qq = qSlerp(qa, qo, j);
+  q[0] = qq[0]; q[1] = qq[1]; q[2] = qq[2]; q[3] = qq[3];
+  return out;
+}
+const nrm3 = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+// Light catching the glass while it sinks: faces flash as they tumble into the sun's reflection toward the camera,
+// then one band of light sweeps across the hovering cluster (4.3–5.0 s)
+function flashAt(s, t, p, q) {
+  if (t < 3.3 || t > 5.4) return 0;
+  const nx = 2 * (q[0] * q[2] + q[3] * q[1]), ny = 2 * (q[1] * q[2] - q[3] * q[0]), nz = 1 - 2 * (q[0] * q[0] + q[1] * q[1]);
+  const cp = camera.position, V = nrm3([cp.x - p[0], cp.y - p[1], cp.z - p[2]]), h = nrm3([SUNW.x + V[0], SUNW.y + V[1], SUNW.z + V[2]]);
+  const g = Math.pow(Math.abs(nx * h[0] + ny * h[1] + nz * h[2]), 24) * smooth01((t - 3.35) / .25) * (1 - smooth01((t - 4.35) / .3));
+  const c = cloudAt(t), u = (p[0] - c[0]) * .5 - (p[1] - c[1] + 110) * .87, sc = -520 + 1040 * smooth01((t - 4.28) / .7);
+  const b = Math.exp(-Math.pow((u - sc) / 85, 2)) * smooth01((t - 4.25) / .1) * (1 - smooth01((t - 4.95) / .1));
+  return 1.6 * g + .75 * b;
+}
 function updateShards(t) {
   for (let i = 0; i < N; i++) {
     const s = shards[i];
@@ -1006,27 +1063,25 @@ function updateShards(t) {
       writeFx(i, po.swim, po.ph, po.flap, s.hl);
       continue;
     }
-    const ck = smooth01((t - s.cd) / .07);
-    sinkAt(s, simT, SIM_DIVE, sk);
-    let px = s.cx + s.jx * ck + sk[0], py = s.cy + s.jy * ck + sk[1], pz = s.jz * ck + sk[2];
-    const pull = .88 * smooth01(sk[5] / 1.8);
-    if (pull > 0) { const C = cloudAt(t); px += (C[0] + s.ox - px) * pull; py += (C[1] + s.oy - s.vt * .5 * sk[5] - py) * pull; pz += (C[2] + s.oz - pz) * pull; }
-    px += sk[6];
-    let q = qMul(qAxis(0, 0, 1, sk[4]), qAxis(s.ax, s.ay, s.az, s.tilt * ck + sk[3]));
-    // Sea light bleeds through cracks; flares on the second knock before fading
-    let glow = s.cl * ck * (t > T_HOLD + .01 ? 1.8 : 1) * (1 - smooth01((t - T_BURST - .1) / .45)), m = 0;
-    if (t >= s.ft) {
-      // Morph to fish: rim lights up, silhouette contracts into a fish, turns to join the school
-      m = smooth01((t - s.ft) / .55);
-      pieceAt(s, t, po);
-      const j = smooth01((t - s.ft - .25) / 1.5);
-      const qf = qSlerp(headQ([po.x - px, po.y - py, po.z - pz], [0, 1, 0], 0), po.q, j);
-      px += (po.x - px) * j; py += (po.y - py) * j; pz += (po.z - pz) * j;
-      q = qSlerp(q, qf, m);
-      glow = 2.4 * Math.sin(Math.PI * m);
+    // Sinking shard; from its morph time on, a glass fish (hover → dart past the lens → join the school)
+    let q, glow, m = 0;
+    if (t < s.ft) {
+      q = shardAt(s, t, hp);
+      const ck = smooth01((t - s.cd) / .07);
+      // Sea light bleeds through cracks; flares on the second knock before fading
+      glow = s.cl * ck * (t > T_HOLD + .01 ? 1.8 : 1) * (1 - smooth01((t - T_BURST - .1) / .45));
+      // Rim lights up just before the shard folds into a fish
+      glow += 2.3 * smooth01((t - s.ft + .12) / .12);
+    } else {
+      m = smooth01((t - s.ft) / .5);
+      fishAt(s, t, hp, hq);
+      q = qSlerp(shardAt(s, Math.min(t, s.ft + .5), v3s), hq, m);
+      glow = 2.3 * (1 - smooth01((t - s.ft - .2) / .35));
     }
-    writeState(i, px, py, pz, m, q, 0, glow, 0, 0, 1, 0, 0, m > 0 ? po.bird : 0);
-    writeFx(i, m > 0 ? po.swim * m : 0, m > 0 ? po.ph : 0, m > 0 ? po.flap : 0, s.hl);
+    writeState(i, hp[0], hp[1], hp[2], m, q, 0, glow, flashAt(s, t, hp, q), 0, 1, 0, 0, m > 0 ? po.bird || 0 : 0);
+    // Tail flick once the fold completes, harder swimming on the dart, then the school's own rhythm
+    const fl = m > 0 ? m * (.45 + 1.4 * smooth01((t - s.ft - .42) / .08) * (1 - smooth01((t - s.ft - .55) / .3)) + .5 * smooth01((t - dartT(s)) / .15) * (1 - po.j)) : 0;
+    writeFx(i, m > 0 ? fl + (po.swim - fl) * po.j : 0, m > 0 ? po.ph : 0, m > 0 ? po.flap * po.j : 0, s.hl);
   }
   stateTex.needsUpdate = true;
 }

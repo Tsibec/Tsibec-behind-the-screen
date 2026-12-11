@@ -5,7 +5,14 @@ import { makeSeaTex, makeFloorTex, FLOOR_D } from './sea-tex.js';
 import { SEA_BG_FS, SHAFT_FS, FULL_VS, BUBBLE_VS, BUBBLE_FS, SNOW_VS, SNOW_FS, FOAM_VS, FOAM_FS } from './sea-glsl.js';
 
 export const YS = 1100;   // Sea surface height (screen center is 1100 units underwater)
-export const T = { BURST: .4, DIVE: 1.8, SPLASH: 2.4, FISH0: 5, FISH1: 5.9, RISE: 7.6, BREACH: 10, FLY: 11.2, END: 11.9 };
+export const T = { BURST: .4, DIVE: 1.8, SPLASH: 2.4, HANG0: 4.3, HANG1: 4.6, FISH0: 4.6, FISH1: 5.4, DART: 5.4, ORB: 5, RISE: 7.6, BREACH: 10, FLY: 11.2, END: 11.9 };
+// Hang: the sinking shards slow to a near stop (4.3–4.6) and hover while they turn into fish. Warped clock for their sinking
+const HANG_R = .12;
+export const hangT = t => {
+  if (t <= T.HANG0) return t;
+  const d = T.HANG1 - T.HANG0, x = Math.min(1, (t - T.HANG0) / d);
+  return T.HANG0 + d * (x - (1 - HANG_R) * (x * x * x - x * x * x * x / 2)) + HANG_R * Math.max(0, t - T.HANG1);
+};
 // Bullet time: slows to 3.5% after shatter, snaps back to full speed on the dive
 export const slowmo = t => (t < .5 ? 1 : t < .78 ? 1 - .84 * ss((t - .5) / .28) : t < T.DIVE ? .16 - .125 * ss((t - .78) / .5) : .035 + .965 * ss((t - T.DIVE) / .45));
 const ss = x => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
@@ -15,7 +22,7 @@ const TAU = Math.PI * 2;
 
 // Sun: 12° elevation in air (near sunrise), slightly left of center; underwater direction refracted with IOR 1.333
 export const SUNA = new THREE.Vector3(-.17, Math.sin(12 * Math.PI / 180), -.963).normalize();
-const SUNW = (() => { const h = Math.hypot(SUNA.x, SUNA.z), k = h / 1.333 / h; return new THREE.Vector3(SUNA.x * k, Math.sqrt(1 - (h / 1.333) ** 2), SUNA.z * k); })();
+export const SUNW = (() => { const h = Math.hypot(SUNA.x, SUNA.z), k = h / 1.333 / h; return new THREE.Vector3(SUNA.x * k, Math.sqrt(1 - (h / 1.333) ** 2), SUNA.z * k); })();
 export const HDIR = new THREE.Vector3(SUNA.x, 0, SUNA.z).normalize(), LAT = [-HDIR.z, 0, HDIR.x];
 export const CB = [0, -950, -1700];                       // School center
 // Split-surface camera anchor: school faces the sun, camera sits 950 units in front at eye level
@@ -27,7 +34,7 @@ export const FISH = [[-1, -.34], [-.66, -.12], [-.3, -.24], [.18, -.27], [.62, -
 export const BIRD = [[-.62, -.2], [-.36, -.07], [-.22, -1], [.12, -.13], [.33, -.06], [.58, 0], [.33, .06], [.12, .13], [-.22, 1], [-.36, .07], [-.62, .2], [-.48, 0]];
 export const FISH_CX = -.55;   // Fish fan center (at the peduncle, visible to the entire silhouette)
 // After entering water, herd shards into a slowly sinking cluster ahead of the camera so they stay in frame
-export const cloudAt = t => { const u = t - 3.3; return [0, -430 - 240 * u, -1080 - 155 * u]; };
+export const cloudAt = t => { const u = hangT(t) - 3.3; return [0, -430 - 240 * u, -1080 - 155 * u]; };
 
 // ———————— Helpers ————————
 const nrm = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
@@ -64,8 +71,13 @@ export const setCamTail = k => { tail = k; };
 const KEYS = [
   [T.SPLASH, null, null, 46],
   [3.3, [10, -110, -260], [0, -420, -1100], 48],
-  [4.3, [30, -300, -420], [0, -700, -1250], 48],
-  [5.2, [60, -470, -560], [0, -800, -1400], 50],
+  // Chase the sinking shards down and close in until the cluster fills the frame, hold still while they hover and turn into fish,
+  // then the new fish burst out past the lens and the camera swings round to the school arriving from the dark
+  [4.0, [28, -593, -558], [0, -800, -1190], 48],
+  [4.3, [30, -669, -636], [0, -830, -1210], 48],
+  [4.6, [28, -696, -690], [0, -845, -1220], 48],
+  [5.2, [24, -730, -767], [0, -860, -1230], 49],
+  [5.5, [22, -741, -810], [0, -862, -1232], 50],
   [6.2, [260, -800, -980], [0, -940, -1700], 52],
   [7.2, [700, -900, -1250], [0, -950, -1700], 54],
   [8.1, [420, -1000, -1250], [0, -300, -1700], 66],
@@ -118,20 +130,25 @@ export function planSea(shards, rng, P, W, H, nSchool) {
       tr: T.RISE + .7 * (1 - (ph + .75) / 1.5) + .3 * rng(), dr: 1.8 + .6 * rng(), lv: 820 + 330 * rng(), sw: rng() * TAU,
     });
   };
-  const dists = shards.map(s => Math.hypot(s.cx - P[0] * .4, s.cy - P[1] * .4));
-  const dm = Math.max(...dists) || 1;
   const sx = 240 * W / H + 70;
+  // Portrait screens get a taller cluster so it fills the frame when the camera closes in
+  const sy = 250 * Math.max(1, .75 * H / W);
   shards.forEach((s, i) => {
     mk(s, false);
-    s.ox = s.cx / (W / 2) * sx * .85 + (rng() - .5) * 60; s.oy = s.cy / (H / 2) * 250 + (rng() - .5) * 80; s.oz = (rng() - .5) * 400;
+    s.ox = s.cx / (W / 2) * sx * .85 + (rng() - .5) * 60; s.oy = s.cy / (H / 2) * sy + (rng() - .5) * 80; s.oz = (rng() - .5) * 400;
     s.hl = Math.max(14, Math.min(58, Math.sqrt(s.area) * .62));
-    s.ft = T.FISH0 + .55 * dists[i] / dm + .15 * rng();
+    s.fj = rng();   // Same draw order as before, so the school and the breach stay as they were
   });
+  // Morph wave: starts at the shard nearest the camera in the middle of the cluster and spreads outward ring by ring
+  const my = shards.reduce((a, s) => a + s.oy, 0) / (shards.length || 1);
+  const o0 = shards.reduce((b, s) => (Math.hypot(s.ox, s.oy - my) - .4 * s.oz < Math.hypot(b.ox, b.oy - my) - .4 * b.oz ? s : b), shards[0] || {});
+  const wd = shards.map(s => Math.hypot(s.ox - o0.ox, s.oy - o0.oy, (s.oz - o0.oz) * .6)), wm = Math.max(...wd, 1);
+  shards.forEach((s, i) => { s.ft = T.FISH0 + .7 * Math.pow(wd[i] / wm, .8) + .04 * s.fj; });
   const school = [];
   for (let k = 0; k < nSchool; k++) {
-    const s = { school: true, hl: 13 + 12 * rng() * rng(), ft: T.FISH0 - .3 + 1.1 * rng(), tile: -1, stay: rng() < .7 };
+    const s = { school: true, hl: 13 + 12 * rng() * rng(), ft: T.DART - .1 + .4 * rng(), tile: -1, stay: rng() < .7 };
     mk(s, true);
-    const a = rng() * TAU, e = (rng() - .5) * .9, R = 1700 + 900 * rng();
+    const a = rng() * TAU, e = (rng() - .5) * .9, R = 850 + 500 * rng();   // Out in the dark, just beyond sight, so they emerge as the camera turns
     s.far = [CB[0] + Math.cos(a) * Math.cos(e) * R, CB[1] + Math.sin(e) * R * .6, CB[2] + Math.sin(a) * Math.cos(e) * R];
     // Each fish carries a small patch of terminal text
     s.cx = (rng() - .5) * W * .8; s.cy = H * (.06 + .36 * rng());
@@ -157,7 +174,7 @@ export function sinkAt(s, simT, simDive, out) {
 // School: spherical shell orbiting the vertical axis → stretched into a rising vortex → breaches the surface with momentum (cubic Hermite matching exit velocity)
 function schoolAt(s, t, out) {
   const x = c01((t - s.tr) / s.dr), xe = x * x * (3 - 2 * x);
-  const th = s.bth + s.bw * (t - T.FISH0) + 1.4 * s.bw * s.dr * (x * x * x - x * x * x * x / 2);
+  const th = s.bth + s.bw * (t - T.ORB) + 1.4 * s.bw * s.dr * (x * x * x - x * x * x * x / 2);
   const r = s.br * Math.cos(s.bph) * (1 - (s.stay ? .1 : .5) * xe);
   const yb = CB[1] + s.br * Math.sin(s.bph) * (1 - xe) + 26 * Math.sin(1.3 * t + s.bs);
   // Stayers level off 160–420 below the surface and keep circling; leapers breach with full upward speed
@@ -183,8 +200,8 @@ export function pieceAt(s, t, o) {
   if (t < leapT) {
     schoolAt(s, t, P0); schoolAt(s, t + .02, P1);
     dir = [P1[0] - P0[0], P1[1] - P0[1], P1[2] - P0[2]];
-    if (s.school && t < s.ft + 1.9) {
-      const j = ss((t - s.ft) / 1.9), k = eio(j), a = s.far;
+    if (s.school && t < s.ft + 1.5) {
+      const j = ss((t - s.ft) / 1.5), k = eio(j), a = s.far;
       for (let i = 0; i < 3; i++) { dir[i] = (P0[i] - a[i]) * (1 - k) + dir[i] * 50 * k; P0[i] = a[i] + (P0[i] - a[i]) * k; }
       swim = .8 - .35 * j;
     }

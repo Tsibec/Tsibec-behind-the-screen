@@ -52,6 +52,12 @@ export function createSound(ac, out) {
     g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(v, t0 + .008); g.gain.exponentialRampToValueAtTime(.0001, t0 + .09);
     o.connect(g).connect(comp); o.start(t0); o.stop(t0 + .12);
   };
+  // Glassy ping: a soft sine with a faint overtone, panned, for each shard as it turns into a fish
+  const ping = (t0, f, v, pan) => {
+    const g = gain(0), p = ac.createStereoPanner(); p.pan.value = pan; g.connect(p).connect(comp);
+    [[1, 1], [2.76, .25]].forEach(([m, a]) => { const o = ac.createOscillator(); o.frequency.value = f * m; o.connect(gain(a)).connect(g); o.start(t0); o.stop(t0 + .4); });
+    g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(v, t0 + .006); g.gain.exponentialRampToValueAtTime(.0001, t0 + .3);
+  };
   const thump = (t0, f, v, dur) => {
     const o = ac.createOscillator(), g = gain(0); o.frequency.setValueAtTime(f * 1.8, t0); o.frequency.exponentialRampToValueAtTime(f, t0 + .12);
     g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(v, t0 + .01); g.gain.exponentialRampToValueAtTime(.0001, t0 + dur);
@@ -60,6 +66,13 @@ export function createSound(ac, out) {
   const ONE = [
     // Dive into the sea: deep thump + splash
     [ST.SPLASH, n => { thump(n, 55, .55, .7); burst(n, .9, 'lowpass', 1400, .7, .5); }],
+    // Shards turn into fish: a ripple of glass pings spreading out from the nearest, under a soft low bloom
+    [ST.FISH0, n => {
+      thump(n, 70, .16, .9);
+      for (let i = 0; i < 14; i++) { const u = i / 13; ping(n + .7 * Math.pow(u, 1.25) + .02 * Math.random(), 3200 - 1400 * u + 150 * Math.random(), .06 * (1 - .5 * u), (Math.random() * 2 - 1) * (.2 + .7 * u)); }
+    }],
+    // New fish dart past the lens: a soft rush, left and right
+    [ST.DART + .02, n => { burst(n, .55, 'bandpass', 520, .9, .28, -.5); burst(n + .08, .5, 'bandpass', 760, .9, .22, .55); }],
     // School breaches: brighter splash followed by a burst of wingbeats (panned wide, thinning out)
     [ST.BREACH, n => {
       burst(n, .7, 'highpass', 900, .7, .45);
@@ -76,11 +89,13 @@ export function createSound(ac, out) {
       if (last < 0 || t < last - .3) last = t;
       for (const [te, f] of ONE) if (last < te && t >= te) f(n);
       // Underwater bubbles: individual blips rising
-      if (t > ST.SPLASH && t < ST.BREACH && Math.random() < dt * (t < ST.FISH1 ? 9 : 4)) blip(n + Math.random() * .03, 380 + Math.random() * 900, .035 + .03 * Math.random());
+      if (t > ST.SPLASH && t < ST.BREACH && (t < ST.HANG0 - .1 || t > ST.HANG1 + .05) && Math.random() < dt * (t < ST.FISH1 ? 9 : 4)) blip(n + Math.random() * .03, 380 + Math.random() * 900, .035 + .03 * Math.random());
       last = t;
       const live = t < SPU.STOP;
-      set(wG.gain, .5 * bump(t, ST.SPLASH - .05, ST.SPLASH + .25, ST.BREACH - .15, ST.BREACH + .1), n, .05);
-      set(wF.frequency, 300 + 90 * Math.sin(t * 1.3), n, .1);
+      // Time all but stops under water: the sea sinks to a low murmur under a sub hum
+      const hang = bump(t, ST.HANG0 - .15, ST.HANG0 + .05, ST.HANG1, ST.HANG1 + .2);
+      set(wG.gain, .5 * bump(t, ST.SPLASH - .05, ST.SPLASH + .25, ST.BREACH - .15, ST.BREACH + .1) * (1 - .6 * hang), n, .05);
+      set(wF.frequency, (300 + 90 * Math.sin(t * 1.3)) * (1 - .45 * hang), n, .1);
       const air = .5 * bump(t, ST.DIVE, ST.DIVE + .3, ST.SPLASH - .05, ST.SPLASH + .05) + .3 * bump(t, ST.BREACH, ST.BREACH + .2, ST.FLY, ST.END)
         + .5 * bump(t, SK.IN - .5, SK.IN, SK.OUT, SK.OUT + .5) + .2 * bump(t, SK.OUT, SK.VISTA, SPU.RISE0, SPU.RISE0 + .3)
         + .5 * bump(t, SPU.RISE0, SPU.RISE0 + .4, SPU.DARK - .4, SPU.DARK + .1);
@@ -97,7 +112,7 @@ export function createSound(ac, out) {
       set(bed.gain, live ? 1 : 0, n, live ? .02 : .004);
       // Sub drone: enters after hard stop, swells with the black hole, pitches down to silence as time freezes
       // Brief true silence right after the cut, then creeps up from below (much quieter than warp, audible on headphones)
-      const sv = live || t >= T_RES ? 0 : .34 * ss((t - SPU.STOP - .12) / 1.4) * (1 - ss((t - SPU.FALL0 - .2) / (SPU.FREEZE - SPU.FALL0 - .1)));
+      const sv = live ? .13 * bump(t, ST.HANG0 - .15, ST.HANG0 + .1, ST.FISH1 - .2, ST.FISH1 + .4) : t >= T_RES ? 0 : .34 * ss((t - SPU.STOP - .12) / 1.4) * (1 - ss((t - SPU.FALL0 - .2) / (SPU.FREEZE - SPU.FALL0 - .1)));
       set(sG.gain, sv, n, .06);
       const sf = 38 + 10 * ss((t - SPU.APP0) / 1.4) - 26 * ss((t - SPU.FALL0) / (SPU.FREEZE - SPU.FALL0));
       set(sub.frequency, sf, n, .05); set(sub2.frequency, sf * 2, n, .05);
