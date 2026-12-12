@@ -509,7 +509,9 @@ void main(){
     if (air) {
       // Grazing sheen. While the skimmers regroup overhead (11.75–12.35) most wings are seen edge-on, and the sheen lit them whole
       // into a heap of pale sticks; dim it there so the flock reads as dark birds against the glow, as it does from 12.35 on
-      float sk = smoothstep(11.72, 11.86, uCk.x) * (1. - smoothstep(12.26, 12.35, uCk.x)) * step(.001, uWing);
+      // The same goes for the column of new birds climbing at eye level right after the breach, held on into the regroup so the sheen never flares between them
+      float sk = max(smoothstep(11.72, 11.86, uCk.x) * (1. - smoothstep(12.26, 12.35, uCk.x)),
+        .85 * smoothstep(10.78, 10.92, uCk.x) * (1. - smoothstep(11.8, 11.9, uCk.x))) * step(.001, uWing);
       fc = col * .05 + env * F * .12 + (Lc * pow(rl, 160.) * 3.
         + SUNC * uGlow * pow(max(dot(-V, uSunA), 0.), 4.) * pow(1. - ndv, 6.) * 1.6 * (1. - .95 * sk)) * (1. - .9 * uIn * (1. - min(uTear * 3., 1.)));
       // Backlit feather edges: light comes through the thin outline in gold when the bird is between camera and sun.
