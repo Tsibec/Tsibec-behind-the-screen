@@ -357,12 +357,13 @@ void main(){
 
 const SHARD_VS = `
 attribute vec3 aDstL; attribute vec3 aBirdL; attribute vec3 aNS; attribute vec3 aND; attribute vec2 aUvS; attribute vec2 aUvD; attribute vec2 aEF; attribute float aId; attribute vec3 aCK; varying vec3 vCK;
-uniform highp sampler2D uState; uniform float uWing;
+uniform highp sampler2D uState; uniform float uWing; uniform float uLead; varying float vLead;
 varying vec3 vN; varying vec3 vW; varying vec2 vUvS; varying vec2 vUvD; varying vec2 vEF; varying vec4 vFx; varying vec2 vHeat; varying float vFish;
 varying vec2 vLoc; varying vec3 vAx; varying vec3 vAy;
 vec3 qrot(vec4 q, vec3 v){ return v + 2. * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 void main(){
   int id = int(aId + .5);
+  vLead = id == int(uLead + .5) ? 1. : 0.;
   vec4 s0 = texelFetch(uState, ivec2(id, 0), 0);
   vec4 q = texelFetch(uState, ivec2(id, 1), 0);
   vFx = texelFetch(uState, ivec2(id, 2), 0);
@@ -414,7 +415,7 @@ float txtBox(vec4 r){
   float mx = .012, my = r.w * .6;
   return smoothstep(r.x - mx, r.x, uv.x) * (1. - smoothstep(r.y, r.y + mx, uv.x)) * (1. - smoothstep(r.w, r.w + my, abs(uv.y - r.z)));
 }
-varying vec3 vN; varying vec3 vW; varying vec2 vUvS; varying vec2 vUvD; varying vec2 vEF; varying vec4 vFx; varying vec2 vHeat; varying float vFish; varying vec3 vCK; uniform float uWing;
+varying vec3 vN; varying vec3 vW; varying vec2 vUvS; varying vec2 vUvD; varying vec2 vEF; varying vec4 vFx; varying vec2 vHeat; varying float vFish; varying vec3 vCK; uniform float uWing; varying float vLead;
 varying vec2 vLoc; varying vec3 vAx; varying vec3 vAy;
 vec3 lin(vec3 c){ return pow(c, vec3(2.2)); }
 float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -556,6 +557,8 @@ void main(){
       // The same goes for the column of new birds climbing at eye level right after the breach, held on into the regroup so the sheen never flares between them
       float sk = max(smoothstep(11.72, 11.86, uCk.x) * (1. - smoothstep(12.26, 12.35, uCk.x)),
         .85 * smoothstep(10.78, 10.92, uCk.x) * (1. - smoothstep(11.8, 11.9, uCk.x))) * step(.001, uWing);
+      // The new bird itself, big in the middle of the frame, banks across the sun from 10.5 and the sheen turned it white there; it stays a dark bird with a gold rim
+      sk = max(sk, .85 * vLead * smoothstep(10.44, 10.54, uCk.x) * (1. - smoothstep(11.8, 11.9, uCk.x)) * step(.001, uWing));
       // Even dimmed, the sky mirrored in the glass and the sheen (both far brighter than the glow behind) left the near birds
       // crossing the lens as pale grey sticks (11.5–11.9), so in this window they go fully: dark birds, a glint, a gold rim
       float sd = 1. - min(sk / .85, 1.);
@@ -850,7 +853,7 @@ if (renderer) {
   const blank = new THREE.DataTexture(new Uint8Array([38, 38, 36, 255]), 1, 1); blank.needsUpdate = true;
   stateTex = new THREE.DataTexture(new Float32Array(20), 1, 5, THREE.RGBAFormat, THREE.FloatType); stateTex.needsUpdate = true;
   shardMat = new THREE.ShaderMaterial({
-    uniforms: { ...sea.U, uCk: { value: new THREE.Vector2(0, 0) }, uState: { value: stateTex }, uTerm: { value: blank }, uAtlas: { value: atlasTex }, uStarW: { value: new THREE.Vector3(0, 0, -380) }, uIgnite: { value: 0 }, uSeaOn: { value: 0 }, uWing: { value: 0 }, uPxK: { value: DPR / RS }, uTxtA: { value: new THREE.Vector4(0, 0, 0, 0) }, uTxtB: { value: new THREE.Vector4(0, 0, 0, 0) } },
+    uniforms: { ...sea.U, uCk: { value: new THREE.Vector2(0, 0) }, uState: { value: stateTex }, uTerm: { value: blank }, uAtlas: { value: atlasTex }, uStarW: { value: new THREE.Vector3(0, 0, -380) }, uIgnite: { value: 0 }, uSeaOn: { value: 0 }, uWing: { value: 0 }, uLead: { value: -1 }, uPxK: { value: DPR / RS }, uTxtA: { value: new THREE.Vector4(0, 0, 0, 0) }, uTxtB: { value: new THREE.Vector4(0, 0, 0, 0) } },
     vertexShader: SHARD_VS, fragmentShader: SHARD_FS, side: THREE.DoubleSide,
   });
   shardMesh = new THREE.Mesh(new THREE.BufferGeometry(), shardMat); shardMesh.frustumCulled = false; scene.add(shardMesh);
@@ -1045,6 +1048,7 @@ function buildIntro(P) {
   school.forEach(s => { s.srcR = s.dstR = outl(FISH, s.hl); s.birdR = outl(BIRD, s.hl * 1.2); s.scx = s.dcx = FISH_CX * s.hl; s.dx = s.cx; s.dy = s.cy; });
   shards = shards.concat(school);
   leadS = shards.find(s => s.lead) || null;
+  shardMat.uniforms.uLead.value = leadS ? shards.indexOf(leadS) : -1;
   aimBurst(P, freezeAt >= 0);
   planSky(shards, mulberry32(5), SK.S0 - simAt(SK.S0));
   planSkim(mulberry32(9));

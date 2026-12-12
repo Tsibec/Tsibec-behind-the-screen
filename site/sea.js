@@ -261,7 +261,13 @@ function leapV(s, leapT) {
   schoolAt(s, leapT, P0); schoolAt(s, leapT - .02, P1);
   // Pull in toward the line to the sun instead of fanning out left and right, so the flock rises as one column in the middle of the frame
   const lo = (P0[0] - CB[0]) * LAT[0] + (P0[2] - CB[2]) * LAT[2];
-  const fw = 150 + 260 * ((s.sw * 3.1) % 1), sd = -.45 * lo + 160 * (((s.sw * 7.3) % 1) - .5);
+  const fw = 150 + 260 * ((s.sw * 3.1) % 1);
+  let sd = -.45 * lo + 160 * (((s.sw * 7.3) % 1) - .5);
+  // ...except the first ones out (the first fifth or so, by fish time ~10.3), right after the new bird: they rose straight up under it as one heap.
+  // They fan out to both sides of it instead (the lead hangs 60 left of the sun line), so the bird holds the middle of the frame alone
+  // and the flock opens around it; the rest still close into the column
+  const e = 1 - ss((leapT - 10.16) / .25), off = lo + 60;
+  if (e > 0) sd += ((Math.abs(off) > 30 ? Math.sign(off) : ((s.sw * 5.3) % 1 < .5 ? -1 : 1)) * (520 + 420 * ((s.sw * 7.3) % 1)) - sd) * e;
   return [(P0[0] - P1[0]) * 2 + HDIR.x * fw + LAT[0] * sd, (P0[2] - P1[2]) * 2 + HDIR.z * fw + LAT[2] * sd];
 }
 // ———— Lead fish ————
