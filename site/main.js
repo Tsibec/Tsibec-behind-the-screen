@@ -1275,14 +1275,14 @@ function shardAt(s, t, out, sim = simT) {
 }
 // Fish born from a shard: hovers where it folded, darts out from the cluster toward and past the camera with the others at 5.4 s,
 // then curves away to its slot in the school (blend weight in po.j)
-const dartT = s => ST.DART + .08 * (s.ft - ST.FISH0);
+const dartT = s => ST.DART + .08 * (s.fo ?? s.ft - ST.FISH0);
 function fishPos(s, t, out) {
   shardAt(s, Math.min(t, dartT(s)), out);
   s.hx = out[0]; s.hy = out[1];
   const x = t - dartT(s);
   if (x > 0) {
     // Burst open like a flower: outward across the frame, the nearest ones straight at the lens, grazing past it
-    const c = cloudAt(t), rx = s.hx - c[0], ry = s.hy - c[1] + 110, r = Math.hypot(rx, ry) || 1, near = s.ft < ST.FISH0 + .12 ? 1 : 0;
+    const c = cloudAt(t), rx = s.hx - c[0], ry = s.hy - c[1] + 110, r = Math.hypot(rx, ry) || 1, near = (s.fo ?? s.ft - ST.FISH0) < .12 ? 1 : 0;
     const d = nrm3(near ? [rx / r * .35 + DCAM[0], ry / r * .35 + DCAM[1], DCAM[2]] : [rx / r + DCAM[0] * .45, ry / r + DCAM[1] * .45, DCAM[2] * .45]);
     const v = (near ? 900 : 380) + 150 * ((s.sw * 2.9) % 1), L = v * (x < .25 ? x * x / .5 : x - .125);
     for (let k = 0; k < 3; k++) out[k] += d[k] * L;
@@ -1673,15 +1673,17 @@ function updateShards(t) {
       // Sea light bleeds through cracks; flares on the second knock before fading
       glow = s.cl * ck * (t > T_HOLD + .01 ? 1.8 : 1) * (1 - smooth01((t - T_BURST - .1) / .45));
       // Rim lights up just before the shard folds into a fish
-      glow += 2.3 * smooth01((t - s.ft + .12) / .12);
+      glow += (s.first ? 3.2 : 2.3) * smooth01((t - s.ft + .12) / .12);
     } else {
-      m = smooth01((t - s.ft) / (s.gq ? .32 : .6));
+      m = smooth01((t - s.ft) / (s.gq && !s.first ? .32 : .6));
       fishAt(s, t + brD(s, t), hp, hq);
       q = m < 1 ? qSlerp(shardAt(s, Math.min(t, s.ft + .6), v3s), hq, m) : hq.slice();
-      glow = 2.3 * (1 - smooth01((t - s.ft - .2) / .35));
+      glow = s.first ? 3.2 * (1 - smooth01((t - s.ft - .45) / .4)) : 2.3 * (1 - smooth01((t - s.ft - .2) / .35));
     }
     const eye = m > 0 ? smooth01((t - s.ft - .48) / .06) * (1 - smooth01((t - s.ft - .58) / .22)) : 0;
-    writeState(i, hp[0], hp[1], hp[2], m, q, 0, glow, flashAt(s, t, hp, q) + ringFlash(hp, t), 0, 1, 0, eye, m > 0 ? po.bird || 0 : 0);
+    // The first piece to change is drawn larger while it changes alone, back to its size before the dart
+    const hs = s.first ? 1 + .45 * smooth01((t - s.ft + .15) / .25) * (1 - smooth01((t - s.ft - .75) / .35)) : 1;
+    writeState(i, hp[0], hp[1], hp[2], m, q, 0, glow, flashAt(s, t, hp, q) + ringFlash(hp, t), 0, hs, 0, eye, m > 0 ? po.bird || 0 : 0);
     // Tail flick once the fold completes (one big stroke as the tail opens), harder swimming on the dart, then the school's own rhythm
     const fl = m > 0 ? m * (.45 + 2.2 * smooth01((t - s.ft - .5) / .08) * (1 - smooth01((t - s.ft - .62) / .3)) + .5 * smooth01((t - dartT(s)) / .15) * (1 - po.j)) : 0;
     writeFx(i, m > 0 ? fl + (po.swim - fl) * po.j : 0, m > 0 ? po.ph : 0, m > 0 ? po.flap * po.j : 0, s.hl);

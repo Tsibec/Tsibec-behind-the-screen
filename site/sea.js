@@ -159,11 +159,23 @@ export function planSea(shards, rng, P, W, H, nSchool) {
     s.hl = Math.max(14, Math.min(58, Math.sqrt(s.area) * .62));
     s.fj = rng();   // Same draw order as before, so the school and the breach stay as they were
   });
-  // Morph wave: starts at the shard nearest the camera in the middle of the cluster and spreads outward ring by ring
+  // Morph wave: starts at one piece the eye can follow and spreads outward ring by ring from it. The piece nearest the camera in the middle of the cluster
+  // was often one of the smallest and lost among the rest, so it is the one nearest the middle of the frame among the bigger ones (not the very biggest, the lead fish to be).
+  // It changes alone first, over the last .3 s of the hover in the light shaft (4.3–4.9, drawn larger and brighter), and the wave follows from 4.8,
+  // a little quicker, to end where it did. fo: each piece's old offset in the wave, which still sets its dart (and who darts at the lens)
   const my = shards.reduce((a, s) => a + s.oy, 0) / (shards.length || 1);
-  const o0 = shards.reduce((b, s) => (Math.hypot(s.ox, s.oy - my) - .4 * s.oz < Math.hypot(b.ox, b.oy - my) - .4 * b.oz ? s : b), shards[0] || {});
+  const hs = shards.map(s => s.hl).sort((a, b) => a - b), hMin = Math.max(20, hs[Math.floor(hs.length * .6)] || 0), hMax = hs[hs.length - 1];
+  const pool = shards.filter(s => s.hl >= hMin && s.hl < hMax), Pl = pool.length ? pool : shards;
+  // Where each piece hangs on screen at 4.45 (its slot round the cluster, seen from the camera then): the one nearest the middle of the frame
+  const [cp, cl] = seaCam(4.45), C = cloudAt(4.45), F = nrm([cl[0] - cp[0], cl[1] - cp[1], cl[2] - cp[2]]), R = nrm(cross(F, [0, 1, 0])), Uv = cross(R, F);
+  const mid = s => { const d = [C[0] + s.ox - cp[0], C[1] + s.oy - cp[1], C[2] + s.oz - cp[2]], z = Math.max(dot(d, F), 1); return Math.hypot(dot(d, R) / z * H / W, dot(d, Uv) / z); };
+  const o0 = Pl.reduce((b, s) => (mid(s) < mid(b) ? s : b), Pl[0] || {});
   const wd = shards.map(s => Math.hypot(s.ox - o0.ox, s.oy - o0.oy, (s.oz - o0.oz) * .6)), wm = Math.max(...wd, 1);
-  shards.forEach((s, i) => { s.ft = T.FISH0 + .7 * Math.pow(wd[i] / wm, .8) + .04 * s.fj; });
+  shards.forEach((s, i) => {
+    const w = Math.pow(wd[i] / wm, .8);
+    s.fo = .7 * w + .04 * s.fj; s.first = s === o0;
+    s.ft = s.first ? T.FISH0 - .3 : T.FISH0 + .2 + .5 * w + .04 * s.fj;
+  });
   const school = [];
   for (let k = 0; k < nSchool; k++) {
     const s = { school: true, hl: 13 + 12 * rng() * rng(), ft: T.DART - .1 + .4 * rng(), tile: -1, stay: rng() < .7 };
