@@ -242,9 +242,11 @@ const toEarth = (d, th, out) => {
   const fh = new THREE.Vector3(SUNA.x, 0, SUNA.z).normalize(), side = new THREE.Vector3(-fh.z, 0, fh.x);
   const d = side.clone().addScaledVector(fh, -.12).add(new THREE.Vector3(0, .3, 0)).normalize(), e = new THREE.Vector3();
   toEarth(d, limbTilt(MT), e);
-  MOON.set(e.x * .34, 1 + altAt(MT) + e.y * .34, e.z * .34, .27);
+  MOON.set(e.x, 1 + altAt(MT), e.z, e.y);
 }
-const moonAt = out => out.copy(MOON);
+// Pulling away, everything near the Earth closes in on its disc, so a Moon left where we passed it ends up as a dark blot on the globe.
+// After its close pass it drifts outward (.34 → 1.6 radii off the line we leave along), so once whole in frame it hangs on black sky beside the Earth
+const moonAt = (out, t) => { const k = .34 + 1.26 * ss((t - MT - .12) / .45); return out.set(MOON.x * k, MOON.y + MOON.w * k, MOON.z * k, .27); };
 // Young stars flashing past in the nebula: start time, screen angle, brightness
 const STF = [[U.NEB0 + .22, 2.3, 1], [U.NEB0 + .58, -.5, .8], [U.NEB0 + .9, 1.0, 1.1]];
 export const starFlashes = STF;
@@ -314,7 +316,7 @@ export function createSpace(scene, W, DPR) {
       Un.uE.value = ss((t - U.RISE0 - .1) / .35) * (1 - ss((t - U.WARP0 - .05) / .15));
       // Leaving Earth: the ground lighting turns from the sunrise sweep to the true day/night of a globe; the Moon (fixed in Earth's frame) slides in from the right as we pass it
       Un.uG.value = ss((t - U.IGN1 + .05) / .35);
-      moonAt(Un.uMoon.value);
+      moonAt(Un.uMoon.value, t);
       // Dusk edge moves out geometrically (most of the screen is ground close below), so the shadow is seen running from the frame bottom to the horizon
       // Sunrise runs back the same way, geometrically from the horizon in toward the frame bottom (1.2 → .03 over .3 s), then the last of the ground below lights up
       const xs = ss((t - U.SUNUP) / .3);
