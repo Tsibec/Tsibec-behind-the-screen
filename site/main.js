@@ -1339,6 +1339,10 @@ function bankQ(Pm, P, Pq, dt, bird, pitch = 0) {
 function skimPass(t) {
   if (t <= SKIM[0] || t >= SKIM[1]) return;
   const a = stateArr;
+  // 11.65–12.1 the birds pull up over the lens and climb away almost straight along the line of sight, and the nose-up flare only
+  // lines them up with it more, so about half of the near ones were edge-on blades (a thorny tangle across the top of the frame,
+  // worst on a wide screen). Part of the way, each turns its wings to face the camera, nose along its motion on screen
+  const cp = seaCam(t, null)[0], rk = .7 * smooth01((t - 11.62) / .12) * (1 - smooth01((t - 11.95) / .2));
   for (const k of skimmers) {
     if (t <= k.ts[0]) continue;
     const wq = smooth01((t - k.ts[0]) / .12) * (1 - smooth01((t - SKIM[1] + .25) / .25));
@@ -1350,7 +1354,16 @@ function skimPass(t) {
       // lens a few degrees off its wing plane, so all ~300 read as edge-on sticks, a heap of brown splinters over the sun. They flare
       // nose-up as they pull up and brake into the flock, which turns their spread wings toward the lens
       const fl = (.32 + .3 * smooth01((t - 11.6) / .18)) * smooth01((t - 11.28) / .15) * (1 - smooth01((t - 12.12) / .2));
-      const q0 = [a[o], a[o + 1], a[o + 2], a[o + 3]], qf = bankQ(skM, skP, skQ, .02, a[(3 * N + k.i) * 4 + 3], fl);
+      const q0 = [a[o], a[o + 1], a[o + 2], a[o + 3]];
+      let qf = bankQ(skM, skP, skQ, .02, a[(3 * N + k.i) * 4 + 3], fl);
+      if (rk > 0) {
+        const V = nrm3([cp[0] - skP[0], cp[1] - skP[1], cp[2] - skP[2]]), f = nrm3([skQ[0] - skM[0], skQ[1] - skM[1], skQ[2] - skM[2]]);
+        // Heading on screen: the motion with the line of sight taken out, steadied by world up (a bird flying straight away reads as nose up)
+        const fv = f[0] * V[0] + f[1] * V[1] + f[2] * V[2], uv = V[1], F = [0, 1, 2].map(c => f[c] - V[c] * fv + .35 * ((c == 1 ? 1 : 0) - V[c] * uv));
+        // Keep the side of the bird that faced the lens (belly or back) facing it
+        const [x, y, z, w] = qf, n = [2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)], sg = n[0] * V[0] + n[1] * V[1] + n[2] * V[2] < 0 ? -1 : 1;
+        qf = qSlerp(qf, headQ(F, V.map(c => c * sg), 1), rk);
+      }
       const q = qSlerp(q0, qf, wq); a[o] = q[0]; a[o + 1] = q[1]; a[o + 2] = q[2]; a[o + 3] = q[3];
       // Beat hard on the rush and the pull-up
       const f = (4 * N + k.i) * 4 + 2; a[f] = Math.max(a[f], .9 * wq * smooth01((t - 11.15) / .2) * (.4 + .6 * smooth01((t - k.tb + .3) / .15) * (1 - smooth01((t - k.tb - .1) / .3))));
