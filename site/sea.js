@@ -230,12 +230,14 @@ function vortex(s, t, out) {
 const schoolV = (s, t, out) => { const x = schoolAt(s, t, out); vortex(s, t, out); return x; };
 // The ring's flash: as it turns head-up, a silver wave runs both ways round it from the sun side
 const AS = Math.atan2(HDIR.z, HDIR.x);
+// Angle round the ring from the sun side (0…π), and the moment the turn reaches that spot
+const ringD = p => { const d = Math.atan2(p[2] - CB[2], p[0] - CB[0]) - AS; return Math.abs(Math.atan2(Math.sin(d), Math.cos(d))); };
+const ringLag = d => .28 * d / Math.PI;
 export function ringFlash(p, t) {
-  if (t < 6.95 || t > 7.6) return 0;
-  let d = Math.atan2(p[2] - CB[2], p[0] - CB[0]) - AS;
-  d = Math.abs(Math.atan2(Math.sin(d), Math.cos(d)));
+  if (t < 6.95 || t > 7.85) return 0;
+  const d = ringD(p), dl = ringLag(d);
   const sw = Math.PI * ss((t - VX.TURN) / .3);
-  return 2 * Math.exp(-Math.pow((d - sw) / .55, 2)) * bmp(t, VX.TURN - .04, VX.TURN + .02, 7.32, 7.5) + .6 * bmp(t, VX.TURN, VX.TURN + .06, 7.2, 7.5);
+  return 2 * Math.exp(-Math.pow((d - sw) / .55, 2)) * bmp(t, VX.TURN - .04, VX.TURN + .02, 7.32, 7.5) + .6 * bmp(t, VX.TURN + dl, VX.TURN + .06 + dl, 7.2 + dl, 7.5 + dl);
 }
 
 // School: spherical shell orbiting the vertical axis → stretched into a rising vortex → breaches the surface with momentum (cubic Hermite matching exit velocity)
@@ -326,8 +328,9 @@ export function pieceAt(s, tr, o) {
   if (t < leapT) {
     schoolV(s, t, P0); schoolV(s, t + .02, P1);
     dir = [P1[0] - P0[0], P1[1] - P0[1], P1[2] - P0[2]];
-    // The whole ring turns head-up at once
-    const hu = bmp(t, VX.TURN - .04, VX.TURN + .1, 7.28, 7.55);
+    // The ring turns head-up as the wave reaches each fish, from the sun side round both ways (a touch of its own timing too)
+    const dl = t > 6.9 && t < 7.95 ? ringLag(ringD(P0)) + .04 * ((s.sw * 3.7) % 1) : 0;
+    const hu = bmp(t, VX.TURN - .04 + dl, VX.TURN + .1 + dl, 7.28 + dl, 7.55 + dl);
     if (hu > 0) dir[1] += Math.hypot(dir[0], dir[1], dir[2]) * 2.4 * hu;
     if (s.school && t < s.ft + 1.5) {
       const j = ss((t - s.ft) / 1.5), k = eio(j), a = s.far;
@@ -408,7 +411,7 @@ export function buildBubbles(shards, P, simAt, rng, fish, trail = []) {
   const t2 = T.DIVE + .5, s2 = simAt(t2), F = [];
   fish.forEach(s => {
     if (s.stay) return;
-    const lt = s.tr + s.dr, st = s2 + lt - t2;
+    const lt = s.tr + s.dr, st = s2 + (s.ltv ?? lt) - t2;
     if (s.lead) {
       // Lead fish, right by the lens: a big crown of backlit drops and a tall column; they hang in the air with it while time slows
       const vb = lv3(...LEAD_V);

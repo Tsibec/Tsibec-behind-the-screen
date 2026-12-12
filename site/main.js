@@ -668,7 +668,7 @@ const PACE_E = .1, pace2 = t => PACE2.reduce((r, [a, b, k]) => r - (1 - k) * smo
 // Pacing: story-time stretches played slower in real time so fast beats can be seen (all cue times stay in story time).
 // Rows are [start, end, rate]; the rate eases in over .16 s centred on start and back out over .16 s centred on end.
 // First half (to 12.35): the dive, shards turning into fish, the new fish rushing out, the lead fish breaking the surface, the school bursting out as birds, the birds past the lens
-const PACE = [[2, 2.5, .5], [4.5, 5.42, .5], [5.42, 6.2, .6], [9.6, 10.05, .4], [10.5, 11.5, .5], [11.5, 12.1, .6]];
+const PACE = [[2, 2.5, .5], [4.5, 5.42, .5], [5.42, 6.2, .6], [7.0, 7.4, .7], [9.6, 10.05, .4], [10.5, 11.5, .5], [11.5, 12.1, .6]];
 const PACE_R = .16;
 const paceAt = t => { let k = 1; for (const [a, b, r] of PACE) k *= 1 - (1 - r) * smooth01((t - a) / PACE_R + .5) * (1 - smooth01((t - b) / PACE_R + .5)); return k; };
 // Real seconds the intro takes to play story time a → a + d
@@ -947,6 +947,7 @@ function aimBurst(P) {
   planCam(P);
   planDrop(mulberry32(13));
   planGust(mulberry32(17));
+  planBreach();
   sea.setBubbles(buildBubbles(shards.filter(s => !s.school), P, simAt, mulberry32(3), shards, dropTrail()));
 }
 // Molten gold drops (also sparks): 1–2 per bird, placed near its spot on ✻. They ignite as the bird burns, warp with ✻, and hover before the black hole;
@@ -1330,6 +1331,10 @@ function planGust(rng) {
   rows.forEach((r, n) => {
     const a = rng(), b = rng(), c = rng(), d = rng(), e = rng();
     const g = { s: r.s, i: shards.indexOf(r.s), d0: Math.hypot(r.p0[0] - S0[0], r.p0[1] - S0[1], r.p0[2] - S0[2]) / R };
+    // Each fish's own turn time, flash strength and aim (derived from the draws above so later planners keep their numbers)
+    const h1 = (a * 7.31 + e * 3.17) % 1, h2 = (b * 5.13 + d * 9.71) % 1;
+    g.fa = .4 + .6 * h1; g.aim = [(h1 - .5) * 260, (h2 - .5) * 200, ((h1 + h2) % 1 - .5) * 220];
+    g.tw = n < 8 ? .015 * n : 0;
     if (n < 8) {
       // Swims across just in front of the lens, side on and whole in the frame (a close fish head-on reads only as a glass slab):
       // swings round to cross at tA, 190–270 ahead, gone off the side 0.3 s later, then swims round back into the school
@@ -1339,7 +1344,7 @@ function planGust(rng) {
       g.near = hermPath([t0, tA, tA + .3, t1], [r.p0, pA, pB, r.p1], r.v0, r.v1);
       g.near.ms[1] = [0, 1, 2].map(k => rA[k] * side * (560 + 160 * d) - fA[k] * 180);
     } else {
-      g.lag = .34 * g.d0 + .05 * a;
+      g.lag = .34 * g.d0 + .05 * a; g.tw = Math.max(0, g.lag - .05 + .03 * (h2 - .5));
       g.rel = [0, 1, 2].map(k => r.p0[k] - S0[k]);
       const th = TAU * b, ph = Math.acos(2 * c - 1), rr = 14 + 44 * Math.sqrt(d);
       g.tight = [rr * Math.sin(ph) * Math.cos(th), rr * Math.sin(ph) * Math.sin(th) * .7, rr * Math.cos(ph)];
@@ -1356,6 +1361,29 @@ function gustPos(g, t, base, out) {
   for (let c = 0; c < 3; c++) out[c] = base[c] + (gS[c] + g.rel[c] * (1 - k) + g.tight[c] * k - base[c]) * w;
   return out;
 }
+// Breach order (10.3–10.87): the school leaves the water from the middle of the column outward instead of in one random burst.
+// Each leaper runs a little ahead of or behind its own clock (at most 0.1 s), fading back to it before the birds are
+// re-planned at 10.88, so the paths, the sky and everything from 10.87 on are untouched. Its spray follows the new moment
+const brEnv = t => smooth01((t - 10.3) / .1) * (1 - smooth01((t - 10.64) / .23));
+const brD = (s, t) => (s.bd ? s.bd * brEnv(t) : 0);
+function planBreach() {
+  const L = shards.filter(s => !s.stay && !s.lead), o = {};
+  if (!L.length) return;
+  const story = f => { let a = 10, b = 11.3; for (let k = 0; k < 40; k++) { const m = (a + b) / 2; if (fishW(m) < f) a = m; else b = m; } return (a + b) / 2; };
+  const rows = L.map(s => { const ls = story(s.tr + s.dr); pieceAt(s, ls, o); return { s, ls, x: o.x, z: o.z }; });
+  const cx = rows.reduce((a, r) => a + r.x, 0) / rows.length, cz = rows.reduce((a, r) => a + r.z, 0) / rows.length;
+  const lo = Math.min(...rows.map(r => r.ls)), span = Math.max(...rows.map(r => r.ls)) - lo;
+  rows.forEach(r => { r.d = Math.hypot(r.x - cx, r.z - cz) * (.85 + .3 * ((r.s.sw * 6.1) % 1)); });
+  rows.sort((a, b) => a.d - b.d);
+  rows.forEach((r, n) => {
+    const want = lo + span * n / Math.max(1, rows.length - 1);
+    r.s.bd = Math.max(-.1, Math.min(.1, r.ls - want));
+    // When the fish now actually leaves the water (solve t + bd·env(t) = its own leap), for its spray
+    let a = 10, b = 11.3;
+    for (let k = 0; k < 40; k++) { const m = (a + b) / 2; if (m + r.s.bd * brEnv(m) < r.ls) a = m; else b = m; }
+    r.s.ltv = fishW((a + b) / 2);
+  });
+}
 function gustPass(t) {
   if (t <= GUST[0] || t >= GUST[1] || !gust.length) return;
   const a = stateArr, cp = camera.position, wq = smooth01((t - GUST[0]) / .06) * (1 - smooth01((t - GUST[1] + .2) / .2));
@@ -1370,14 +1398,16 @@ function gustPass(t) {
     let dir = [gB[0] - gA[0], gB[1] - gA[1], gB[2] - gA[2]];
     // The turn: before it moves off, each fish swings its nose round to the lens
     const tl = 1 - smooth01((t - GUST[0] - (g.lag || 0) - .02) / .06);
-    if (tl > 0 && !g.near) dir = [dir[0] + (cp.x - gA[0]) * .02 * tl, dir[1] + (cp.y - gA[1]) * .02 * tl, dir[2] + (cp.z - gA[2]) * .02 * tl];
-    if (Math.hypot(...dir) > 1e-3) {
-      const q0 = [a[o], a[o + 1], a[o + 2], a[o + 3]], q = qSlerp(q0, headQ(dir, [0, 1, 0], 0), wq);
+    if (tl > 0 && !g.near) dir = [dir[0] + (cp.x + g.aim[0] - gA[0]) * .02 * tl, dir[1] + (cp.y + g.aim[1] - gA[1]) * .02 * tl, dir[2] + (cp.z + g.aim[2] - gA[2]) * .02 * tl];
+    // Each fish swings round at its own moment, rippling out from the middle instead of the whole school snapping together
+    const wqi = wq * smooth01((t - GUST[0] - g.tw) / .12);
+    if (Math.hypot(...dir) > 1e-3 && wqi > 0) {
+      const q0 = [a[o], a[o + 1], a[o + 2], a[o + 3]], q = qSlerp(q0, headQ(dir, [0, 1, 0], 0), wqi);
       a[o] = q[0]; a[o + 1] = q[1]; a[o + 2] = q[2]; a[o + 3] = q[3];
     }
     // Silver flash running out from the middle as they bank (two rings), and the near ones kick hard as they pass
     const fl = 1.7 * Math.exp(-Math.pow((t - 5.42 - .22 * g.d0) / .05, 2)) + .8 * Math.exp(-Math.pow((t - 5.56 - .22 * g.d0) / .05, 2));
-    const f = (2 * N + g.i) * 4 + 2; a[f] = Math.max(a[f], fl * wq);
+    const f = (2 * N + g.i) * 4 + 2; a[f] = Math.max(a[f], fl * wq * g.fa);
     if (g.near) { const x = (4 * N + g.i) * 4; a[x] = Math.max(a[x], 1.6 * wq); }
   }
 }
@@ -1398,7 +1428,7 @@ function updateShards(t) {
     }
     if (s.school) {
       if (t < s.ft - .05) { writeState(i, 0, -9e4, 0, 1, Q0, 0, 0, 0, 0, 0); continue; }
-      pieceAt(s, t, po);
+      pieceAt(s, t + brD(s, t), po);
       writeState(i, po.x, po.y, po.z, 1, po.q, 0, 0, ringFlash([po.x, po.y, po.z], t), 0, smooth01((t - s.ft) / .5), 0, 0, po.bird);
       writeFx(i, po.swim, po.ph, po.flap, s.hl);
       continue;
@@ -1418,7 +1448,7 @@ function updateShards(t) {
       glow += 2.3 * smooth01((t - s.ft + .12) / .12);
     } else {
       m = smooth01((t - s.ft) / .6);
-      fishAt(s, t, hp, hq);
+      fishAt(s, t + brD(s, t), hp, hq);
       q = qSlerp(shardAt(s, Math.min(t, s.ft + .6), v3s), hq, m);
       glow = 2.3 * (1 - smooth01((t - s.ft - .2) / .35));
     }
@@ -1541,12 +1571,13 @@ function updateIntro(live) {
   U.uGlow.value = t < T_BURST + .03 ? .5 : .55 + .45 * Math.min(ignite, 1.75);
   // Glass rain in the light (3.2–4.6): the water round the cluster sinks to deep blue (the window overhead stays bright), one hard shaft
   // drops through the middle at 3.4 and drifts slowly across it, so the panes flash as they cross; all back to before by 4.6
-  const dk = smooth01((t - 3.2) / .2) * (1 - smooth01((t - 4.3) / .3)), bk = smooth01((t - 3.36) / .05) * (1 - smooth01((t - 4.3) / .3));
+  // The shaft leaves by sliding off the cluster and narrowing, so panes go dark one after another instead of all at once
+  const dk = smooth01((t - 3.2) / .2) * (1 - smooth01((t - 4.35) / .4)), bk = smooth01((t - 3.36) / .05) * (1 - smooth01((t - 4.45) / .3));
   U.uGlow.value *= 1 - .72 * dk;
   if (bk > 0) {
-    const c = cloudAt(t), dn = smooth01((t - 3.36) / .16);
-    U.uBeamP.value.set(c[0] - 55 + 110 * smooth01((t - 3.4) / .9), c[1] + 520 - 700 * dn, c[2] + 40);
-    U.uBeamD.value.set(BEAM_L[0], BEAM_L[1], BEAM_L[2], 46);
+    const c = cloudAt(t), dn = smooth01((t - 3.36) / .16), lv = smooth01((t - 4.3) / .45);
+    U.uBeamP.value.set(c[0] - 55 + 110 * smooth01((t - 3.4) / .9) + 230 * lv, c[1] + 520 - 700 * dn, c[2] + 40);
+    U.uBeamD.value.set(BEAM_L[0], BEAM_L[1], BEAM_L[2], 46 * (1 - .5 * smooth01((t - 4.35) / .4)));
     U.uBeamF.value = 40 + 560 * smooth01((t - 3.45) / .35);
   }
   U.uBeamP.value.w = bk;
