@@ -364,7 +364,8 @@ export function createSpace(scene, W, DPR) {
       const su = sparkMat.uniforms;
       su.uPx.value = v2.y / 2 / Math.tan(camera.fov * Math.PI / 360); su.uT.value = tauAt(t);
       // Boost fades before the stop so the ✻ lands on the hard cut at the same brightness it hovers at
-      su.uBoost.value = 1.2 * v * (1 - ss((t - U.STOP + .25) / .25));
+      // The boost starts on the journey out, not at warp: after ignition the far ✻'s sparks were specks no brighter than the stars around it, so on a phone it all but vanished over Earth and the Moon
+      su.uBoost.value = Math.max(.9 * ss((t - U.IGN1 + .05) / .3), 1.2 * v) * (1 - ss((t - U.STOP + .25) / .25));
       su.uTail.value = ss((t - U.WARP0 - .03) / .12) * (1 - ss((t - U.STOP + .28) / .22));
       su.uSub.value = ss((t - U.FALL0) / .3);
       su.uRed.value = .9 * ss((t - U.FALL0) / .2);   // per-spark redness (aHeat) is set in main.js: tips first, heart last
