@@ -166,7 +166,13 @@ bool pixAbove(){
   return lensDl(gl_FragCoord.xy / uRes * 2. - 1.) > 0.;
 }
 // Attenuate objects through water (or air) to camera by distance; clip underwater objects from the air half of the frame and vice versa
-bool seaClip(vec3 p){ return (abs(p.y - uYs) < 400. || abs(cameraPosition.y - uYs) < 400.) && pixAbove() != above(p); }
+// Near the lead fish's dome the clip is loosened in the wet half, so the head breaking through still reads through the surface instead of being sliced flat
+bool seaClip(vec3 p){
+  if (!(abs(p.y - uYs) < 400. || abs(cameraPosition.y - uYs) < 400.)) return false;
+  float dm = step(.01, uDome.z) * exp(-dot(p.xz - uDome.xy, p.xz - uDome.xy) / (uDome.w * uDome.w));
+  if (pixAbove()) return !above(p);
+  return p.y > uYs + waveH(p.xz) + 70. * dm;
+}
 vec3 seaFog(vec3 col, vec3 p){
   vec3 ro = cameraPosition, d = p - ro;
   float L = length(d); vec3 rd = d / max(L, 1e-3);
