@@ -315,10 +315,10 @@ export const FULL_VS = 'void main(){ gl_Position = vec4(position.xy, 0., 1.); }'
 export const BUBBLE_VS = `
 attribute vec4 aA; attribute vec4 aB; attribute vec4 aC;
 uniform float uSimT; uniform float uPx; uniform float uMaxPt; uniform float uYs;
-varying float vA; varying float vK;
+varying float vA; varying float vK; varying vec3 vF;
 void main(){
   float age = uSimT - aA.w;
-  vA = 0.; vK = aC.z;
+  vA = 0.; vK = aC.z; vF = vec3(0.);
   if (age < 0. || age > aC.x) { gl_Position = vec4(2., 2., 2., 1.); gl_PointSize = 0.; return; }
   float k = aC.w, f = (1. - exp(-k * age)) / k, sz = aB.w;
   vec3 p = aA.xyz + aB.xyz * f;
@@ -332,17 +332,28 @@ void main(){
   gl_PointSize = min(sz * uPx / max(-mv.z, 20.), uMaxPt);
   vA = clamp(age / .05, 0., 1.) * (1. - smoothstep(aC.x * .7, aC.x, age)) * exp(-length(p - cameraPosition) * .0006);
   if (aC.z > .5 && p.y < uYs) vA = 0.;
+  // Bigger bubbles are squashed and wobble as they rise (a big one is a flattened, trembling lens, not a perfect ball); each catches
+  // the light at its own spot. x: flattening, y: tilt, z: highlight offset seed
+  if (aC.z < .5) {
+    float big = smoothstep(8., 20., sz);
+    vF = vec3(big * (.13 + .07 * sin(age * (11. + aC.y * 6.) + aC.y * 40.)), big * .16 * sin(age * (5. + aC.y * 3.) + aC.y * 11.), aC.y);
+  }
 }`;
 export const BUBBLE_FS = `
-varying float vA; varying float vK;
+varying float vA; varying float vK; varying vec3 vF;
 void main(){
   vec2 q = gl_PointCoord * 2. - 1.;
+  if (vK < .5) {
+    float c = cos(vF.y), s = sin(vF.y);
+    q = vec2(c * q.x - s * q.y, s * q.x + c * q.y);
+    q.y *= 1. + vF.x * (q.y > 0. ? 2.4 : .9); q.x *= 1. - vF.x * .2;
+  }
   float r = length(q);
   if (r > 1.) discard;
   // Droplets: bright backlit specks against the sunrise
   if (vK > .5) { gl_FragColor = vec4(vec3(1., .74, .5) * (exp(-r * r * 5.) * 1.6 + exp(-r * r * 40.) * 2.) * vA, 1.); return; }
   // Underwater bubbles act like tiny lenses: bright silver TIR rim, clear interior, top specular highlight, focused caustic spot at bottom
-  vec2 h = q - vec2(-.3, -.42), b = q - vec2(.1, .5);
+  vec2 h = q - vec2(-.3 + .2 * fract(vF.z * 7.3) - .1, -.42 + .14 * fract(vF.z * 3.7) - .07), b = q - vec2(.1, .5);
   float edge = 1. - smoothstep(.9, 1., r), rim = pow(r, 3.2) * edge, hl = exp(-dot(h, h) * 40.), lo = exp(-dot(b, b) * 10.) * smoothstep(.9, .5, r);
   gl_FragColor = vec4((vec3(.7, .9, 1.) * (rim * 1.05 + .02 * edge) + vec3(1.) * hl * 1.1 + vec3(.55, .9, 1.) * lo * .22) * vA, 1.);
 }`;
