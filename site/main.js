@@ -1339,10 +1339,12 @@ function bankQ(Pm, P, Pq, dt, bird, pitch = 0) {
 // The dart (5.85–6.3): the new fish burst out past the lens, most of the near ones swimming straight at it or seen from above, so
 // for a moment the shoal read as a clump of blue crystal spikes. Part of the way, each turns its flank to the lens, nose along its
 // motion on screen (outward past the frame edge), dorsal side kept up
-// Same from 8.7 until the rising column turns its own flank to the lens (9.3–9.6), near fish only: big ones from the vortex cross
-// close over the lens and the column starts up, and from below many were crumpled slabs and blades
+// Near fish only, the same in three more places where big fish pass close and from below many were slivers, crumpled slabs and
+// blades: as the ring closes round the lens (6.2–6.7), as it opens out (7.3–7.85), and from 8.7 until the rising column turns its
+// own flank to the lens (9.3–9.6)
 function facePass(t) {
-  const w = smooth01((t - 5.84) / .06) * (1 - smooth01((t - 6.12) / .2)), wn = smooth01((t - 8.66) / .08) * (1 - smooth01((t - 9.35) / .2));
+  const w = smooth01((t - 5.84) / .06) * (1 - smooth01((t - 6.12) / .2)), wn = smooth01((t - 8.66) / .08) * (1 - smooth01((t - 9.35) / .2))
+    + smooth01((t - 6.18) / .1) * (1 - smooth01((t - 6.6) / .15)) + smooth01((t - 7.25) / .1) * (1 - smooth01((t - 7.75) / .15));
   if (w <= 0 && wn <= 0) return;
   const a = stateArr, [cp, cl] = seaCam(t, orbitPose(ST.DIVE)), cf = nrm3([cl[0] - cp[0], cl[1] - cp[1], cl[2] - cp[2]]);
   shards.forEach((s, i) => {
