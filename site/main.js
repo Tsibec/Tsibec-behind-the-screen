@@ -2180,10 +2180,35 @@ if (renderer) {
     a.addEventListener('blur', () => setHover(-1));
     // Plain clicks play the exit; Cmd/Ctrl/Shift/Alt clicks (new tab, new window, download) are left to the browser
     a.addEventListener('click', e => {
+      if (noClick) { noClick = false; e.preventDefault(); return; }
       if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
       e.preventDefault(); activate(i);
     });
   });
+  // Touch: a quick tap opens a tile as before. Pressing and holding, or sliding a finger across the grid, shows that tile's
+  // name and line and lifts it instead, and it stays shown after letting go, so a phone can read a tile before opening it
+  let press = null, noClick = false;
+  const tileAt = (x, y) => { const el = document.elementFromPoint(x, y); return el ? links.indexOf(el.closest('.grid a')) : -1; };
+  gridEl.addEventListener('pointerdown', e => {
+    noClick = false;
+    if (e.pointerType === 'mouse' || !e.isPrimary || mode !== 'steady') return;
+    const i = tileAt(e.clientX, e.clientY);
+    press = { i, x: e.clientX, y: e.clientY, peek: false };
+    press.h = setTimeout(() => { if (press && !press.peek) { press.peek = true; setHover(press.i); vibrate(8); } }, 350);
+  });
+  addEventListener('pointermove', e => {
+    if (!press || !e.isPrimary) return;
+    if (!press.peek && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 12) { press.peek = true; clearTimeout(press.h); setHover(press.i); }
+    const i = tileAt(e.clientX, e.clientY);
+    if (press.peek && i >= 0 && i !== hover) { setHover(i); vibrate(5); }
+  }, { passive: true });
+  // The click that follows a held or slid press is swallowed (some browsers send none after a long press, hence the timeout)
+  const endPress = e => { if (!press || !e.isPrimary) return; clearTimeout(press.h); noClick = press.peek; press = null; if (noClick) setTimeout(() => { noClick = false; }, 500); };
+  addEventListener('pointerup', endPress); addEventListener('pointercancel', endPress);
+  // A long press would otherwise open the link menu (open in new tab, copy link) over the grid
+  gridEl.addEventListener('contextmenu', e => { if (press) e.preventDefault(); });
+  // A tap off the tiles puts the caption back to the hint
+  addEventListener('pointerdown', e => { if (mode === 'steady' && e.pointerType !== 'mouse' && e.isPrimary && !e.target.closest('.grid a, button')) setHover(-1); });
   // Only the primary pointer's main button knocks: a second finger or a right click does nothing
   termCanvas.addEventListener('pointerdown', e => { if (e.isPrimary && e.button === 0) crack(e.clientX, e.clientY); });
   addEventListener('pointerdown', e => {

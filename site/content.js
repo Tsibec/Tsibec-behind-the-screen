@@ -41,7 +41,7 @@ const TEXTS = {
     hint: ['Click anywhere, or press Enter', 'Tap anywhere'],          // [mouse, touch]
     sound: { lead: 'Headphones on, sound up, then knock', leadOn: 'Sound is on. Knock on the screen.', on: 'Sound: on', off: 'Sound: off' },
     pick: ['Pick one and click to break it open.<small>1–9 opens a tile, arrow keys move, Enter goes</small>',
-      'Pick one and tap to break it open.<small>Coded alongside Claude, Gemini and ChatGPT</small>'],
+      'Tap one to break it open. Hold to peek.<small>Coded alongside Claude, Gemini and ChatGPT</small>'],
     // Page chrome outside the canvas. other: the language button, which switches to the other language.
     ui: { html: 'en', title: 'Behind the Screen', brand: 'Behind the Screen', skip: 'Skip', again: 'Knock again', grid: 'Nine links',
       other: ['zh', '中文'], sndW: '116px',
@@ -60,7 +60,7 @@ const TEXTS = {
     hint: ['点哪儿都行，或者按回车', '点哪儿都行'],
     sound: { lead: '戴上耳机、开声音再敲', leadOn: '声音已开，敲屏幕吧', on: '声音：开', off: '声音：关' },
     pick: ['挑一个，点它就敲开<small>按 1–9 直接开，方向键挪，回车打开</small>',
-      '挑一个，点它就敲开<small>代码是小克、哈基米和鸡屁踢陪着一起写的</small>'],
+      '点一格就敲开，按住先看介绍<small>代码是小克、哈基米和鸡屁踢陪着一起写的</small>'],
     ui: { html: 'zh-CN', title: '屏幕后面', brand: '屏幕后面', skip: '跳过', again: '再敲一次', grid: '九个入口',
       other: ['en', 'EN'], sndW: '98px',
       live: { start: '按回车敲屏幕，按 Esc 直接看九个入口。', intro: '屏幕裂了。按回车再敲一下，按 Esc 跳过。',

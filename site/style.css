@@ -25,7 +25,7 @@ canvas{position:fixed;left:0;top:0;width:100vw;height:100vh;display:block}
 @supports(height:100dvh){.stage{--s:min(calc(100vw - 32px),calc(100dvh - 210px),600px)}}
 .grid{width:var(--s);height:var(--s);
   display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);gap:clamp(9px,2.6vw,16px)}
-.grid a{display:block;border-radius:2px;outline:none;color:transparent;font-size:0;overflow:hidden}
+.grid a{display:block;border-radius:2px;outline:none;color:transparent;font-size:0;overflow:hidden;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 .grid a:focus-visible{outline:2px solid var(--clawd);outline-offset:4px}
 /* Fixed height (title + two lines of blurb): a longer blurb spills below instead of pushing the grid up off the tiles' hit areas */
 .cap{margin:0;height:4.8em;flex:none;width:var(--s);text-align:center;font-size:14px;color:var(--dim)}
