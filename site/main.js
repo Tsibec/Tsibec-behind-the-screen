@@ -1307,13 +1307,19 @@ function skimAt(k, t, out) {
 }
 const skP = [0, 0, 0], skQ = [0, 0, 0], skM = [0, 0, 0];
 // Banked heading: wings tip toward the inside of the turn (lean grows with sideways acceleration, at most ~50°); climb and dive pitch the body
-function bankQ(Pm, P, Pq, dt, bird) {
+// pitch: nose raised above the flight path by this angle (rad), a flare that tips the wings' plane toward the lens
+function bankQ(Pm, P, Pq, dt, bird, pitch = 0) {
   const v = [Pq[0] - P[0], Pq[1] - P[1], Pq[2] - P[2]], f = nrm3(v);
   const ac = [0, 1, 2].map(c => (Pq[c] - 2 * P[c] + Pm[c]) / (dt * dt)), ad = ac[0] * f[0] + ac[1] * f[1] + ac[2] * f[2];
   let al = [ac[0] - f[0] * ad, ac[1] - f[1] * ad, ac[2] - f[2] * ad];
   const G = 1600, m = Math.hypot(al[0], al[1], al[2]), lim = G * 1.2;
   if (m > lim) al = al.map(x => x * lim / m);
-  return headQ(v, [al[0], G + al[1], al[2]], bird);
+  const U = [al[0], G + al[1], al[2]];
+  if (pitch > 0) {
+    const ud = U[0] * f[0] + U[1] * f[1] + U[2] * f[2], Y = nrm3([U[0] - f[0] * ud, U[1] - f[1] * ud, U[2] - f[2] * ud]), c = Math.cos(pitch), sn = Math.sin(pitch);
+    return headQ([f[0] * c + Y[0] * sn, f[1] * c + Y[1] * sn, f[2] * c + Y[2] * sn], U, bird);
+  }
+  return headQ(v, U, bird);
 }
 function skimPass(t) {
   if (t <= SKIM[0] || t >= SKIM[1]) return;
@@ -1325,7 +1331,11 @@ function skimPass(t) {
     let o = k.i * 4; a[o] = skP[0]; a[o + 1] = skP[1]; a[o + 2] = skP[2];
     if (wq > 0) {
       o = (N + k.i) * 4;
-      const q0 = [a[o], a[o + 1], a[o + 2], a[o + 3]], qf = bankQ(skM, skP, skQ, .02, a[(3 * N + k.i) * 4 + 3]);
+      // From 11.6 nearly every skimmer flies straight along the line of sight (at the lens, then away back up into the flock) with the
+      // lens a few degrees off its wing plane, so all ~300 read as edge-on sticks, a heap of brown splinters over the sun. They flare
+      // nose-up as they pull up and brake into the flock, which turns their spread wings toward the lens
+      const fl = .62 * smooth01((t - 11.6) / .18) * (1 - smooth01((t - 12.12) / .2));
+      const q0 = [a[o], a[o + 1], a[o + 2], a[o + 3]], qf = bankQ(skM, skP, skQ, .02, a[(3 * N + k.i) * 4 + 3], fl);
       const q = qSlerp(q0, qf, wq); a[o] = q[0]; a[o + 1] = q[1]; a[o + 2] = q[2]; a[o + 3] = q[3];
       // Beat hard on the rush and the pull-up
       const f = (4 * N + k.i) * 4 + 2; a[f] = Math.max(a[f], .9 * wq * smooth01((t - 11.15) / .2) * (.4 + .6 * smooth01((t - k.tb + .3) / .15) * (1 - smooth01((t - k.tb - .1) / .3))));
