@@ -1427,6 +1427,8 @@ function planGust(rng) {
     if (n < 8) {
       // Swims across just in front of the lens, side on and whole in the frame (a close fish head-on reads only as a glass slab):
       // swings round to cross at tA, 190–270 ahead, gone off the side 0.3 s later, then swims round back into the school
+      // It crossed the frame half folded (a crumpled slab at 5.5): these eight finish their fold in half the time
+      r.s.gq = 1;
       const side = n % 2 ? 1 : -1, tA = 5.52 + .28 * n / 7, [cA, fA, rA, uA] = camAt(tA), [cB, fB, rB] = camAt(tA + .3);
       const pA = [0, 1, 2].map(k => cA[k] + fA[k] * (190 + 80 * a) - rA[k] * side * (10 + 30 * b) + uA[k] * (-60 + 120 * c));
       const pB = [0, 1, 2].map(k => cB[k] + fB[k] * (120 + 60 * d) + rB[k] * side * (230 + 80 * e));
@@ -1551,7 +1553,7 @@ function updateShards(t) {
       // Rim lights up just before the shard folds into a fish
       glow += 2.3 * smooth01((t - s.ft + .12) / .12);
     } else {
-      m = smooth01((t - s.ft) / .6);
+      m = smooth01((t - s.ft) / (s.gq ? .32 : .6));
       fishAt(s, t + brD(s, t), hp, hq);
       q = qSlerp(shardAt(s, Math.min(t, s.ft + .6), v3s), hq, m);
       glow = 2.3 * (1 - smooth01((t - s.ft - .2) / .35));
