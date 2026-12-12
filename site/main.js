@@ -779,8 +779,10 @@ const PACE2 = [[SK.IN - .12, SK.SW + .01, .5], [SK.SW + .01, SK.SW + .07, .3], [
 const PACE_E = .1, pace2 = t => PACE2.reduce((r, [a, b, k]) => r - (1 - k) * smooth01((t - a + PACE_E / 2) / PACE_E) * (1 - smooth01((t - b + PACE_E / 2) / PACE_E)), 1);
 // Pacing: story-time stretches played slower in real time so fast beats can be seen (all cue times stay in story time).
 // Rows are [start, end, rate]; the rate eases in over .16 s centred on start and back out over .16 s centred on end.
-// First half (to 12.35): the dive, shards turning into fish, the new fish rushing out, the lead fish breaking the surface, the school bursting out as birds, the birds past the lens
-const PACE = [[2, 2.5, .5], [4.5, 5.42, .5], [5.42, 6.2, .6], [7.0, 7.4, .7], [9.6, 10.05, .4], [10.5, 11.5, .5], [11.5, 12.1, .6]];
+// First half (to 12.35): the dive, shards turning into fish, the new fish rushing out, the lead fish breaking the surface, its fins opening into wings
+// (10.13–10.40, the morph itself: .54 s on screen instead of .27), the school bursting out as birds (the time the morph gained is taken back here, so
+// everything from 11.5 on plays at the same moment as before), the birds past the lens
+const PACE = [[2, 2.5, .5], [4.5, 5.42, .5], [5.42, 6.2, .6], [7.0, 7.4, .7], [9.6, 10.05, .4], [10.13, 10.40, .45], [10.5, 11.5, .589], [11.5, 12.1, .6]];
 const PACE_R = .16;
 const paceAt = t => { let k = 1; for (const [a, b, r] of PACE) k *= 1 - (1 - r) * smooth01((t - a) / PACE_R + .5) * (1 - smooth01((t - b) / PACE_R + .5)); return k; };
 // Real seconds the intro takes to play story time a → a + d
