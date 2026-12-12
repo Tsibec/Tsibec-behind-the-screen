@@ -1339,9 +1339,11 @@ function bankQ(Pm, P, Pq, dt, bird, pitch = 0) {
 // The dart (5.85–6.3): the new fish burst out past the lens, most of the near ones swimming straight at it or seen from above, so
 // for a moment the shoal read as a clump of blue crystal spikes. Part of the way, each turns its flank to the lens, nose along its
 // motion on screen (outward past the frame edge), dorsal side kept up
+// Same from 8.7 until the rising column turns its own flank to the lens (9.3–9.6), near fish only: big ones from the vortex cross
+// close over the lens and the column starts up, and from below many were crumpled slabs and blades
 function facePass(t) {
-  const w = smooth01((t - 5.84) / .06) * (1 - smooth01((t - 6.12) / .2));
-  if (w <= 0) return;
+  const w = smooth01((t - 5.84) / .06) * (1 - smooth01((t - 6.12) / .2)), wn = smooth01((t - 8.66) / .08) * (1 - smooth01((t - 9.35) / .2));
+  if (w <= 0 && wn <= 0) return;
   const a = stateArr, [cp, cl] = seaCam(t, orbitPose(ST.DIVE)), cf = nrm3([cl[0] - cp[0], cl[1] - cp[1], cl[2] - cp[2]]);
   shards.forEach((s, i) => {
     if (s.lead || a[i * 4 + 3] < .5 || a[(3 * N + i) * 4 + 3] > .01) return;
@@ -1349,7 +1351,7 @@ function facePass(t) {
     const o = (N + i) * 4, [x, y, z, q3] = [a[o], a[o + 1], a[o + 2], a[o + 3]];
     const X = [1 - 2 * (y * y + z * z), 2 * (x * y + q3 * z), 2 * (x * z - q3 * y)], Yc = [2 * (x * y - q3 * z), 1 - 2 * (x * x + z * z), 2 * (y * z + q3 * x)];
     const n = [2 * (x * z + q3 * y), 2 * (y * z - q3 * x), 1 - 2 * (x * x + y * y)], nv = Math.abs(n[0] * V[0] + n[1] * V[1] + n[2] * V[2]);
-    const k = .7 * w * smooth01((.8 - nv) / .4);
+    const k = .7 * Math.max(w, wn * smooth01((s.hl * a[(3 * N + i) * 4] / dl * 1000 - 50) / 50)) * smooth01((.8 - nv) / .4);
     if (k <= 0) return;
     // Outward from the middle of the frame steadies the heading of a fish coming straight at the lens
     const r = [-D[0], -D[1], -D[2]], rc = r[0] * cf[0] + r[1] * cf[1] + r[2] * cf[2], R = [r[0] - cf[0] * rc, r[1] - cf[1] * rc, r[2] - cf[2] * rc], rl = Math.hypot(...R) + 1e-3;
