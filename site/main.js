@@ -666,6 +666,8 @@ try { renderer = new THREE.WebGLRenderer({ canvas: $('#gl'), antialias: false, p
 catch (e) { document.documentElement.classList.add('nogl'); }
 
 const ui = $('#ui'), gridEl = $('#grid'), cap = $('#cap'), fade = $('#fade'), sndBtn = $('#snd'), skipBtn = $('#skip'), langBtn = $('#lang');
+// The grid stays out of Tab order and screen readers until it is actually on screen
+const uiShown = on => { ui.classList.toggle('on', on); ui.inert = !on; };
 const links = [...gridEl.children];
 // Page chrome in the visitor's language (content.js picks it). The language button reloads the page in the other one.
 {
@@ -1709,7 +1711,7 @@ function updateIntro(live) {
     pu.uT.value = t - SPU.WAIT; pu.uB.value = t - T_BANG;
     if (t - T_BANG > 1.8) disposePane();
   }
-  if (snd && sndOn && live) snd.update(t, 1 / 60);
+  if (snd && sndOn && live) snd.update(t, frameDt);
   // Shockwave: expands from the impact point on shatter, and from ✻ on burst
   shockAtStar = t > T_BANG;
   const ta = shockAtStar ? t - T_BANG : t - T_BURST;
@@ -1785,16 +1787,27 @@ function enterSteady(fromIntro) {
   seaOn = false;
   setFov(FOV); resetCam();
   skipBtn.hidden = true; langBtn.hidden = false;
-  termCanvas.classList.add('gone'); ui.classList.add('on');
+  termCanvas.classList.add('gone'); uiShown(true);
   setCaption(-1);
 }
 // Visitors who watched the whole intro once land on the grid next time (the knock-again button replays it)
 const SEEN = 'bts-seen';
 const seenBefore = () => { try { return localStorage.getItem(SEEN) === '1'; } catch (e) { return false; } };
-function skipIntro() { if (mode === 'intro') enterSteady(false); }
+// Skip works from the moment the terminal shows (and during a replay): straight to the grid, typing stopped
+function skipIntro() {
+  if (mode === 'intro') enterSteady(false);
+  else if (mode === 'start') {
+    clearTimeout(autoTimer); clearTimeout(typingTimer); clearInterval(thinkTimer);
+    sndBtn.classList.remove('lead'); sndLabel(); skipBtn.hidden = true;
+    imgReady.then(() => { if (mode === 'start') enterSteady(false); });
+  }
+}
+// While the weak-device second probe runs, a tap is held, not acted on: the probe decides first, then at most that one tap starts the intro
+let probing = false, probeTap = null;
 
 function crack(sx, sy) {
   if (mode !== 'start' || !renderer) return;
+  if (probing) { probeTap = probeTap || [sx, sy]; return; }
   clearTimeout(autoTimer); clearTimeout(typingTimer); clearInterval(thinkTimer);
   setScale(probeTier().s);
   const frozen = freezeAt >= 0;
@@ -1973,19 +1986,21 @@ function buildPane(P) {
 function disposePane() { if (!pane) return; pane.mesh.geometry.dispose(); pane.mat.dispose(); pane.tex.dispose(); pane = null; }
 
 // ———————————————— Audio (off by default; button placed at bottom center on entry to prompt enabling sound) ————————————————
-let ac = null, sndOn = false, snd = null, fxBus = null;
+let ac = null, sndOn = false, snd = null, fxBus = null, outG = null, sufT = 0, frameDt = 1 / 60;
 const buf = {};
 function initAudio() {
   ac = new (window.AudioContext || window.webkitAudioContext)();
+  // Everything goes out through one gain, so muting silences beds, one-shots and notes already scheduled alike
+  outG = ac.createGain(); outG.connect(ac.destination);
   // One-shots share a limiter so a boom stacked on a shatter never clips
   fxBus = ac.createDynamicsCompressor(); fxBus.threshold.value = -8; fxBus.knee.value = 4; fxBus.ratio.value = 10; fxBus.attack.value = .002; fxBus.release.value = .15;
-  fxBus.connect(ac.destination);
+  fxBus.connect(outG);
   try {
     const mk = makeSfx(ac);
     buf.crack = mk.crack();
     ['shatter', 'ignite', 'boom'].forEach((k, i) => setTimeout(() => { try { buf[k] = mk[k](); } catch (e) { /* that one-shot stays silent */ } }, 30 * (i + 1)));
   } catch (e) { /* one-shots stay silent */ }
-  snd = createSound(ac, ac.destination, paceDur);
+  snd = createSound(ac, outG, paceDur);
 }
 const sndLabel = () => {
   const t = TEXT.sound;
@@ -2002,7 +2017,7 @@ function tileDone(i) {
   if (!sndOn || !ac) return;
   const t0 = ac.currentTime, g = ac.createGain();
   g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(.08, t0 + .005); g.gain.exponentialRampToValueAtTime(.0001, t0 + 1.1);
-  g.connect(ac.destination);
+  g.connect(outG);
   [[1, 1], [2.76, .35], [5.4, .12]].forEach(([m, v]) => {
     const o = ac.createOscillator(), og = ac.createGain();
     o.frequency.value = NOTES[i] * m; og.gain.value = v; o.connect(og).connect(g); o.start(t0); o.stop(t0 + 1.2);
@@ -2011,9 +2026,15 @@ function tileDone(i) {
 const vibrate = ms => { if (navigator.vibrate && navigator.userActivation && navigator.userActivation.hasBeenActive) navigator.vibrate(ms); };
 sndBtn.addEventListener('click', async () => {
   if (!ac) initAudio();
-  try { await ac.resume(); } catch (e) { /* ignore */ }
   sndOn = !sndOn;
-  if (!sndOn && snd) snd.stop();
+  clearTimeout(sufT);
+  const n = ac.currentTime;
+  outG.gain.cancelScheduledValues(n); outG.gain.setTargetAtTime(sndOn ? 1 : 0, n, .03);
+  if (sndOn) { try { await ac.resume(); } catch (e) { /* ignore */ } } else {
+    if (snd) snd.stop();
+    // Once faded out, suspend the whole context: no CPU, nothing left ringing
+    sufT = setTimeout(() => { if (!sndOn) ac.suspend().catch(() => {}); }, 300);
+  }
   sndLabel();
   sndBtn.setAttribute('aria-pressed', String(sndOn));
 });
@@ -2046,9 +2067,10 @@ if (renderer) {
     a.addEventListener('blur', () => setHover(-1));
     a.addEventListener('click', e => { e.preventDefault(); activate(i); });
   });
-  termCanvas.addEventListener('pointerdown', e => crack(e.clientX, e.clientY));
+  // Only the primary pointer's main button knocks: a second finger or a right click does nothing
+  termCanvas.addEventListener('pointerdown', e => { if (e.isPrimary && e.button === 0) crack(e.clientX, e.clientY); });
   addEventListener('pointerdown', e => {
-    if (mode !== 'intro' || e.target === termCanvas || e.target.closest('button')) return;
+    if (!e.isPrimary || e.button !== 0 || mode !== 'intro' || e.target === termCanvas || e.target.closest('button')) return;
     if (holding) release([e.clientX - W / 2, H / 2 - e.clientY]);
     else knockThird([e.clientX - W / 2, H / 2 - e.clientY]);
   });
@@ -2062,7 +2084,9 @@ if (renderer) {
   addEventListener('keydown', e => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const go = (e.key === 'Enter' || e.key === ' ') && !e.target.closest('button, a');
-    if (mode === 'start') { if (go) { e.preventDefault(); crack(term.cur[0], term.cur[1]); } return; }
+    // A held key repeats: only the first press knocks
+    if (go && e.repeat) { if (mode !== 'steady') e.preventDefault(); return; }
+    if (mode === 'start') { if (e.key === 'Escape') { skipIntro(); return; } if (go) { e.preventDefault(); crack(term.cur[0], term.cur[1]); } return; }
     if (mode === 'intro') {
       if (e.key === 'Escape') skipIntro();
       else if (go && holding) { e.preventDefault(); release(knockP); }
@@ -2077,10 +2101,10 @@ if (renderer) {
   });
   $('#again').addEventListener('click', () => {
     if (mode !== 'steady') return;
-    ui.classList.remove('on'); hover = -1;
+    uiShown(false); hover = -1;
     mode = 'start';
     Object.assign(term, { typed: Q.length, think: -1, rt: RT.length, re: 0, hint: true, cursor: true });
-    sizeTerm(); drawTerm(); termCanvas.classList.remove('gone');
+    sizeTerm(); drawTerm(); termCanvas.classList.remove('gone'); skipBtn.hidden = false;
   });
   addEventListener('pageshow', e => { if (e.persisted && mode === 'exit') { fade.style.opacity = '0'; mode = 'steady'; } });
   addEventListener('resize', () => {
@@ -2156,7 +2180,7 @@ function renderFrame() {
 let last = performance.now();
 function loop(now) {
   requestAnimationFrame(loop);
-  const dt = Math.min((now - last) / 1000, .05); last = now;
+  const dt = Math.min((now - last) / 1000, .05); last = now; frameDt = dt;
   if (mode === 'start') return;
   time += dt;
   if (mode === 'intro') {
@@ -2177,16 +2201,25 @@ if (renderer && freezeAt >= 0) {
   window.__go = t => { tIntro = t; simT = simAt(t); wait3 = true; knock3 = null; sayAt = -1; introSpeed = 1; };
 }
 if (renderer) {
+  uiShown(false);
   layout();
   drawAtlas();
   renderFrame();
   const debug = qs.has('fast') || qs.has('tier') || freezeAt >= 0;
   const toGrid = () => imgReady.then(() => enterSteady(false));
-  const toIntro = () => { sndBtn.classList.add('lead'); sndLabel(); startTyping(qs.has('fast')); };
+  const toIntro = () => { sndBtn.classList.add('lead'); sndLabel(); skipBtn.hidden = false; startTyping(qs.has('fast')); };
   if (REDUCE || qs.has('steady') || (!debug && seenBefore())) toGrid();
   else if (!probeTier().skip) toIntro();
   else if (tier.forced) toGrid();
   // Too weak to play the intro even at the lowest scale: go straight to the grid, but only if a second probe half a second later agrees
-  else setTimeout(() => (reprobeTier().skip ? toGrid() : toIntro()), 500);
+  else {
+    probing = true;
+    setTimeout(() => {
+      probing = false;
+      if (mode !== 'start') return;
+      if (reprobeTier().skip) toGrid();
+      else { toIntro(); if (probeTap) crack(...probeTap); }
+    }, 500);
+  }
   requestAnimationFrame(loop);
 }

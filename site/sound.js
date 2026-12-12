@@ -1,7 +1,7 @@
 // Full procedural WebAudio, zero samples: muffled splash & bubbles, breaching wingbeats, cloud wind, warm sunrise chord, warp shriek building to peak →
 // hard cut to near-silence with a sub drone and faint ringing → drone swells with the black hole → pitches down to nothing as time freezes → chord returns bright on burst
 // Set continuous targets from time each frame (handles seeking and freeze-frame); one-shots trigger as time crosses their cue
-import { T as ST } from './sea.js';
+import { T as ST, LEAD_TV } from './sea.js';
 import { K as SK, BREATH, GLIDE, TEAR } from './sky.js';
 import { U as SPU, starFlashes } from './space.js';
 
@@ -81,9 +81,9 @@ export function createSound(ac, out, real = (a, d) => d) {
     // Dive into the sea: deep thump + splash
     [ST.SPLASH, n => { thump(n, 55, .55, .7); burst(n, .9, 'lowpass', 1400, .7, .5); }],
     // The shaft of light drops through the hovering shards: a soft low swell, then sparse high glass pings as panes flash crossing it
-    [3.38, n => {
+    [3.38, (n, w) => {
       thump(n, 62, .1, 1.1); burst(n, .7, 'bandpass', 2600, 1.2, .05, .1);
-      [.1, .23, .31, .46, .58, .64, .77, .86].forEach((d, i) => ping(n + d, 2900 + 700 * Math.sin(i * 2.3), .032 + .012 * (i % 2), Math.sin(i * 1.9) * .6));
+      [.1, .23, .31, .46, .58, .64, .77, .86].forEach((d, i) => ping(w(d), 2900 + 700 * Math.sin(i * 2.3), .032 + .012 * (i % 2), Math.sin(i * 1.9) * .6));
     }],
     // Shards turn into fish: a ripple of glass pings spreading out from the nearest, under a soft low bloom
     [ST.FISH0, (n, w) => {
@@ -98,20 +98,21 @@ export function createSound(ac, out, real = (a, d) => d) {
     // New fish dart past the lens: a soft rush, left and right
     [ST.DART + .02, (n, w) => { burst(n, .55, 'bandpass', 520, .9, .28, -.5); burst(w(.08), .5, 'bandpass', 760, .9, .22, .55); }],
     // Diving under the school as it closes into a ring: a slow low rush
-    [6.05, n => { burst(n, 1.2, 'lowpass', 420, .6, .3, -.2); thump(n + .1, 48, .14, 1.1); }],
+    [6.05, (n, w) => { burst(n, 1.2, 'lowpass', 420, .6, .3, -.2); thump(w(.1), 48, .14, 1.1); }],
     // The whole ring turns head-up at once: one hush of thousands of fins, then a ring of glass shimmer running round
-    [7.0, n => {
+    [7.0, (n, w) => {
       burst(n, .32, 'bandpass', 1100, .8, .22);
-      for (let i = 0; i < 10; i++) { const u = i / 9; ping(n + .04 + .26 * u, 2600 + 900 * Math.sin(u * 5.3), .045 * (1 - .4 * u), Math.cos(u * Math.PI) * .8); }
+      for (let i = 0; i < 10; i++) { const u = i / 9; ping(w(.04 + .26 * u), 2600 + 900 * Math.sin(u * 5.3), .045 * (1 - .4 * u), Math.cos(u * Math.PI) * .8); }
     }],
     // The ring lifts into a funnel: a rising swirl of water, swinging left to right
-    [7.42, n => { burst(n, 1.5, 'bandpass', 340, .5, .26, -.4); burst(n + .35, 1.2, 'bandpass', 560, .6, .2, .45); }],
-    // Lead fish breaks the surface above us: a muffled splash heard from under water
-    [ST.LEAD, n => burst(n, .5, 'lowpass', 900, .8, .3)],
+    [7.42, (n, w) => { burst(n, 1.5, 'bandpass', 340, .5, .26, -.4); burst(w(.35), 1.2, 'bandpass', 560, .6, .2, .45); }],
+    // Lead fish breaks the surface above us: a muffled splash heard from under water, on the frame its head comes out
+    // (its own clock, LEAD_TV; it used to fire at ST.LEAD, about .35 s before anything showed)
+    [LEAD_TV - .04, n => burst(n, .5, 'lowpass', 900, .8, .3)],
     // Lens comes up into the air: a short bright spill of water
     [ST.BREACH, n => burst(n, .35, 'highpass', 1400, .7, .2)],
     // Time hangs: one water drop falls back from the lead fish into the sea
-    [ST.SLOW0 + .11, n => { blip(n, 700, .14); ping(n + .015, 1650, .05, -.1); }],
+    [ST.SLOW0 + .11, (n, w) => { blip(n, 700, .14); ping(w(.015), 1650, .05, -.1); }],
     // Time snaps back on the first wingbeat; the whole school bursts out behind it, then a flurry of wingbeats (panned wide, thinning out)
     [ST.SNAP - .02, (n, w) => {
       burst(n, .45, 'bandpass', 380, .7, .42); thump(n, 62, .3, .35);
@@ -124,10 +125,10 @@ export function createSound(ac, out, real = (a, d) => d) {
       for (let i = 0; i < 18; i++) { const d = .45 * Math.pow(i / 18, 1.2), sd = i % 2 ? 1 : -1; burst(w(.1 + d), .06 + .03 * Math.random(), 'bandpass', 700 + 900 * Math.random(), 1.3, .2 * (1 - d / .7), sd * (.4 + .5 * Math.random())); }
     }],
     // ✻ breathes: one deep whump of thousands of wings — a low thump under a dense rush of short wing flutters spreading out with the wave (second one brighter)
-    ...BREATH.map((b, j) => [b.t0, n => {
+    ...BREATH.map((b, j) => [b.t0, (n, w) => {
       thump(n, 48 + 8 * j, .32 * b.a, .8);
       burst(n, b.d + .35, 'lowpass', 700 + 500 * j, .6, .22 * b.a);
-      for (let i = 0; i < 40; i++) { const u = i / 39, d = b.d * Math.pow(u, .9); burst(n + d + .015 * Math.random(), .05 + .03 * Math.random(), 'bandpass', 600 + 700 * Math.random() + 500 * j, 1.2, .14 * b.a * (1 - .5 * u), (Math.random() * 2 - 1) * (.15 + .8 * u)); }
+      for (let i = 0; i < 40; i++) { const u = i / 39, d = b.d * Math.pow(u, .9); burst(w(d + .015 * Math.random()), .05 + .03 * Math.random(), 'bandpass', 600 + 700 * Math.random() + 500 * j, 1.2, .14 * b.a * (1 - .5 * u), (Math.random() * 2 - 1) * (.15 + .8 * u)); }
     }]),
     // The cloud tears open around the sun: a bright tearing whoosh sweeping upward
     [TEAR[0], n => {
@@ -142,14 +143,14 @@ export function createSound(ac, out, real = (a, d) => d) {
     // Enter the cloud
     [SK.IN - .15, n => burst(n, 1.1, 'bandpass', 700, .6, .3)],
     // Flock bursts out of the cloud top ahead of the camera: a rush and a thick flurry of wingbeats, thinning toward the sun
-    [SK.OUT - .14, n => {
+    [SK.OUT - .14, (n, w) => {
       burst(n, .6, 'highpass', 1100, .7, .32);
-      for (let i = 0; i < 26; i++) { const d = .5 * Math.pow(i / 26, 1.3); burst(n + .03 + d, .05 + .03 * Math.random(), 'bandpass', 800 + 1000 * Math.random(), 1.3, .17 * (1 - d / .7), Math.random() * 1.4 - .7); }
+      for (let i = 0; i < 26; i++) { const d = .5 * Math.pow(i / 26, 1.3); burst(w(.03 + d), .05 + .03 * Math.random(), 'bandpass', 800 + 1000 * Math.random(), 1.3, .17 * (1 - d / .7), Math.random() * 1.4 - .7); }
     }],
     // Sun breaks over Earth's limb: a bright airy shimmer on top of the thin tone
-    [SPU.SUNUP, n => { burst(n, 1.1, 'bandpass', 3400, 1.1, .16, -.2); burst(n + .03, 1.0, 'bandpass', 5200, 1.4, .1, .25); }],
+    [SPU.SUNUP, (n, w) => { burst(n, 1.1, 'bandpass', 3400, 1.1, .16, -.2); burst(w(.03), 1.0, 'bandpass', 5200, 1.4, .1, .25); }],
     // Each star the warp flies past: a short whoosh from its side
-    ...starFlashes.map(([t0, a, br]) => [t0 + .05, n => { burst(n, .45, 'bandpass', 1100 + 300 * br, .9, .26 * br, Math.cos(a) * .8); burst(n + .02, .3, 'highpass', 2400, .7, .08 * br, Math.cos(a) * .9); }]),
+    ...starFlashes.map(([t0, a, br]) => [t0 + .05, (n, w) => { burst(n, .45, 'bandpass', 1100 + 300 * br, .9, .26 * br, Math.cos(a) * .8); burst(w(.02), .3, 'highpass', 2400, .7, .08 * br, Math.cos(a) * .9); }]),
   ];
   let last = -1;
   const set = (p, v, n, k) => p.setTargetAtTime(v, n, k);
@@ -212,7 +213,8 @@ export function createSound(ac, out, real = (a, d) => d) {
     },
     stop() {
       const n = ac.currentTime;
-      [wG, aG, pG, rG, nG, sG, rgG, thG, prG, irG].forEach(g => g.gain.setTargetAtTime(0, n, .06));
+      // Every bed the intro drives, so skipping mid-way leaves nothing droning (res is the burst's own tail and dies away by itself)
+      [wG, aG, pG, rG, nG, sG, rgG, thG, prG, irG, cuG, holeG, lvG, nwG].forEach(g => { g.gain.cancelScheduledValues(n); g.gain.setTargetAtTime(0, n, .06); });
       last = -1;
     },
   };
