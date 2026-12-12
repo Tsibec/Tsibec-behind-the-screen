@@ -705,6 +705,8 @@ const links = [...gridEl.children];
 }
 let mode = 'start';
 let tiles = [], targets = null, shards = [], N = 0, stateArr = null, stateTex = null;
+// The background school sits after the shards in the mesh; until its first fish appears only the shards' vertices are drawn
+let vShard = 0, school0 = 0;
 let tIntro = 0, simT = 0, introSpeed = 1, ignite = 0, time = 0;
 const freezeAt = qs.has('freeze') ? +qs.get('freeze') : -1;
 let hover = -1, exitTile = -1, exitUrl = '', exitT0 = 0, exitGone = false;
@@ -935,8 +937,11 @@ function rebuildGeometry() {
   const uvs = new Float32Array(n * 2), uvd = new Float32Array(n * 2), ef = new Float32Array(n * 2), ids = new Float32Array(n), ckA = new Float32Array(n * 3);
   let ck = [0, 1, 1];
   let o = 0;
+  vShard = 0; school0 = Infinity;
   for (let id = 0; id < N; id++) {
     const s = shards[id], A = s.srcR, B = s.dstR, C = s.birdR || B, T = s.tile >= 0 ? tiles[s.tile] : null;
+    if (s.school && !vShard) vShard = o;
+    if (s.school) school0 = Math.min(school0, s.ft - .05);
     const put = (k, z, face, edge, nsx, nsy, nsz, ndx, ndy, ndz) => {
       const ax = k < 0 ? s.scx || 0 : A[k][0], ay = k < 0 ? 0 : A[k][1], bx = k < 0 ? s.dcx || 0 : B[k][0], by = k < 0 ? 0 : B[k][1];
       const o3 = o * 3, o2 = o * 2;
@@ -1593,6 +1598,7 @@ function gustPass(t) {
   }
 }
 function updateShards(t) {
+  if (vShard) shardMesh.geometry.setDrawRange(0, t < school0 ? vShard : Infinity);
   for (let i = 0; i < N; i++) {
     const s = shards[i];
     // Sky: leaping fish become birds following the sky trajectory; underwater ones hide. In space, birds burn red from the edges and shrink into sparks
