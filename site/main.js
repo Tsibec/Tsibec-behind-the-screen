@@ -1858,7 +1858,12 @@ function updateExit() {
   stateTex.needsUpdate = true;
   ignite = 1 + .6 * smooth01(te / .3);
   if (te > .36) fade.style.opacity = '1';
-  if (te > .62 && !exitGone) { exitGone = true; location.href = exitUrl; }
+  if (te > .62 && !exitGone) { exitGone = true; location.href = exitUrl; backAfterDownload(exitUrl); }
+}
+// A tile that links straight to a download (a .zip) leaves the page where it is: bring the grid back once the download has started
+const isDownload = u => /\.(zip|dmg|pkg)([?#]|$)/i.test(u);
+function backAfterDownload(u) {
+  if (isDownload(u)) setTimeout(() => { if (mode === 'exit' || mode === 'leave') { fade.style.opacity = '0'; mode = 'steady'; } }, 1200);
 }
 
 function enterSteady(fromIntro) {
@@ -2191,7 +2196,7 @@ function activate(i) {
   if (REDUCE) {
     mode = 'leave'; hover = -1;
     fade.style.background = SITES[i][2]; fade.style.opacity = '1';
-    setTimeout(() => { location.href = links[i].href; }, 240);
+    setTimeout(() => { location.href = links[i].href; backAfterDownload(links[i].href); }, 240);
     return;
   }
   startExit(i, links[i].href);
