@@ -24,7 +24,7 @@ python3 tools/serve.py
 
 `site/index.html` 里还用普通 HTML 列了一遍九个链接，这样就算动画没跑起来，链接也能点。它们是从英文 `TILES` 抄过来的：改完以后运行 `node tools/sync-links.mjs`（加 `--check` 只比对不改）。
 
-Three.js 场景引擎（`site/main.js`、`site/sea*.js`、`site/sky*.js`、`site/space*.js`、`site/sound.js`、`site/rays.js`、`site/style.css`）不用动。
+Three.js 场景引擎（`site/main.js`、`site/sea*.js`、`site/flock.js`、`site/sky*.js`、`site/space*.js`、`site/sound.js`、`site/rays.js`、`site/style.css`）不用动。
 
 ## Three.js
 

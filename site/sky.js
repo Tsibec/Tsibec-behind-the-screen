@@ -29,7 +29,7 @@ export const SKY_KEYS = [
 ];
 export const ASC = [P2[0], P2[2]];        // Vertical ascent column through the cloud
 
-// ———————— ✻ shape: 8 teardrop spokes, aligned and slowly rotating with the sun's ✻ ————————
+// ———————— ✻ shape: 8 teardrop spokes, slowly rotating around the sun ————————
 const CF = toSun(QS, 4100), RS = 1000;
 const E1 = new THREE.Vector3().crossVectors(SUNA, new THREE.Vector3(0, 1, 0)).normalize(), E2 = new THREE.Vector3().crossVectors(E1, SUNA);
 // Spoke half-width (in units of RS): narrow near center, widening outward, rounded tip

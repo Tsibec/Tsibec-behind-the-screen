@@ -61,10 +61,14 @@ float wispDen(float W){ float lo = mix(mix(.12, .07, uIn), .035, uRush); return 
 // Polar angle around the sun direction, scaled so one turn is one 256-texel period of the noise (seamless)
 float sunPhi(vec3 rd){ vec3 e1 = normalize(cross(uSunA, vec3(0., 1., 0.))), e2 = cross(e1, uSunA); return atan(dot(rd, e2), dot(rd, e1)) * 40.7437; }
 // Ragged radius of the tear: wobbles with the angle around the sun
-float tearR(float ph){ return uTear * (1. + .55 * (n3(vec3(ph, 3.7, 0.)) - .5) + .35 * (n3(vec3(ph * 3., 8.1, 0.)) - .5)); }
+float tearR(float ph){
+  float a = ph/40.7437;
+  vec2 rim = vec2(cos(a),sin(a));
+  return uTear*(1.+.35*(n3(vec3(rim*4.,3.7))-.5)+.09*(n3(vec3(rim*13.,8.1))-.5));
+}
 // 1 where the cloud is ripped away: inside the ragged radius, and only cloud above the camera (the layer it is climbing through),
 // so once the camera is out on top the cloud sea below is never touched; uTearK lets the cloud top just below the camera grow back in over .09 s instead of popping back
-float tearK(vec3 p, float a, float R){ return (1. - smoothstep(R * .78, R, a)) * smoothstep(cameraPosition.y - 300., cameraPosition.y - 60., p.y) * uTearK; }
+float tearK(vec3 p, float a, float R){ return (1. - smoothstep(R * .18, R * 1.64, a)) * smoothstep(cameraPosition.y - 300., cameraPosition.y - 60., p.y) * uTearK; }
 // Ambient sky: cloud underside receives warm sea bounce and horizon fill; grades up into blue-violet zenith light
 vec3 ambAt(float hk){ return mix(vec3(.075, .065, .1), vec3(.11, .12, .22), hk); }
 // Inside the cloud: light pours down from the top (grey low, warm white near the top). Puffs are lit from above and shade
@@ -105,7 +109,7 @@ void main(){
     // Dual-lobe phase: forward-scattering silver lining toward the sun plus slight backscatter
     float ph = min(mix(hg(mu, .5), hg(mu, -.15), .3), 3.2);
     // Sharp forward lobe for the direct sun only: sun-facing cloud tops near the sun's direction flare into gold rims
-    float phR = min(.35 * hg(mu, .85), 3.);
+    float phR = min(.26 * hg(mu, .85), 1.6);
     float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
     // Climbing at the light: angle to the sun, beams fanning out from it, ragged tear radius along this ray
     float a0 = acos(clamp(mu, -1., 1.)), ph0 = uRush > 0. || uTear > 0. ? sunPhi(rd) : 0.;
@@ -147,7 +151,7 @@ void main(){
       outN = 0.;
       float wk = wispK(d), W = wk > 0. || uIn > 0. ? wispW(p) : .5;
       den *= mix(1., wispDen(W), wk);
-      float tk = uTear > 0. ? tearK(p, a0, R0) : 0.;
+      float tk = uTear > 0. ? tearK(p, a0, R0 * (.45 + bil * 1.08)) : 0.;
       den *= 1. - tk;
       float hk = clamp(h / max(top, 1.), 0., 1.);
       // Deep inside (>540) no direct sun survives: skip the sun and sky-occlusion taps
@@ -180,7 +184,7 @@ void main(){
         // and when the cloud tears, its ragged edge burns gold
         S *= mix(vec3(1.), tint, uRush);
         S += vec3(1., .8, .56) * uSunIn * (2.2 * exp(-a0 * a0 / .009) + 1. * exp(-a0 / .3) * bm0) * (1. - .7 * W);
-        if (uTear > 0.) S += vec3(1., .55, .2) * uTearE * 2.4 * exp(-pow((a0 - R0) / (.018 + .09 * R0), 2.)) * step(R0 * .78, a0) * smoothstep(cameraPosition.y - 300., cameraPosition.y - 60., p.y);
+        if (uTear > 0.) S += vec3(1., .55, .2) * uTearE * .37 * exp(-pow(abs(a0 - R0) / (.025 + .21 * R0), 2.)) * step(R0 * .78, a0) * smoothstep(cameraPosition.y - 300., cameraPosition.y - 60., p.y);
       }
       S = mix(S, haze, 1. - exp(-t / 24000.));
       float a = 1. - exp(-den * dtf * .011);

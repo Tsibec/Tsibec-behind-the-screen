@@ -5,8 +5,9 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { T as ST, YS, SUNA, slowmo, createSea, planSea, planCam, setCamTail, sinkAt, cloudAt, hangT, SUNW, pieceAt, ringFlash, fishW, headQ, qSlerp, seaCam, buildBubbles, FISH, BIRD, FISH_CX } from './sea.js';
-import { SEA_COMMON } from './sea-glsl.js';
+import { T as ST, YS, SUNA, slowmo, createSea, planSea, planCam, setCamTail, sinkAt, cloudAt, hangT, SUNW, pieceAt, ringFlash, fishW, headQ, qSlerp, seaCam, buildBubbles, FISH, FISH_CX } from './sea.js';
+import { createFlock } from './flock.js';
+import { SEA_COMMON, LENS } from './sea-glsl.js';
 import { CLOUD_BASE, CLOUD_FOG } from './sky-glsl.js';
 import { K as SK, SKY_KEYS, createSky, planSky, skyBirdAt, starPt, STAR, breathG } from './sky.js';
 import { U as SPU, createSpace, layoutSpace, riseAt, spaceCam, starFrame, newFrame, sparkPt, igniteTime, tauAt, shadowAng, rimPoint, BH, FALL_S } from './space.js';
@@ -356,43 +357,32 @@ void main(){
 }`;
 
 const SHARD_VS = `
-attribute vec3 aDstL; attribute vec3 aBirdL; attribute vec3 aNS; attribute vec3 aND; attribute vec2 aUvS; attribute vec2 aUvD; attribute vec2 aEF; attribute float aId; attribute vec3 aCK; varying vec3 vCK;
-uniform highp sampler2D uState; uniform float uWing; uniform float uLead; varying float vLead;
+attribute vec3 aDstL; attribute vec3 aNS; attribute vec3 aND; attribute vec2 aUvS; attribute vec2 aUvD; attribute vec2 aEF; attribute float aId; attribute vec3 aCK; varying vec3 vCK;
+uniform highp sampler2D uState; uniform float uSeaOn;
 varying vec3 vN; varying vec3 vW; varying vec2 vUvS; varying vec2 vUvD; varying vec2 vEF; varying vec4 vFx; varying vec2 vHeat; varying float vFish;
 varying vec2 vLoc; varying vec3 vAx; varying vec3 vAy;
 vec3 qrot(vec4 q, vec3 v){ return v + 2. * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 void main(){
   int id = int(aId + .5);
-  vLead = id == int(uLead + .5) ? 1. : 0.;
   vec4 s0 = texelFetch(uState, ivec2(id, 0), 0);
   vec4 q = texelFetch(uState, ivec2(id, 1), 0);
   vFx = texelFetch(uState, ivec2(id, 2), 0);
   vec4 s3 = texelFetch(uState, ivec2(id, 3), 0);
   vec4 s4 = texelFetch(uState, ivec2(id, 4), 0);
   // Shard → fish comes alive head first: each vertex folds a little behind the one ahead of it, so the mouth forms, the body bends,
-  // and the tail unfolds last. Fish → bird: body first, the fins stretch out and open into wings toward the tips
-  float hlr = max(s4.w, 1.), ud = clamp((1. - aDstL.x / hlr) * .5, 0., 1.), ub = clamp(abs(aBirdL.y) / (hlr * 1.2), 0., 1.);
-  float mv = smoothstep(0., 1., clamp(s0.w * 1.45 - .45 * ud, 0., 1.)), mb = smoothstep(0., 1., clamp(s3.w * 1.5 - .5 * (1. - ub), 0., 1.));
-  vec3 lp = mix(mix(position, aDstL, mv), aBirdL, mb);
-  // Over the sea (before the sky) the wingtip sweeps back to a point: with its blunt end a near wing read as a plank
-  lp.x -= .192 * hlr * mb * uWing * smoothstep(.93, 1., ub);
-  // While folding the back half curls sideways and springs straight as the tail opens
-  lp.z += hlr * .6 * sin(3.14159 * mv) * ud * ud * (1. - s3.w);
-  // Glass thickness is 6; flatten to 40% once morphed into fish so they don't look boxy up close
-  // New birds over the sea (until the sky takes over at 12–12.35) thin down further: at 40% a wing seen edge-on was a
-  // grey plank with a square end, and near birds read as folded cardboard
-  lp.z = (lp.z + 3.) * mix(1., .4, s0.w) * mix(1., .3, s3.w * uWing) - 3.;
+  // and the tail unfolds last. The solid school surface grows inside each folding pane.
+  float ud = clamp((1. - aDstL.x / max(s4.w, 1.)) * .5, 0., 1.);
+  float mv = smoothstep(0., 1., s0.w * 1.45 - .45 * ud);
+  vec3 lp = mix(position, aDstL, mv);
+  lp.z = (lp.z + 3.) * mix(1., .4, s0.w) - 3.;
+  lp.z += s4.w * .6 * sin(3.14159 * mv) * ud * ud;
   lp *= s3.x;
   vec3 n = mix(aNS, aND, s0.w);
-  // Fish tail wag: bend along fin normal (local z), stronger toward the tail; bird wing flap: bends more farther along the span
   float L = max(s4.w * s3.x, 1.), xn = lp.x / L, yn = lp.y / L;
-  float amp = s4.x * .7 * (.08 + .92 * smoothstep(.7, -1., xn)), wv = 3.2 * xn - s4.y, fl = s4.z * .55 * sin(s4.y);
-  // Before the sky (uWing = 1): a living wingbeat. The downstroke is quicker than the upstroke and the tips trail the shoulders
-  float wp0 = s4.y - .9 * uWing * abs(yn), fw = s4.z * .55 * sin(wp0 + .55 * uWing * cos(wp0));
-  fl = mix(fl, fw, uWing);
-  lp.z += amp * L * sin(wv) + fl * L * yn * yn;
-  vec2 g = vec2(amp * 3.2 * cos(wv), fl * 2. * yn);
-  n = vec3(n.xy - n.z * g, n.z);
+  float amp = (.35 * s4.x / (.71 + s4.x)) * pow(clamp((.46 - xn) / 1.5, 0., 1.), 2.), wv = 3.35 * xn - s4.y;
+  lp.z += amp * L * sin(wv);
+  n.x -= n.z * amp * 3.35 * cos(wv);
+  if (uSeaOn > .5) lp *= 1. - smoothstep(.38, .96, s3.z);
   vec3 wp = s0.xyz + qrot(q, lp);
   vN = qrot(q, n);
   vW = wp; vUvS = aUvS; vUvD = aUvD; vEF = aEF; vHeat = s3.yz; vFish = s0.w; vCK = aCK;
@@ -415,7 +405,7 @@ float txtBox(vec4 r){
   float mx = .012, my = r.w * .6;
   return smoothstep(r.x - mx, r.x, uv.x) * (1. - smoothstep(r.y, r.y + mx, uv.x)) * (1. - smoothstep(r.w, r.w + my, abs(uv.y - r.z)));
 }
-varying vec3 vN; varying vec3 vW; varying vec2 vUvS; varying vec2 vUvD; varying vec2 vEF; varying vec4 vFx; varying vec2 vHeat; varying float vFish; varying vec3 vCK; uniform float uWing; varying float vLead;
+varying vec3 vN; varying vec3 vW; varying vec2 vUvS; varying vec2 vUvD; varying vec2 vEF; varying vec4 vFx; varying vec2 vHeat; varying float vFish; varying vec3 vCK;
 varying vec2 vLoc; varying vec3 vAx; varying vec3 vAy;
 vec3 lin(vec3 c){ return pow(c, vec3(2.2)); }
 float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -472,7 +462,7 @@ void main(){
     float tx = uCk.y * max(txtBox(uTxtA), txtBox(uTxtB));
     col += (line * 1.9 + glow * .3) * vFx.y * (sea ? vec3(.2, .74, 1.) : lin(vec3(1., .72, .5))) * (1. - .7 * rk) * (1. - .96 * tx);
     if (rk > 0. && vFx.y > 0.) {
-      float sp = .45 + 1.1 * vnoise(vW.xy * .05 + vW.z * .03);
+      float sp = .17 + 1.24 * smoothstep(.36,.82,vnoise(vW.xy * .05 + vW.z * .03));
       col += vFx.y * rk * (vec3(.75, .96, 1.) * (1. - smoothstep(0., .9, e)) * 1.1 * sp + vec3(.2, .74, 1.) * (exp(-e * .2) * .3 + exp(-e * .05) * .05));
     }
     if (!sea) col += (line * 1.7 + glow * .55) * vFx.z * lin(vec3(.93, .6, .34)) * 1.5;
@@ -506,7 +496,7 @@ void main(){
       // Cut edge of the pane: a flat bright cyan band read as painted plastic. Now a darker green core you see into, a mirror
       // sheen that comes and goes with the angle, and a hairline of light along both rims where it meets the faces
       float u = clamp(vEF.x, 0., 1.), eb = min(u, 1. - u) / max(pxW(u), 1e-4), hl = exp(-eb * .8);
-      g = tr * vec3(.14, .4, .38) + envg * (.08 + 1.2 * Fg) + up * .1 + glg * 1.4 + (up * 1.5 + Lc * .6) * hl;
+      g = tr * vec3(.14, .4, .38) + envg * (.08 + 1.2 * Fg) + up * .1 + glg * 1.4 + (up * .72 + Lc * .26) * hl * (.08 + .92 * abs(Rg.y));
     }
     else {
       // Smoked glass (shards are the dark screen they came from, fish a lighter smoke) keeps contrast against the water;
@@ -515,9 +505,9 @@ void main(){
       vec3 tint = mix(vec3(.5, .64, .68), vec3(.3, .42, .48), ff);
       // A piece passing right by the lens (radius past ~40 px) once the school has formed (from ~5 s; uCk.x is story time)
       // clears toward lit glass, so it reads as water bending the school behind it instead of a dark slab
-      float bigP = smoothstep(40., 110., 1. / max(pxW(vEF.x), 1e-5)) * max(ff, smoothstep(4.9, 5.3, uCk.x));
+      float bigP = smoothstep(40., 110., 1. / max(pxW(vEF.x), 1e-5)) * max(ff, smoothstep(4.9, 5.3, uCk.x)) * .46;
       tint = mix(tint, vec3(.82, .95, 1.), .75 * bigP); rimD *= 1. - .7 * bigP;
-      g = tr * tint * (1. - Fr) * (1. - .55 * rimD) + envg * Fr * mix(1.5, 2.1, ff) + glg * mix(1.4, 2., ff) + (up * mix(1.4, 2.4, ff) + Lc * .3) * rimB;
+      g = tr * tint * (1. - Fr) * (1. - .55 * rimD) + envg * Fr * mix(1.5, 2.1, ff) + glg * mix(1.4, 2., ff) + (up * .65 + Lc * .27) * rimB * (.06 + .94 * max(0., Rg.y));
       if (vEF.y < .5) g += col * mix(.5, .08, ff);
       g += bigP * (up * .8 + tr * .35 + envg * .25);
     }
@@ -536,43 +526,10 @@ void main(){
     // the same colour over the whole body turned the school into pale paper cut-outs
     float fv = mix(1., .45 + 1.5 * pow(clamp(Rg.y * .5 + .5, 0., 1.), 5.) * (.6 + .8 * hash(floor(vLoc * vec2(3.2, 3.4)))), ff);
     g += vFx.z * (up * 1.5 + Lc * .9) * (vEF.y < 1.5 ? 1. : .4) * fv;
-    // First breath: the new fish's eye catches the light once as its tail opens (cool slot, unused until the burn)
-    if (vHeat.x < .001 && vHeat.y > .001 && vEF.y < 1.5) {
-      float er = length((vLoc - vec2(.64, .06)) * vec2(1., 1.25));
-      g += vHeat.y * (exp(-er * er * 1400.) * 9. + exp(-er * 16.) * .6) * vec3(.85, .97, 1.);
-    }
     // Right after the burst, shards near the screen plane still read as the dark screen with its text; they turn to glass as they sink away
     // Once the pane has burst (uCk.y fades out over .55–.95) the cut edges are glass right away: a matte grey side made the fresh
     // shards read as board
     col = mix(col, g, 1. - smoothstep(-700., -150., vW.z) * (1. - ff) * (vEF.y > 1.5 ? uCk.y : 1.));
-  } else if (sea) {
-    // Mirror-like fish body: reflects surrounding water at all angles, flashing when banked upward
-    float ff = vFish * vFish;
-    vec3 fc = col * .45 + env * (.5 + .5 * F) * 1.35 + glint * 1.4;
-    // Above water: silhouetted against sunrise, orange rim transmission through thin edges, occasional sharp glint
-    // (no direct sun inside the cloud on the climb)
-    if (air) {
-      // Grazing sheen. While the skimmers regroup overhead (11.75–12.35) most wings are seen edge-on, and the sheen lit them whole
-      // into a heap of pale sticks; dim it there so the flock reads as dark birds against the glow, as it does from 12.35 on
-      // The same goes for the column of new birds climbing at eye level right after the breach, held on into the regroup so the sheen never flares between them
-      float sk = max(smoothstep(11.72, 11.86, uCk.x) * (1. - smoothstep(12.26, 12.35, uCk.x)),
-        .85 * smoothstep(10.78, 10.92, uCk.x) * (1. - smoothstep(11.8, 11.9, uCk.x))) * step(.001, uWing);
-      // The new bird itself, big in the middle of the frame, banks across the sun from 10.5 and the sheen turned it white there; it stays a dark bird with a gold rim
-      sk = max(sk, .85 * vLead * smoothstep(10.44, 10.54, uCk.x) * (1. - smoothstep(11.8, 11.9, uCk.x)) * step(.001, uWing));
-      // Even dimmed, the sky mirrored in the glass and the sheen (both far brighter than the glow behind) left the near birds
-      // crossing the lens as pale grey sticks (11.5–11.9), so in this window they go fully: dark birds, a glint, a gold rim
-      float sd = 1. - min(sk / .85, 1.);
-      fc = (col * .05 + env * F * .12) * sd + (Lc * pow(rl, 160.) * 3.
-        + SUNC * uGlow * pow(max(dot(-V, uSunA), 0.), 4.) * pow(1. - ndv, 6.) * 1.6 * sd) * (1. - .9 * uIn * (1. - min(uTear * 3., 1.)));
-      // Backlit feather edges: light comes through the thin outline in gold when the bird is between camera and sun.
-      // Only birds big enough on screen (radius > ~10 px) get it, so distant ones stay dark silhouettes
-      float px = 1. / max(pxW(vEF.x), 1e-5), eR = vEF.y < 1.5 ? max(vEF.x, 0.) * px : 99.;
-      fc += SUNC * vec3(1., .6, .3) * uGlow * pow(max(dot(-V, uSunA), 0.), 3.) * (exp(-eR * .6) * 1.8 + exp(-eR * .18) * .2)
-        * smoothstep(8., 18., px) * (1. - .9 * uIn * (1. - min(uTear * 3., 1.)));
-      // Climbing at the light: birds go black against the glow
-      fc *= 1. - .8 * uRush * (1. - min(uTear * 3., 1.));
-    }
-    col = mix(col, fc, ff);
   }
   if (sea && vW.y < uYs) {
     // Caustics: animated light web focused by the surface onto upward-facing surfaces
@@ -650,6 +607,11 @@ void main(){
 }`;
 // Post pass: shockwave refraction ring + liquid gold (normal from density gradient, scene reflection, specular toward ✻, residual heat glow)
 const COMP_FS = `
+uniform float uYs, uSeaT, uWet, uFilm, uBubbles;
+uniform vec2 uLens;
+uniform mat4 uCamMat;
+uniform sampler2D uNoise;
+${LENS}
 uniform sampler2D tDiffuse; uniform sampler2D uField; uniform vec2 uTexel; uniform float uAmt;
 uniform vec2 uStarUv; uniform float uAspect; uniform vec2 uShockC; uniform vec3 uShock; uniform float uSoft;
 uniform sampler2D uRays; uniform float uRaysK; uniform vec2 uRaySun; uniform float uBeamK; uniform float uBeamA;
@@ -661,7 +623,31 @@ void main(){
   vec2 dv = (vUv - uShockC) * asp;
   float dl = length(dv) + 1e-5, k = (dl - uShock.x) / uShock.y;
   float ring = exp(-k * k) * uShock.z;
-  vec3 col = texture2D(tDiffuse, vUv - dv / dl * ring * .028 / asp).rgb + lin(vec3(1., .8, .6)) * ring * ring * .3;
+  vec2 uv = vUv - dv / dl * ring * .028 / asp;
+  float blur = 0.;
+  if (uFilm > 0.) {
+    float height = lensDrainDl(uv*2.-1.);
+    float lip = exp(-abs(height)*1.36);
+    float slope = clamp(dFdx(height) / max(.001,dFdy(height)), -1., 1.);
+    float wav = texture2D(uNoise, uv*vec2(1.2,.2)+uSeaT*.042).g;
+    uv += vec2(-slope,1.)/asp * lip * (.015+.024*wav)*tanh(height*3.)*uFilm;
+    blur = (.001+.008*lip)*exp(-abs(height)*.36)*uFilm;
+  }
+  vec4 frame = texture2D(tDiffuse,uv);
+  vec3 col = frame.rgb + lin(vec3(1., .8, .6)) * ring * ring * .3;
+  if (uBubbles > 0.) {
+    float h = max(0.,1.-frame.a);
+    vec2 grad = vec2(dFdx(h),dFdy(h));
+    if (h>.001) {
+      vec2 bend = grad/max(length(grad),.045)*min(.015,.31*length(grad))*smoothstep(0.,.21,h);
+      col = mix(col, texture2D(tDiffuse,uv+bend/asp).rgb,.93*smoothstep(0.,.28,h))*(1.-.25*h);
+    }
+  }
+  if (blur>.0001) {
+    vec2 e = vec2(.52,1.)*blur/asp;
+    col = col*.24+.19*(texture2D(tDiffuse,uv+e).rgb+texture2D(tDiffuse,uv-e).rgb
+      + texture2D(tDiffuse,uv+e*vec2(-1.,.46)).rgb+texture2D(tDiffuse,uv-e*vec2(-1.,.46)).rgb);
+  }
   if (uAmt > 0.) {
     vec4 fs = texture2D(uField, vUv);
     float f = fs.r, w = fwidth(f) * .8 + 1e-4;
@@ -696,7 +682,7 @@ void main(){
       float streak = mix(h0, h1, f * f * (3. - 2. * f));
       bm = mix(1., (.3 + 1.6 * pow(.5 - .5 * cos(8. * (a - uBeamA)), 3.)) * (.6 + .8 * streak), uBeamK);
     }
-    col += texture2D(uRays, vUv).rgb * uRaysK * bm;
+    col += texture2D(uRays, vUv).rgb * uRaysK * bm * .64;
   }
   gl_FragColor = vec4(col, 1.);
 }`;
@@ -727,7 +713,7 @@ const links = [...gridEl.children];
 let mode = 'start';
 let tiles = [], targets = null, shards = [], N = 0, stateArr = null, stateTex = null;
 // The background school sits after the shards in the mesh; until its first fish appears only the shards' vertices are drawn
-let vShard = 0, school0 = 0;
+let flock, lastFold = 0;
 let tIntro = 0, simT = 0, introSpeed = 1, ignite = 0, time = 0;
 const freezeAt = qs.has('freeze') ? +qs.get('freeze') : -1;
 let hover = -1, exitTile = -1, exitUrl = '', exitT0 = 0, exitGone = false;
@@ -844,6 +830,8 @@ if (renderer) {
   bgGeo.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
   voidBg = new THREE.Mesh(bgGeo, bgMat); voidBg.frustumCulled = false; voidBg.renderOrder = -10; scene.add(voidBg);
   sea = createSea(renderer, scene, W, H, RS); sea.on = false;
+  for (const name of ['uYs','uSeaT','uWet','uNoise','uCamMat','uLens']) comp.uniforms[name] = sea.U[name];
+  comp.uniforms.uFilm = { value: 0 }; comp.uniforms.uBubbles = { value: 0 };
   sky = createSky(renderer, sea.U, W, H, RS);
   space = createSpace(scene, W, RS);
 
@@ -853,10 +841,11 @@ if (renderer) {
   const blank = new THREE.DataTexture(new Uint8Array([38, 38, 36, 255]), 1, 1); blank.needsUpdate = true;
   stateTex = new THREE.DataTexture(new Float32Array(20), 1, 5, THREE.RGBAFormat, THREE.FloatType); stateTex.needsUpdate = true;
   shardMat = new THREE.ShaderMaterial({
-    uniforms: { ...sea.U, uCk: { value: new THREE.Vector2(0, 0) }, uState: { value: stateTex }, uTerm: { value: blank }, uAtlas: { value: atlasTex }, uStarW: { value: new THREE.Vector3(0, 0, -380) }, uIgnite: { value: 0 }, uSeaOn: { value: 0 }, uWing: { value: 0 }, uLead: { value: -1 }, uPxK: { value: DPR / RS }, uTxtA: { value: new THREE.Vector4(0, 0, 0, 0) }, uTxtB: { value: new THREE.Vector4(0, 0, 0, 0) } },
+    uniforms: { ...sea.U, uCk: { value: new THREE.Vector2(0, 0) }, uState: { value: stateTex }, uTerm: { value: blank }, uAtlas: { value: atlasTex }, uStarW: { value: new THREE.Vector3(0, 0, -380) }, uIgnite: { value: 0 }, uSeaOn: { value: 0 }, uPxK: { value: DPR / RS }, uTxtA: { value: new THREE.Vector4(0, 0, 0, 0) }, uTxtB: { value: new THREE.Vector4(0, 0, 0, 0) } },
     vertexShader: SHARD_VS, fragmentShader: SHARD_FS, side: THREE.DoubleSide,
   });
   shardMesh = new THREE.Mesh(new THREE.BufferGeometry(), shardMat); shardMesh.frustumCulled = false; scene.add(shardMesh);
+  flock = createFlock(shardMat.uniforms); scene.add(flock);
 
   const ND = W < 700 ? 1500 : 3200;
   const dp = new Float32Array(ND * 3), dr = new Float32Array(ND * 4);
@@ -958,22 +947,19 @@ function layout() {
 
 function rebuildGeometry() {
   N = shards.length;
-  const n = N * RES * 12;
-  const pos = new Float32Array(n * 3), dst = new Float32Array(n * 3), brd = new Float32Array(n * 3), ns = new Float32Array(n * 3), nd = new Float32Array(n * 3);
+  const panes = shards.findIndex(s => s.school);
+  const count = panes < 0 ? N : panes, n = count * RES * 12;
+  const pos = new Float32Array(n * 3), dst = new Float32Array(n * 3), ns = new Float32Array(n * 3), nd = new Float32Array(n * 3);
   const uvs = new Float32Array(n * 2), uvd = new Float32Array(n * 2), ef = new Float32Array(n * 2), ids = new Float32Array(n), ckA = new Float32Array(n * 3);
   let ck = [0, 1, 1];
   let o = 0;
-  vShard = 0; school0 = Infinity;
-  for (let id = 0; id < N; id++) {
-    const s = shards[id], A = s.srcR, B = s.dstR, C = s.birdR || B, T = s.tile >= 0 ? tiles[s.tile] : null;
-    if (s.school && !vShard) vShard = o;
-    if (s.school) school0 = Math.min(school0, s.ft - .05);
+  for (let id = 0; id < count; id++) {
+    const s = shards[id], A = s.srcR, B = s.dstR, T = s.tile >= 0 ? tiles[s.tile] : null;
     const put = (k, z, face, edge, nsx, nsy, nsz, ndx, ndy, ndz) => {
-      const ax = k < 0 ? s.scx || 0 : A[k][0], ay = k < 0 ? 0 : A[k][1], bx = k < 0 ? s.dcx || 0 : B[k][0], by = k < 0 ? 0 : B[k][1];
+      const ax = k < 0 ? 0 : A[k][0], ay = k < 0 ? 0 : A[k][1], bx = k < 0 ? s.dcx || 0 : B[k][0], by = k < 0 ? 0 : B[k][1];
       const o3 = o * 3, o2 = o * 2;
       pos[o3] = ax; pos[o3 + 1] = ay; pos[o3 + 2] = z;
       dst[o3] = bx; dst[o3 + 1] = by; dst[o3 + 2] = z;
-      brd[o3] = k < 0 ? 0 : C[k][0]; brd[o3 + 1] = k < 0 ? 0 : C[k][1]; brd[o3 + 2] = z;
       ns[o3] = nsx; ns[o3 + 1] = nsy; ns[o3 + 2] = nsz;
       nd[o3] = ndx; nd[o3 + 1] = ndy; nd[o3 + 2] = ndz;
       uvs[o2] = (s.cx + ax + W / 2) / W; uvs[o2 + 1] = (s.cy + ay + H / 2) / H;
@@ -1001,7 +987,6 @@ function rebuildGeometry() {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('aDstL', new THREE.BufferAttribute(dst, 3));
-  g.setAttribute('aBirdL', new THREE.BufferAttribute(brd, 3));
   g.setAttribute('aNS', new THREE.BufferAttribute(ns, 3));
   g.setAttribute('aND', new THREE.BufferAttribute(nd, 3));
   g.setAttribute('aUvS', new THREE.BufferAttribute(uvs, 2));
@@ -1016,7 +1001,7 @@ function rebuildGeometry() {
   stateTex.minFilter = stateTex.magFilter = THREE.NearestFilter; stateTex.needsUpdate = true;
   shardMat.uniforms.uState.value = stateTex;
 }
-// One column per piece: pos+morph, quat, (texture, crack, gold seam, fog), (scale, heat, cool dir, bird), (wag, phase, flap, half-length)
+// One column per piece: pos+morph, quat, (texture, crack, gold seam, fog), (scale, heat, life or cooling, bird), (wag, phase, flap, half-length)
 function writeState(i, px, py, pz, morph, q, f0, f1, f2, f3, sc = 1, heat = 0, cool = 0, bird = 0) {
   const a = stateArr;
   let o = i * 4; a[o] = px; a[o + 1] = py; a[o + 2] = pz; a[o + 3] = morph;
@@ -1041,14 +1026,14 @@ function buildIntro(P) {
       vx: 0, vy: 0, vz: 0, w: 0, bs: 9,
     };
   });
-  // Sea: assign fish/bird sizes to shards, plus a school of small fish swimming in from the dark, each carrying a snippet of terminal text
+  // Sea: assign fish/bird sizes to shards, plus a school of small fish swimming in from the dark
   const school = planSea(shards, rng, P, W, H, W < 700 ? 700 : 1300);
   const outl = (pts, k) => pts.map(([x, y]) => [x * k, y * k]);
-  shards.forEach(s => { s.dstR = outl(FISH, s.hl); s.birdR = outl(BIRD, s.hl * 1.2); s.dcx = FISH_CX * s.hl; });
-  school.forEach(s => { s.srcR = s.dstR = outl(FISH, s.hl); s.birdR = outl(BIRD, s.hl * 1.2); s.scx = s.dcx = FISH_CX * s.hl; s.dx = s.cx; s.dy = s.cy; });
+  shards.forEach(s => { s.dstR = outl(FISH, s.hl); s.dcx = FISH_CX * s.hl; });
   shards = shards.concat(school);
   leadS = shards.find(s => s.lead) || null;
-  shardMat.uniforms.uLead.value = leadS ? shards.indexOf(leadS) : -1;
+  flock.geometry.instanceCount = shards.length;
+  lastFold = Math.max(...shards.map(s => s.ft)) + .7;
   aimBurst(P, freezeAt >= 0);
   planSky(shards, mulberry32(5), SK.S0 - simAt(SK.S0));
   planSkim(mulberry32(9));
@@ -1271,6 +1256,15 @@ function shardAt(s, t, out, sim = simT) {
     px += (H[0] - px) * h; py += (H[1] - py) * h; pz += (H[2] - pz) * h;
   }
   out[0] = px + sk[6]; out[1] = py; out[2] = pz;
+  // The first pane rises clear of the cluster before it unfolds, then swims
+  // through the light. Keep the dart planner's endpoints and tangents.
+  if (s.first && t > 4.12 && t < GUST[0]) {
+    const [eye, forward, right, up] = camAt(t);
+    const w = smooth01((t - 4.12) / .59) * (1 - smooth01((t - 5.13) / .29));
+    const range = 245 + s.hl * 2.1, run = 85 * (t - 4.93);
+    for (let k = 0; k < 3; k++)
+      out[k] += w * (eye[k] + forward[k] * range + right[k] * run + up[k] * (run * .18 + 14) - out[k]);
+  }
   return qMul(qAxis(0, 0, 1, sk[4]), qAxis(s.ax, s.ay, s.az, s.tilt * ck + sk[3]));
 }
 // Fish born from a shard: hovers where it folded, darts out from the cluster toward and past the camera with the others at 5.4 s,
@@ -1308,7 +1302,13 @@ function fishAt(s, t, out, q) {
   const vn = Math.hypot(...vel) > 1e-3 ? nrm3(vel) : tg;
   const dir = [tg[0] + (vn[0] - tg[0]) * k, tg[1] + (vn[1] - tg[1]) * k, tg[2] + (vn[2] - tg[2]) * k];
   const qa = headQ(Math.hypot(...dir) > 1e-3 ? dir : tg, [0, 1, 0], 0), qq = qSlerp(qa, qo, j);
-  q[0] = qq[0]; q[1] = qq[1]; q[2] = qq[2]; q[3] = qq[3];
+  let heading = qq;
+  if (s.first && t < GUST[0]) {
+    const [,forward,right,up] = camAt(t);
+    const side = right.map((x,i) => x + .18 * up[i] + .17 * forward[i]);
+    heading = qSlerp(qq, headQ(side,up,0), 1 - smooth01((t - 5.13) / .29));
+  }
+  q[0] = heading[0]; q[1] = heading[1]; q[2] = heading[2]; q[3] = heading[3];
   return out;
 }
 const nrm3 = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
@@ -1639,7 +1639,6 @@ function gustPass(t) {
   }
 }
 function updateShards(t) {
-  if (vShard) shardMesh.geometry.setDrawRange(0, t < school0 ? vShard : Infinity);
   for (let i = 0; i < N; i++) {
     const s = shards[i];
     // Sky: leaping fish become birds following the sky trajectory; underwater ones hide. In space, birds burn red from the edges and shrink into sparks
@@ -1650,18 +1649,19 @@ function updateShards(t) {
       // The sunrise sweeps out along the spokes: each bird flashes gold the instant it's reached and is gone into its sparks within ~0.15 s
       // Breathing waves flash each bird's backlit edge gold as they pass (well before the sunrise burns them for real)
       const tg = s.sk.tig, heat = Math.max(smooth01((t - tg + .13) / .14), .85 * po.glow), gone = smooth01((t - tg + .01) / .12);
-      writeState(i, po.x, po.y, po.z, 1, po.q, 0, 0, 0, 0, po.sc * (1 - gone), heat, 0, po.bird);
+      writeState(i, po.x, po.y, po.z, 1, po.q, 0, 0, 0, 0, po.sc * (1 - gone), heat, 1, po.bird);
       writeFx(i, po.swim, po.ph, po.flap, s.hl);
       continue;
     }
     if (s.school) {
       if (t < s.ft - .05) { writeState(i, 0, -9e4, 0, 1, Q0, 0, 0, 0, 0, 0); continue; }
       pieceAt(s, t + brD(s, t), po);
-      writeState(i, po.x, po.y, po.z, 1, po.q, 0, 0, ringFlash([po.x, po.y, po.z], t), 0, smooth01((t - s.ft) / .5), 0, 0, po.bird);
+      writeState(i, po.x, po.y, po.z, 1, po.q, 0, 0, ringFlash([po.x, po.y, po.z], t), 0, smooth01((t - s.ft) / .5), 0, 1, po.bird);
       writeFx(i, po.swim, po.ph, po.flap, s.hl);
       continue;
     }
     // Sinking shard; from its morph time on, a glass fish (hover → dart past the lens → join the school)
+    const fold = s.gq && !s.first ? .32 : .6;
     let q, glow, m = 0;
     if (t < s.ft) {
       q = shardAt(s, t, hp);
@@ -1673,17 +1673,17 @@ function updateShards(t) {
       // Sea light bleeds through cracks; flares on the second knock before fading
       glow = s.cl * ck * (t > T_HOLD + .01 ? 1.8 : 1) * (1 - smooth01((t - T_BURST - .1) / .45));
       // Rim lights up just before the shard folds into a fish
-      glow += (s.first ? 3.2 : 2.3) * smooth01((t - s.ft + .12) / .12);
+      glow += (s.first ? 2.8 : .86) * smooth01((t - s.ft + .12) / .12);
     } else {
-      m = smooth01((t - s.ft) / (s.gq && !s.first ? .32 : .6));
+      m = smooth01((t - s.ft) / fold);
       fishAt(s, t + brD(s, t), hp, hq);
       q = m < 1 ? qSlerp(shardAt(s, Math.min(t, s.ft + .6), v3s), hq, m) : hq.slice();
-      glow = s.first ? 3.2 * (1 - smooth01((t - s.ft - .45) / .4)) : 2.3 * (1 - smooth01((t - s.ft - .2) / .35));
+      glow = s.first ? 2.8 * (1 - smooth01((t - s.ft - .45) / .4)) : .86 * (1 - smooth01((t - s.ft - .2) / .35));
     }
-    const eye = m > 0 ? smooth01((t - s.ft - .48) / .06) * (1 - smooth01((t - s.ft - .58) / .22)) : 0;
+    const life = smooth01(((t - s.ft) / fold - .58) / .52);
     // The first piece to change is drawn larger while it changes alone, back to its size before the dart
     const hs = s.first ? 1 + .45 * smooth01((t - s.ft + .15) / .25) * (1 - smooth01((t - s.ft - .75) / .35)) : 1;
-    writeState(i, hp[0], hp[1], hp[2], m, q, 0, glow, flashAt(s, t, hp, q) + ringFlash(hp, t), 0, hs, 0, eye, m > 0 ? po.bird || 0 : 0);
+    writeState(i, hp[0], hp[1], hp[2], m, q, 0, glow, flashAt(s, t, hp, q) + ringFlash(hp, t), 0, hs, 0, life, m > 0 ? po.bird || 0 : 0);
     // Tail flick once the fold completes (one big stroke as the tail opens), harder swimming on the dart, then the school's own rhythm
     const fl = m > 0 ? m * (.45 + 2.2 * smooth01((t - s.ft - .5) / .08) * (1 - smooth01((t - s.ft - .62) / .3)) + .5 * smooth01((t - dartT(s)) / .15) * (1 - po.j)) : 0;
     writeFx(i, m > 0 ? fl + (po.swim - fl) * po.j : 0, m > 0 ? po.ph : 0, m > 0 ? po.flap * po.j : 0, s.hl);
@@ -2343,7 +2343,7 @@ function warmStart() {
   const rt = composer.readBuffer, quad = m => new THREE.Mesh(sea.bg.geometry, m);
   const c = (o, t = rt, sc = scene) => () => { renderer.setRenderTarget(t); return renderer.compile(o, camera, sc); };
   paneWarm = paneMat(null, [0, 0]);   // kept: disposing it would drop the cached program the real pane reuses
-  warmQ = [c(quad(comp.material)), ...sea.warm(camera, rt), ...sky.warm(camera), c(quad(rays.prep), rays.rtA), c(quad(rays.blur), rays.rtB),
+  warmQ = [c(flock), c(quad(comp.material)), ...sea.warm(camera, rt), ...sky.warm(camera), c(quad(rays.prep), rays.rtA), c(quad(rays.blur), rays.rtB),
     ...space.warm(renderer, camera, scene, rt), c(sparkPts), c(liqPts, fieldRT, liqScene), c(quad(paneWarm), null)];
 }
 // One step a frame: build the next piece, or, once its shaders have compiled (in the background where the browser can), fetch their uniforms so the first real draw finds them ready.
@@ -2362,7 +2362,8 @@ function warmTick(all) {
 function renderFrame() {
   const sOn = mode === 'intro' && seaOn;
   sea.on = sOn; voidBg.visible = dustPts.visible = !sOn;
-  shardMesh.visible = (sOn && tIntro < SPU.IGN1 + .2) || castOn || mode !== 'intro';
+  flock.visible = sOn && tIntro >= ST.FISH0 && tIntro < SPU.IGN1 + .2;
+  shardMesh.visible = (sOn && tIntro < lastFold) || castOn || mode !== 'intro';
   sparkPts.visible = mode === 'intro' && sparkOn;
   shardMat.uniforms.uSeaOn.value = sOn ? 1 : 0;
   if (mode === 'intro' && tIntro < 1) {
@@ -2370,7 +2371,6 @@ function renderFrame() {
     box(shardMat.uniforms.uTxtA.value, term.reL); box(shardMat.uniforms.uTxtB.value, term.hint ? term.hintL : null);
   }
   shardMat.uniforms.uCk.value.set(tIntro, mode === 'intro' ? 1 - smooth01((tIntro - .55) / .4) : 0);
-  shardMat.uniforms.uWing.value = sOn && mode === 'intro' ? 1 - smooth01((tIntro - 12.0) / .35) : 0;
   camera.updateMatrixWorld();
   space.frame(camera, renderer, tIntro, sOn);
   if (sOn && !space.opaque) { const sw = simT - (tIntro - fishW(tIntro)); sea.frame(camera, sw, sw, H, RS); sky.frame(camera, tIntro); if (tIntro < SPU.IGN1 + .2 && camera.position.y < sea.U.uYs.value + 170) sea.refract(camera); } else sea.U.uCloudOn.value = 0;
@@ -2407,6 +2407,8 @@ function renderFrame() {
   comp.uniforms.uBeamK.value = sOn ? smooth01((tIntro - SK.FORM0) / 1.1) : 0;
   if (comp.enabled) {
     const cu = comp.uniforms;
+    cu.uFilm.value = sOn ? 1 - smooth01((Math.abs(camera.position.y - YS) - 45) / 50) : 0;
+    cu.uBubbles.value = sOn && tIntro < 5.5 ? 1 : 0;
     cu.uSoft.value = sOn ? 1 - smooth01((tIntro - SPU.IGN0) / .4) : 0;
     cu.uAmt.value = liqOn ? 1 : 0;
     cu.uStarUv.value.set(sx / W, 1 - sy / H);

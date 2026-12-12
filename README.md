@@ -24,7 +24,7 @@ Everything rendered on the page lives in `site/content.js`: terminal intro scrip
 
 `site/index.html` also lists the nine links as plain HTML, so they still work if the scene never starts. They are copied from the English `TILES`: after editing them, run `node tools/sync-links.mjs` (`--check` only compares).
 
-The Three.js scene engine (`site/main.js`, `site/sea*.js`, `site/sky*.js`, `site/space*.js`, `site/sound.js`, `site/rays.js`, `site/style.css`) stays unchanged.
+The Three.js scene engine (`site/main.js`, `site/sea*.js`, `site/flock.js`, `site/sky*.js`, `site/space*.js`, `site/sound.js`, `site/rays.js`, `site/style.css`) stays unchanged.
 
 ## Three.js
 

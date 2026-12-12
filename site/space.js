@@ -26,7 +26,7 @@ export const riseAt = t => (t <= U.RISE0 ? 0 : 2600 * Math.pow(Math.min(t - U.RI
 // Backdrop altitude above cloud tops: 1500m → ~600km logarithmically; Earth shrinks to a vanishing speck at warp
 // From DROP the climb steepens so Earth falls away below as a shrinking globe before warp
 const altAt = t => A0 * Math.exp(Math.log(400) * ss((t - U.RISE0) / (U.DARK + .3 - U.RISE0)) + Math.log(110) * ss((t - U.DROP) / (U.WARP0 + .1 - U.DROP))
-  + Math.log(2e4) * ss((t - U.WARP0) / .35));
+  + Math.log(2e4) * ss((t - U.WARP0) / .64));
 // Earth's frame pitches toward the sun so the limb rises to meet it (art direction: the sun sits 12° up and would never touch the true horizon).
 // Limb lifts just past the sun (sun hidden behind the curve, only the glowing atmosphere line) → sun breaks over it at SUNUP → Earth tips away and falls out of frame before warp
 const SUNE = Math.asin(SUNA.y), lsm = x => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * x * (x * (6 * x - 15) + 10));
@@ -34,7 +34,7 @@ export const limbTilt = t => {
   const a = altAt(t), dip = Math.acos(1 / (1 + a));
   const over = .022 - .032 * lsm((t - U.SUNUP + .07) / .12);
   // Pulling away the limb sinks a little below ✻ (whole globe under it, lit from behind as a crescent); Earth only tips away once the warp takes it
-  return (dip + SUNE + over - .07 * ss((t - U.IGN1 + .1) / (U.WARP0 - U.IGN1))) * lsm((t - U.LIMB0) / (U.LIMB1 - U.LIMB0)) * (1 - lsm((t - U.WARP0) / .25));
+  return (dip + SUNE + over - .07 * ss((t - U.IGN1 + .1) / (U.WARP0 - U.IGN1))) * lsm((t - U.LIMB0) / (U.LIMB1 - U.LIMB0)) * (1 - lsm((t - U.WARP0 - .28) / .3));
 };
 // Warp speed (0–1) and distance traveled: ramps to max in WA seconds, holds until hard-cut at STOP
 const WA = .2, VMAX = 60000;
@@ -176,7 +176,9 @@ const slideOff = t => { const m = glideK(t), ko = ss((t - U.STOP + .4) / .4);
   SO[0] = OX * (1 - m) * ko; SO[1] = (OY + (OYF - OY) * m) * ko; return SO; };
 export function starFrame(t, base, cam, F) {
   skyCenter(t, va); F.cs[0] = va.x; F.cs[1] = va.y; F.cs[2] = va.z;
-  F.wc = ss((t - U.WARP0 + .12) / .3); F.pf = 0; F.sig = F.sigH = 1;
+  // Recede more slowly than Earth, then stretch back into the warp.
+  F.retreat = 1 - .33 * ss((t - U.IGN1) / .88) * (1 - ss((t - U.WARP0) / .63));
+  F.wc = ss((t - U.WARP0 + .12) / .3); F.pf = 0; F.sig = F.sigH = F.retreat;
   if (F.wc <= 0) return F;
   const kw = ss((t - U.WARP0) / (U.STOP - U.WARP0)), kz = zoomK(t), tanH = Math.tan(cam.fov * Math.PI / 360);
   // Distance from camera: sky distance → hover distance (tracks FOV narrowing to hold screen size); surges far ahead at warp onset
@@ -200,7 +202,7 @@ export function starFrame(t, base, cam, F) {
   F.cc[0] = cam.pos.x + F.ez[0] * Z + F.ex[0] * ox + F.ey[0] * oy;
   F.cc[1] = cam.pos.y + F.ez[1] * Z + F.ex[1] * ox + F.ey[1] * oy;
   F.cc[2] = cam.pos.z + F.ez[2] * Z + F.ex[2] * ox + F.ey[2] * oy;
-  F.sig = F.sigH = 1 + (SZ * zl * tanH / (.95 * STAR.RS) - 1) * kz;
+  F.sig = F.sigH = F.retreat * (1 + (SZ * zl * tanH / (.95 * STAR.RS) - 1) * kz);
   // Infall: ✻ never shrinks away. It settles a little smaller at the top of the shadow; the tidal stretch, slowdown and redshift (main.js) carry the fall, then time freezes it there
   if (x > 0) {
     F.pf = (1 - Math.pow(1 - x, 3)) * m;
@@ -220,7 +222,7 @@ export const newFrame = () => ({ cs: [0, 0, 0], cc: [0, 0, 0], ex: [1, 0, 0], ey
 const tmp = [0, 0, 0, 0, 0, 0];
 // World position of the k-th spark on ✻ (wobble uses scene time so it halts when time freezes)
 export function sparkPt(k, t, F, out) {
-  if (F.wc < 1) starPt(k, t, F.cs, STAR.E1, STAR.E2, STAR.EZ, 1, 0, out);
+  if (F.wc < 1) starPt(k, t, F.cs, STAR.E1, STAR.E2, STAR.EZ, F.retreat, 0, out);
   if (F.wc > 0) {
     starPt(k, tauAt(t), F.cc, F.ex, F.ey, F.ez, F.sig, F.spin, tmp, F);
     const w = F.wc;
@@ -317,7 +319,7 @@ export function createSpace(scene, W, DPR) {
       // Planet look (15.9–16.85 s): uSw is where the light ends, in horizon distances ahead (−1.6 all lit … 1.2 all dark); dusk runs out from the camera as the limb hides the sun,
       // sunrise runs back in from the horizon over 0.3 s; one double lightning flash in the storm at 16.3 s
       // The planet look comes in under the climb's crossfade, so the cloud sea below turns into Earth's own cloud cover instead of a grey haze
-      Un.uE.value = ss((t - U.RISE0 - .1) / .35) * (1 - ss((t - U.WARP0 - .05) / .15));
+      Un.uE.value = ss((t - U.RISE0 - .1) / .35) * (1 - ss((t - U.WARP0 - .23) / .13));
       // Leaving Earth: the ground lighting turns from the sunrise sweep to the true day/night of a globe; the Moon (fixed in Earth's frame) slides in from the right as we pass it
       Un.uG.value = ss((t - U.IGN1 + .05) / .35);
       moonAt(Un.uMoon.value, t);
@@ -332,7 +334,7 @@ export function createSpace(scene, W, DPR) {
       Un.uTwK.value = t < U.STOP ? ss((t - U.OPAQUE + .1) / .2) * (1 - ss((t - U.DROP) / .2)) : 0;
       // On the climb only a sparse scatter of fine stars comes out, late; the full field returns after the hard stop
       Un.uThin.value = t < U.STOP ? 1 : 0;
-      Un.uStars.value = t < U.STOP ? (.35 * ss((t - U.OPAQUE + .1) / .35) + .65 * ss((t - U.LIMB0 - .25) / .3)) * (1 - .5 * ss((t - U.IGN0) / .3)) * (1 - ss((t - U.WARP0) / .12)) : .62 + .38 * ss((t - U.APP0) / 1.2);
+      Un.uStars.value = t < U.STOP ? (.014 * ss((t - U.OPAQUE + .1) / .35) + .05 * ss((t - U.IGN1 - .3) / .58)) * (1 - ss((t - U.WARP0) / .12)) : .62 + .38 * ss((t - U.APP0) / 1.2);
       const far = t >= U.CUT;
       Un.uMW.value.copy(far ? MW2 : MW1); Un.uMWk.value = far ? 1.25 : 1;
       const v = vAt(t);
@@ -362,7 +364,7 @@ export function createSpace(scene, W, DPR) {
       Un.uBHc.value.set(cp[0], cp[1], cp[2]);
       if (warp.visible) {
         const w = warp.material.uniforms;
-        w.uRes.value.copy(v2); w.uS.value = VMAX * sAt(t); w.uLen.value = VMAX * v * .07 + 20;
+        w.uRes.value.copy(v2); w.uS.value = VMAX * sAt(t); w.uLen.value = VMAX * v * .027 + 20;
         w.uK.value = ss((t - U.WARP0 + .02) / .1); w.uHole.value = holeAt(t);
       }
       // Sparks: boost small points during warp so distant ✻ isn't drowned by streaks; redshift near the black hole as time slows
@@ -371,7 +373,7 @@ export function createSpace(scene, W, DPR) {
       // Boost fades before the stop so the ✻ lands on the hard cut at the same brightness it hovers at
       // The boost starts on the journey out, not at warp: after ignition the far ✻'s sparks were specks no brighter than the stars around it, so on a phone it all but vanished over Earth and the Moon
       // ...and again while the bright disk swells in behind ✻ (its thin gold got lost against the band), easing off as the fall begins and the sparks stretch into threads
-      su.uBoost.value = Math.max(Math.max(.9 * ss((t - U.IGN1 + .05) / .3), 1.2 * v) * (1 - ss((t - U.STOP + .25) / .25)),
+      su.uBoost.value = Math.max(Math.max(.53 * ss((t - U.IGN1 + .05) / .3), .93 * v) * (1 - ss((t - U.STOP + .25) / .25)),
         .4 * ss((t - U.APP0 - .2) / .4) * (1 - ss((t - U.FALL0) / .35)));
       su.uTail.value = ss((t - U.WARP0 - .03) / .12) * (1 - ss((t - U.STOP + .28) / .22));
       su.uSub.value = ss((t - U.FALL0) / .3);

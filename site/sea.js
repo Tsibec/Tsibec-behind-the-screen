@@ -44,8 +44,6 @@ export const look = (p, el) => [p[0] + HDIR.x * 1000, p[1] + Math.tan(el) * 1000
 
 // Fish/bird silhouettes: 12 CCW points starting at bottom-left (lower tail tip) to match shard vertices 1-to-1
 export const FISH = [[-1, -.34], [-.66, -.12], [-.3, -.24], [.18, -.27], [.62, -.17], [1, 0], [.62, .21], [.18, .33], [-.3, .25], [-.66, .12], [-1, .34], [-.86, 0]];
-// Bird: broad wings with a blunt two-point tip (not a dart's needle), swept back from the wrist, a short head and a wedge tail
-export const BIRD = [[-.24, -.12], [-.35, -.9], [-.16, -1], [.1, -.45], [.22, -.07], [.4, 0], [.22, .07], [.1, .45], [-.16, 1], [-.35, .9], [-.24, .12], [-.52, 0]];
 export const FISH_CX = -.55;   // Fish fan center (at the peduncle, visible to the entire silhouette)
 // After entering water, herd shards into a slowly sinking cluster ahead of the camera so they stay in frame
 export const cloudAt = t => { const u = hangT(t) - 3.3; return [0, -430 - 240 * u, -1080 - 155 * u]; };
@@ -182,7 +180,7 @@ export function planSea(shards, rng, P, W, H, nSchool) {
     mk(s, true);
     const a = rng() * TAU, e = (rng() - .5) * .9, R = 850 + 500 * rng();   // Out in the dark, just beyond sight, so they emerge as the camera turns
     s.far = [CB[0] + Math.cos(a) * Math.cos(e) * R, CB[1] + Math.sin(e) * R * .6, CB[2] + Math.sin(a) * Math.cos(e) * R];
-    // Each fish carries a small patch of terminal text
+    // Preserve the seeded sequence for the school and subsequent breach planning.
     s.cx = (rng() - .5) * W * .8; s.cy = H * (.06 + .36 * rng());
     school.push(s);
   }
@@ -534,7 +532,7 @@ export function createSea(renderer, scene, W, H, DPR) {
     uYs: { value: YS }, uWall: { value: 1 }, uSunW: { value: SUNW }, uSunA: { value: SUNA }, uSeaT: { value: 0 }, uGlow: { value: 1 },
     uNoise: { value: null }, uFloor: { value: null }, uFloorD: { value: FLOOR_D }, uShaft: { value: shaftRT.texture }, uRes: { value: new THREE.Vector2() },
     uInvProj: { value: new THREE.Matrix4() }, uCamMat: { value: new THREE.Matrix4() }, uLens: { value: new THREE.Vector2(30, 30) },
-    uStarAng: { value: .085 }, uSunK: { value: 1 }, uHaze: { value: 9000 },
+    uSunK: { value: 1 }, uHaze: { value: 9000 },
     // One hard shaft of light through the hovering shards (3.4–4.6): axis point + strength, axis direction + radius, falloff below the point
     uBeamP: { value: new THREE.Vector4(0, 0, 0, 0) }, uBeamD: { value: new THREE.Vector4(0, 1, 0, 50) }, uBeamF: { value: 700 },
     uDome: { value: new THREE.Vector4(0, 0, 0, 60) }, uWet: { value: 0 },
@@ -563,7 +561,9 @@ export function createSea(renderer, scene, W, H, DPR) {
   snow.frustumCulled = false; snow.renderOrder = 4; scene.add(snow);
 
   const bubU = { uSimT: { value: 0 }, uPx: { value: 1 }, uMaxPt: { value: 120 }, uYs: { value: YS } };
-  const bubbles = new THREE.Points(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ uniforms: bubU, vertexShader: BUBBLE_VS, fragmentShader: BUBBLE_FS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  const bubbles = new THREE.Points(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ uniforms: bubU, vertexShader: BUBBLE_VS, fragmentShader: BUBBLE_FS,
+    transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
+    blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.ZeroFactor }));
   bubbles.frustumCulled = false; bubbles.renderOrder = 6; scene.add(bubbles);
 
   const foamU = { ...U, uSimT: bubU.uSimT, uPx: bubU.uPx };
