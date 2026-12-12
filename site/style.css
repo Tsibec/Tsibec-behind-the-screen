@@ -19,14 +19,16 @@ canvas{position:fixed;left:0;top:0;width:100vw;height:100vh;display:block}
 .bar b{color:var(--clawd);font-weight:400;display:inline-block;width:1em;text-align:center}
 .bar strong{font-weight:600}
 .bar span{color:var(--dim)}
-.stage{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;
+/* --s lives on .stage so the caption under the grid shares its width */
+.stage{--s:min(calc(100vw - 32px),calc(100vh - 210px),600px);flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;
   padding:0 16px max(20px,env(safe-area-inset-bottom));touch-action:none}
-.grid{--s:min(calc(100vw - 32px),calc(100vh - 210px),600px);width:var(--s);height:var(--s);
+@supports(height:100dvh){.stage{--s:min(calc(100vw - 32px),calc(100dvh - 210px),600px)}}
+.grid{width:var(--s);height:var(--s);
   display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);gap:clamp(9px,2.6vw,16px)}
-@supports(height:100dvh){.grid{--s:min(calc(100vw - 32px),calc(100dvh - 210px),600px)}}
 .grid a{display:block;border-radius:2px;outline:none;color:transparent}
 .grid a:focus-visible{outline:2px solid var(--clawd);outline-offset:4px}
-.cap{margin:0;min-height:3.4em;max-width:var(--s);text-align:center;font-size:14px;color:var(--dim)}
+/* Fixed height (title + two lines of blurb): a longer blurb spills below instead of pushing the grid up off the tiles' hit areas */
+.cap{margin:0;height:4.8em;flex:none;width:var(--s);text-align:center;font-size:14px;color:var(--dim)}
 .cap b{color:var(--ink);font-weight:600}
 .cap i{font-style:normal;color:var(--clawd)}
 .cap small{display:block;margin-top:2px;color:var(--faint);font-size:12.5px}
