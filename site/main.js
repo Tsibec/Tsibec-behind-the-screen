@@ -1334,7 +1334,7 @@ function skimPass(t) {
       // From 11.6 nearly every skimmer flies straight along the line of sight (at the lens, then away back up into the flock) with the
       // lens a few degrees off its wing plane, so all ~300 read as edge-on sticks, a heap of brown splinters over the sun. They flare
       // nose-up as they pull up and brake into the flock, which turns their spread wings toward the lens
-      const fl = .62 * smooth01((t - 11.6) / .18) * (1 - smooth01((t - 12.12) / .2));
+      const fl = (.32 + .3 * smooth01((t - 11.6) / .18)) * smooth01((t - 11.28) / .15) * (1 - smooth01((t - 12.12) / .2));
       const q0 = [a[o], a[o + 1], a[o + 2], a[o + 3]], qf = bankQ(skM, skP, skQ, .02, a[(3 * N + k.i) * 4 + 3], fl);
       const q = qSlerp(q0, qf, wq); a[o] = q[0]; a[o + 1] = q[1]; a[o + 2] = q[2]; a[o + 3] = q[3];
       // Beat hard on the rush and the pull-up
