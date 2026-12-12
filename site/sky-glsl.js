@@ -6,7 +6,7 @@ export const CLOUD_BASE = `
 uniform sampler2D uNoiseRG; uniform float uCloudK; uniform float uCloudT; uniform vec2 uAsc; uniform float uIn;
 // Climbing at the light (12.56–13.1): uRush tints and sharpens the cloud interior, uSunIn grows the sun's glow and beams ahead,
 // uTear is the angular radius of the hole ripped in the cloud around the sun, uTearE its gold edge
-uniform float uRush; uniform float uSunIn; uniform float uTear; uniform float uTearE;
+uniform float uRush; uniform float uSunIn; uniform float uTear; uniform float uTearE; uniform float uTearK;
 const float CBASE = 2300., CTOP = 2050.;
 const vec3 SUNCL = vec3(1., .64, .4);
 // 3D value noise: 256 random LUT where G is R shifted by (37, 239), fetching two adjacent Z slices in one tap
@@ -63,8 +63,8 @@ float sunPhi(vec3 rd){ vec3 e1 = normalize(cross(uSunA, vec3(0., 1., 0.))), e2 =
 // Ragged radius of the tear: wobbles with the angle around the sun
 float tearR(float ph){ return uTear * (1. + .55 * (n3(vec3(ph, 3.7, 0.)) - .5) + .35 * (n3(vec3(ph * 3., 8.1, 0.)) - .5)); }
 // 1 where the cloud is ripped away: inside the ragged radius, and only cloud above the camera (the layer it is climbing through),
-// so once the camera is out on top the cloud sea below is never touched
-float tearK(vec3 p, float a, float R){ return (1. - smoothstep(R * .78, R, a)) * smoothstep(cameraPosition.y - 300., cameraPosition.y - 60., p.y); }
+// so once the camera is out on top the cloud sea below is never touched; uTearK lets the cloud top just below the camera grow back in over .09 s instead of popping back
+float tearK(vec3 p, float a, float R){ return (1. - smoothstep(R * .78, R, a)) * smoothstep(cameraPosition.y - 300., cameraPosition.y - 60., p.y) * uTearK; }
 // Ambient sky: cloud underside receives warm sea bounce and horizon fill; grades up into blue-violet zenith light
 vec3 ambAt(float hk){ return mix(vec3(.075, .065, .1), vec3(.11, .12, .22), hk); }
 // Inside the cloud: light pours down from the top (grey low, warm white near the top). Puffs are lit from above and shade
