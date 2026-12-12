@@ -164,9 +164,25 @@ vec3 shaftAt(){
   vec2 uv = gl_FragCoord.xy / uRes, e = 2.5 / uRes;
   return .25 * (texture2D(uShaft, uv + vec2(e.x, e.y)).rgb + texture2D(uShaft, uv + vec2(-e.x, e.y)).rgb + texture2D(uShaft, uv + vec2(e.x, -e.y)).rgb + texture2D(uShaft, uv - e).rgb);
 }
+// The waterline on the lens, including the water draining down it as the lens lifts out. One function for the background and for
+// every object's wet/dry clip, so a fish or the foam is cut along the same line the frame shows (they used to use the undrained one)
+float lensDrainDl(vec2 ndc){
+  float dl = lensDl(ndc);
+  // As the lens lifts out, the water drains down it unevenly: tongues of water cling and run down (dr: 0 sitting in the surface, 1 just lifted)
+  float dh = cameraPosition.y - uYs, dr = smoothstep(.5, 6., dh) * (1. - smoothstep(30., 70., dh));
+  if (dr > 0.) {
+    // Smooth 1-D variation across the frame for the draining tongues and drips (a bilinear noise lookup here kinked the
+    // waterline into a sawtooth)
+    float lx = lensX(ndc);
+    float n1 = .5 + .22 * sin(lx * .21 + 1.3) + .17 * sin(lx * .37 + 4.1) + .11 * sin(lx * .61 + 2.2);
+    float n2 = .5 + .22 * sin(lx * .83 + .7) + .17 * sin(lx * 1.31 + 2.9) + .11 * sin(lx * 2.07 + 5.3);
+    dl -= dr * (.7 + 1.3 * (.5 + .5 * sin(lx * .42 + n1 * 3.)) + .45 * sin(lx * 1.15 + n2 * 4.));
+  }
+  return dl;
+}
 bool pixAbove(){
   if (abs(cameraPosition.y - uYs) > 160.) return cameraPosition.y > uYs;
-  return lensDl(gl_FragCoord.xy / uRes * 2. - 1.) > 0.;
+  return lensDrainDl(gl_FragCoord.xy / uRes * 2. - 1.) > 0.;
 }
 // Attenuate objects through water (or air) to camera by distance; clip underwater objects from the air half of the frame and vice versa
 // Near the lead fish's dome the clip is loosened in the wet half, so the head breaking through still reads through the surface instead of being sliced flat.
@@ -242,15 +258,12 @@ void main(){
   if (uWall > .5 && ro.z > 0.) { vec3 o = ro + rd * (-ro.z / rd.z); col = rd.z < 0. ? seaFloor(o, rd, waterView(o, rd)) : vec3(0.); }
   else {
     vec3 lp = lensP(ndc);
-    float dl = lensDl(ndc);
-    // As the lens lifts out, the water drains down it unevenly: tongues of water cling and run down (dr: 0 sitting in the surface, 1 just lifted)
+    float dl = lensDrainDl(ndc);
+    // Same drain amount and across-frame variation as in lensDrainDl, for the drips below
     float dh = cameraPosition.y - uYs, dr = smoothstep(.5, 6., dh) * (1. - smoothstep(30., 70., dh));
-    // Smooth 1-D variation across the frame for the draining tongues and drips (a bilinear noise lookup here kinked the
-    // waterline into a sawtooth)
     float lx = lensX(ndc);
     float n1 = .5 + .22 * sin(lx * .21 + 1.3) + .17 * sin(lx * .37 + 4.1) + .11 * sin(lx * .61 + 2.2);
     float n2 = .5 + .22 * sin(lx * .83 + .7) + .17 * sin(lx * 1.31 + 2.9) + .11 * sin(lx * 2.07 + 5.3);
-    if (dr > 0.) dl -= dr * (.7 + 1.3 * (.5 + .5 * sin(lx * .42 + n1 * 3.)) + .45 * sin(lx * 1.15 + n2 * 4.));
     wet = dl < 0.;
     if (wet) col = seaFloor(lp, rd, waterView(lp, rd));
     else {
