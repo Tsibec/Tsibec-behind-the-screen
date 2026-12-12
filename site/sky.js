@@ -192,9 +192,13 @@ export function createSky(renderer, U, W, H, DPR) {
   mesh.frustumCulled = false;
   const scene = new THREE.Scene();
   scene.add(mesh);
+  let div = 2, last = [W, H, DPR];
   const sky = {
+    // Low: a slow device steps the clouds down from half to a third of the screen resolution (they are soft; the cost is per pixel)
+    setLow(v) { div = v ? 3 : 2; this.resize(...last); },
     resize(w, h, dpr) {
-      const cw = Math.max(1, Math.round(w * dpr / 2)), ch = Math.max(1, Math.round(h * dpr / 2));
+      last = [w, h, dpr];
+      const cw = Math.max(1, Math.round(w * dpr / div)), ch = Math.max(1, Math.round(h * dpr / div));
       rt.setSize(cw, ch); cu.uCRes.value.set(cw, ch);
     },
     warm(camera) { return [() => { renderer.setRenderTarget(rt); return renderer.compile(mesh, camera, scene); }]; },

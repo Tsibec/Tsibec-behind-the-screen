@@ -2409,9 +2409,33 @@ function renderFrame() {
     renderer.autoClear = false; renderer.render(pane.sc, paneCam); renderer.autoClear = true;
   }
 }
+// Speed watch while the intro plays: the probe only timed the black hole, so a device can still fall behind elsewhere. When 24 of the last 30 frames
+// took over 45 ms (under ~22 fps), quality steps down one level, inside a moment of fast motion or a flash where a softer frame goes unseen
+// (the shatter, the dive, inside the cloud, ignition to the warp's stop), or at the latest 1.5 s later.
+// First step: clouds at a third of the resolution and no multisampling; after that the render scale, 15% a step, never below FLOOR.
+// Kept for a replay. Not while the third knock's glass holds a frame captured at the old size
+const SAFE = [[T_HOLD, T_ORB0], [ST.DIVE, ST.SPLASH + .2], [SK.IN, SK.OUT], [SPU.IGN0, SPU.STOP]];
+const slowF = [];
+let slowAt = -1, lowQ = 0;
+function watchSpeed(ms, now) {
+  if (freezeAt >= 0 || mode !== 'intro' || introSpeed <= 0 || holding || pane || document.hidden) { slowF.length = 0; slowAt = -1; return; }
+  slowF.push(ms > 45); if (slowF.length > 30) slowF.shift();
+  if (slowAt < 0) { if (slowF.length === 30 && slowF.filter(Boolean).length >= 24) slowAt = now; return; }
+  if (!SAFE.some(([a, b]) => tIntro >= a && tIntro <= b) && now - slowAt < 1500) return;
+  slowAt = -1; slowF.length = 0;
+  stepDown();
+}
+function stepDown() {
+  if (!lowQ) {
+    lowQ = 1; sky.setLow(true);
+    for (const r of [composer.renderTarget1, composer.renderTarget2]) { r.samples = 0; r.dispose(); }
+  } else if (RS > FLOOR) setScale(Math.max(FLOOR, Math.floor(RS * .85 * 20) / 20));
+  if (tier) tier.s = RS;
+}
 let last = performance.now();
 function loop(now) {
   requestAnimationFrame(loop);
+  watchSpeed(now - last, now);
   const dt = Math.min((now - last) / 1000, .05); last = now; frameDt = dt;
   if (mode === 'start' || mode === 'intro') warmTick(false);
   if (mode === 'start') return;
