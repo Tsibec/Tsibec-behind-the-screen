@@ -358,7 +358,9 @@ void main(){
   vG *= mix(1., .3 + .7 * smoothstep(.6, 2.5, s), uSub);
   s = clamp(s, 2.5, 48.);
   // Warp: each spark trails a short comet tail outward, as if streaming back past the camera; the sprite grows to hold it, the head keeps its size
-  float S = uTail > 0. ? min(s * (1. + 3. * uTail), 72.) : s;
+  // Each spark's tail its own length, so the streaming reads as many sparks, not one stamped shape
+  float hv = fract(sin(float(gl_VertexID) * 12.9898) * 43758.5453);
+  float S = uTail > 0. ? min(s * (1. + 3. * uTail * (.5 + hv)), 72.) : s;
   vL = S / s; vD = length(mv.xy) > 1e-4 ? normalize(mv.xy) * vec2(1., -1.) : vec2(1., 0.);
   gl_PointSize = S;
 }`;

@@ -51,19 +51,24 @@ let simOff = 0;
 const rotAt = t => .05 * (t - simOff);     // Sun's ✻ rotates at 0.05 × simT
 // Point k on ✻ (spoke index, radial u, lateral v, depth dz): center C, plane spanned by ex/ey, ez inward;
 // sc scales overall size, spin adds extra rotation (used in space as ✻ turns face-on and spins up)
-export function starPt(k, t, C, ex, ey, ez, sc, spin, out) {
-  const a = rotAt(t) + spin + k.k * Math.PI / 4, ca = Math.cos(a), sa = Math.sin(a);
+// Optional F (the space frame): om = the ✻'s turn rate, so petal tips trail a turn; lag = how far the tips trail a slide across the screen
+export function starPt(k, t, C, ex, ey, ez, sc, spin, out, F) {
+  const tipL = Math.pow(k.u, 1.6);
+  const a = rotAt(t) + spin + k.k * Math.PI / 4 - (F ? .3 * F.om * tipL : 0), ca = Math.cos(a), sa = Math.sin(a);
   const r = k.u * RS * sc, w = k.v * hw(k.u) * RS * sc;
   const dx = ex[0] * ca + ey[0] * sa, dy = ex[1] * ca + ey[1] * sa, dz = ex[2] * ca + ey[2] * sa;
   const px = -ex[0] * sa + ey[0] * ca, py = -ex[1] * sa + ey[1] * ca, pz = -ex[2] * sa + ey[2] * ca;
-  // Keep formation alive: each bird traces a small figure-8 in place
-  const i1 = Math.sin(1.7 * t + k.ph) * 9 * sc, i2 = Math.sin(3.4 * t + k.ph * 1.3) * 5 * sc;
-  out[0] = C[0] + dx * (r + i1) + px * (w + i2) + ez[0] * k.dz * sc;
-  out[1] = C[1] + dy * (r + i1) + py * (w + i2) + ez[1] * k.dz * sc;
-  out[2] = C[2] + dz * (r + i1) + pz * (w + i2) + ez[2] * k.dz * sc;
+  // Keep formation alive: each bird traces its own small figure-8 in place, at its own pace (no two in step)
+  const fr = .7 + .6 * ((k.ph * .3183) % 1);
+  const i1 = Math.sin(1.7 * fr * t + k.ph) * 14 * sc, i2 = Math.sin(3.1 * (2 - fr) * t + k.ph * 1.3) * 8 * sc;
+  const lg = F && F.lag ? F.lag : Z3;
+  out[0] = C[0] + dx * (r + i1) + px * (w + i2) + ez[0] * k.dz * sc + lg[0] * tipL;
+  out[1] = C[1] + dy * (r + i1) + py * (w + i2) + ez[1] * k.dz * sc + lg[1] * tipL;
+  out[2] = C[2] + dz * (r + i1) + pz * (w + i2) + ez[2] * k.dz * sc + lg[2] * tipL;
   out[3] = dx; out[4] = dy; out[5] = dz;
   return out;
 }
+const Z3 = [0, 0, 0];
 const E1a = E1.toArray(), E2a = E2.toArray(), SUa = SUNA.toArray();
 const slotAt = (s, t, out) => starPt(s.sk, t, CF, E1a, E2a, SUa, 1, 0, out);
 // Center and basis axes of the sky ✻ (reused by space.js)
@@ -139,7 +144,7 @@ export function breathAt(u, t, o) {
   return e;
 }
 // Whole-flock level (for the light through the gaps and the sound): on while a wave is travelling
-export const breathG = t => BREATH.reduce((v, b) => v + b.a * ss((t - b.t0 + .04) / .08) * (1 - ss((t - b.t0 - b.d) / .14)), 0);
+export const breathG = t => BREATH.reduce((v, b) => v + b.a * ss((t - b.t0 + .04) / .08) * (1 - ss((t - b.t0 - b.d) / (b.a > 1 ? .4 : .14))), 0);
 const glideK = t => ss((t - GLIDE[0]) / .08) * (1 - ss((t - GLIDE[1] + .04) / .08));
 // Single bird state in sky: pos, orientation, wing flap; rolls wings toward camera with head outward on ✻
 export function skyBirdAt(s, t, o) {

@@ -155,6 +155,10 @@ export function spaceCam(t, base, out) {
 
 // ———————— ✻: sky formation → face-on ahead during warp → parked at upper-left → falls to the top of the shadow, stretched, reddened and frozen ————————
 // Per-frame star basis: sky ✻ (rising with birds), camera-facing ✻ at distance Z, blend weight wc, and infall progress pf
+const spinAt = t => 1.2 * ss((t - U.WARP0) / (U.STOP - U.WARP0)) + .45 * Math.max(0, tauAt(t) - U.STOP);
+const SO = [0, 0];
+const slideOff = t => { const x = Math.min(1, Math.max(0, (t - U.FALL0) / (U.FREEZE - U.FALL0))), m = ss(x / .3), ko = ss((t - U.STOP + .4) / .4);
+  SO[0] = OX * (1 - m) * ko; SO[1] = (OY + (OYF - OY) * m) * ko; return SO; };
 export function starFrame(t, base, cam, F) {
   skyCenter(t, va); F.cs[0] = va.x; F.cs[1] = va.y; F.cs[2] = va.z;
   F.wc = ss((t - U.WARP0 + .12) / .3); F.pf = 0; F.sig = F.sigH = 1;
@@ -173,6 +177,11 @@ export function starFrame(t, base, cam, F) {
   // Slide to upper-left near warp end to clear center frame for the black hole; on the fall it glides to the top middle of the shadow, in front of pure black
   const x = Math.min(1, Math.max(0, (t - U.FALL0) / (U.FREEZE - U.FALL0))), m = ss(x / .3);
   const ko = ss((t - U.STOP + .4) / .4), ox = OX * (1 - m) * ko * tanH * lay.asp * Z, oy = (OY + (OYF - OY) * m) * ko * tanH * Z;
+  // Petal tips trail the slide across the screen: offset against the last 0.08 s of the heart's screen motion, growing toward the tips
+  {
+    const o = slideOff(t), x0 = o[0], y0 = o[1], o1 = slideOff(t - .08), lx = -1 * (x0 - o1[0]) * tanH * lay.asp * Z, ly = -1 * (y0 - o1[1]) * tanH * Z;
+    for (let c = 0; c < 3; c++) F.lag[c] = F.ex[c] * lx + F.ey[c] * ly;
+  }
   F.cc[0] = cam.pos.x + F.ez[0] * Z + F.ex[0] * ox + F.ey[0] * oy;
   F.cc[1] = cam.pos.y + F.ez[1] * Z + F.ex[1] * ox + F.ey[1] * oy;
   F.cc[2] = cam.pos.z + F.ez[2] * Z + F.ex[2] * ox + F.ey[2] * oy;
@@ -184,20 +193,21 @@ export function starFrame(t, base, cam, F) {
     lay.end[0] = F.cc[0]; lay.end[1] = F.cc[1]; lay.end[2] = F.cc[2];
   }
   // Spins partially during warp; turns slowly while hovering, stops when time freezes
-  F.spin = 1.2 * kw + .45 * Math.max(0, tauAt(t) - U.STOP);
+  F.spin = spinAt(t);
+  F.om = (spinAt(t) - spinAt(t - .05)) / .05;
   return F;
 }
 // Where ✻ hangs frozen (the third knock cracks from its heart)
 export const rimPoint = () => lay.endV.fromArray(lay.end);
 // Infall length relative to the original 1.1 s: scene-time offsets of the golden threads scale with it so the frozen tableau keeps its shape
 export const FALL_S = (U.FREEZE - U.FALL0) / 1.1;
-export const newFrame = () => ({ cs: [0, 0, 0], cc: [0, 0, 0], ex: [1, 0, 0], ey: [0, 1, 0], ez: [0, 0, -1], wc: 0, sig: 1, sigH: 1, spin: 0, pf: 0 });
+export const newFrame = () => ({ cs: [0, 0, 0], cc: [0, 0, 0], ex: [1, 0, 0], ey: [0, 1, 0], ez: [0, 0, -1], wc: 0, sig: 1, sigH: 1, spin: 0, pf: 0, om: 0, lag: [0, 0, 0] });
 const tmp = [0, 0, 0, 0, 0, 0];
 // World position of the k-th spark on ✻ (wobble uses scene time so it halts when time freezes)
 export function sparkPt(k, t, F, out) {
   if (F.wc < 1) starPt(k, t, F.cs, STAR.E1, STAR.E2, STAR.EZ, 1, 0, out);
   if (F.wc > 0) {
-    starPt(k, tauAt(t), F.cc, F.ex, F.ey, F.ez, F.sig, F.spin, tmp);
+    starPt(k, tauAt(t), F.cc, F.ex, F.ey, F.ez, F.sig, F.spin, tmp, F);
     const w = F.wc;
     for (let c = 0; c < 3; c++) out[c] = w >= 1 ? tmp[c] : out[c] + (tmp[c] - out[c]) * w;
   }
@@ -282,11 +292,13 @@ export function createSpace(scene, W, DPR) {
       Un.uTilt.value = on ? limbTilt(t) : 0;
       // Planet look (15.9–16.85 s): uSw is where the light ends, in horizon distances ahead (−1.6 all lit … 1.2 all dark); dusk runs out from the camera as the limb hides the sun,
       // sunrise runs back in from the horizon over 0.3 s; one double lightning flash in the storm at 16.3 s
-      Un.uE.value = ss((t - 15.9) / .1) * (1 - ss((t - U.WARP0 - .05) / .15));
+      // The planet look comes in under the climb's crossfade, so the cloud sea below turns into Earth's own cloud cover instead of a grey haze
+      Un.uE.value = ss((t - U.RISE0 - .1) / .35) * (1 - ss((t - U.WARP0 - .05) / .15));
       // Leaving Earth: the ground lighting turns from the sunrise sweep to the true day/night of a globe; the Moon (fixed in Earth's frame) slides in from the right as we pass it
       Un.uG.value = ss((t - U.IGN1 + .05) / .35);
       moonAt(Un.uMoon.value);
-      Un.uSw.value = -1.6 + 2.8 * ss((t - U.LIMB0) / .3) - 2.8 * ss((t - U.SUNUP) / .3);
+      // Dusk edge moves out geometrically (most of the screen is ground close below), so the shadow is seen running from the frame bottom to the horizon
+      Un.uSw.value = -1.6 + (1.6 + .03 * Math.pow(40, Math.min(Math.max((t - U.LIMB0) / .3, 0), 1))) * ss((t - U.LIMB0 + .12) / .12) - 2.8 * ss((t - U.SUNUP) / .3);
       Un.uDh.value = Math.sin(Math.acos(1 / (1 + altAt(t))));
       Un.uFl.value = Math.exp(-(((t - 16.3) / .012) ** 2)) + .6 * Math.exp(-(((t - 16.345) / .01) ** 2));
       // Twilight dome over the limb: the sky blackens from the top down, a glowing band hugging the limb narrows until only the thin atmosphere line is left
@@ -294,7 +306,7 @@ export function createSpace(scene, W, DPR) {
       Un.uTwK.value = t < U.STOP ? ss((t - U.OPAQUE + .1) / .2) * (1 - ss((t - U.DROP) / .2)) : 0;
       // On the climb only a sparse scatter of fine stars comes out, late; the full field returns after the hard stop
       Un.uThin.value = t < U.STOP ? 1 : 0;
-      Un.uStars.value = t < U.STOP ? ss((t - U.LIMB0 - .25) / .3) * (1 - .5 * ss((t - U.IGN0) / .3)) * (1 - ss((t - U.WARP0) / .12)) : .62 + .38 * ss((t - U.APP0) / 1.2);
+      Un.uStars.value = t < U.STOP ? (.35 * ss((t - U.OPAQUE + .1) / .35) + .65 * ss((t - U.LIMB0 - .25) / .3)) * (1 - .5 * ss((t - U.IGN0) / .3)) * (1 - ss((t - U.WARP0) / .12)) : .62 + .38 * ss((t - U.APP0) / 1.2);
       const far = t >= U.CUT;
       Un.uMW.value.copy(far ? MW2 : MW1); Un.uMWk.value = far ? 1.25 : 1;
       const v = vAt(t);

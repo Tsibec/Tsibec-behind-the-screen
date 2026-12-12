@@ -663,7 +663,7 @@ const SIM_DIVE = simAt(ST.DIVE);
 // Pacing, second half: the story clock runs slower over shots that need time to be seen (each window eased in and out over .1 s; rate 1 elsewhere,
 // so nothing before the sky changes). Anchored to the segment constants: clouds tearing open round the sun, night-side Earth, the sunrise sweep and storm,
 // the plunge into the hole and the cut to black, the black hole opening like an eye. The warp rush, the silence and the third knock keep their speed
-const PACE2 = [[SK.IN - .12, SK.OUT - .02, .5], [SPU.LIMB0 + .15, SPU.SUNUP, .33], [SPU.SUNUP, SPU.IGN1, .4], [SPU.CUT, SPU.STOP, .5], [SPU.APP0 + .2, SPU.APP0 + .65, .4]];
+const PACE2 = [[SK.IN - .12, SK.OUT - .02, .5], [SPU.RISE0 + .05, SPU.LIMB0 + .15, .4], [SPU.LIMB0 + .15, SPU.SUNUP, .33], [SPU.SUNUP, SPU.IGN1, .4], [SPU.CUT, SPU.STOP, .5], [SPU.APP0 + .2, SPU.APP0 + .65, .4]];
 const PACE_E = .1, pace2 = t => PACE2.reduce((r, [a, b, k]) => r - (1 - k) * smooth01((t - a + PACE_E / 2) / PACE_E) * (1 - smooth01((t - b + PACE_E / 2) / PACE_E)), 1);
 // Pacing: story-time stretches played slower in real time so fast beats can be seen (all cue times stay in story time).
 // Rows are [start, end, rate]; the rate eases in over .16 s centred on start and back out over .16 s centred on end.
