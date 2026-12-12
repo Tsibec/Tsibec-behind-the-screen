@@ -24,7 +24,7 @@ vec3 waveN(vec2 p){
 // Hard light shaft: distance of p from the axis and how far below the axis point it is (light dies away below it)
 float beamIn(vec3 p){
   vec3 d = p - uBeamP.xyz; float s = dot(d, uBeamD.xyz), r = length(d - uBeamD.xyz * s);
-  return (1. - smoothstep(uBeamD.w * .78, uBeamD.w * 1.02, r)) * exp(-max(-s, 0.) / uBeamF) * step(p.y, uYs) * uBeamP.w;
+  return (1. - smoothstep(uBeamD.w * .55, uBeamD.w * 1.6, r)) * exp(-max(-s, 0.) / uBeamF) * step(p.y, uYs) * uBeamP.w;
 }
 // Lit water inside the shaft along a view ray: a soft glowing core (no hard tube edge), threads of brighter light running down it
 // that sway as the surface above moves, sparkling motes, bright near the top and dying away below the axis point
