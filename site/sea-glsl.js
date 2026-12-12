@@ -233,7 +233,11 @@ void main(){
     float dl = lensDl(ndc);
     // As the lens lifts out, the water drains down it unevenly: tongues of water cling and run down (dr: 0 sitting in the surface, 1 just lifted)
     float dh = cameraPosition.y - uYs, dr = smoothstep(.5, 6., dh) * (1. - smoothstep(30., 70., dh));
-    float lx = ndc.x * uLens.x, n1 = textureLod(uNoise, vec2(lx * .045, .37), 0.).g, n2 = textureLod(uNoise, vec2(lx * .19, .71), 0.).g;
+    // Smooth 1-D variation across the frame for the draining tongues and drips (a bilinear noise lookup here kinked the
+    // waterline into a sawtooth)
+    float lx = ndc.x * uLens.x;
+    float n1 = .5 + .22 * sin(lx * .21 + 1.3) + .17 * sin(lx * .37 + 4.1) + .11 * sin(lx * .61 + 2.2);
+    float n2 = .5 + .22 * sin(lx * .83 + .7) + .17 * sin(lx * 1.31 + 2.9) + .11 * sin(lx * 2.07 + 5.3);
     if (dr > 0.) dl -= dr * (.7 + 1.3 * (.5 + .5 * sin(lx * .42 + n1 * 3.)) + .45 * sin(lx * 1.15 + n2 * 4.));
     wet = dl < 0.;
     if (wet) col = seaFloor(lp, rd, waterView(lp, rd));
