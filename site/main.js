@@ -1886,11 +1886,13 @@ const SAY = TEXT.say;
 const sayEl = $('#say');
 function typeSay() {
   let i = 0;
-  sayEl.innerHTML = '<b>●</b><span></span><i></i>'; sayEl.classList.add('on');
-  const sp = sayEl.querySelector('span');
+  // The whole line is laid out from the start (the untyped rest invisible), so typing never slides the line sideways or rewraps it
+  sayEl.innerHTML = '<b>●</b><span></span><i></i><u></u>'; sayEl.classList.add('on');
+  const sp = sayEl.querySelector('span'), rest = sayEl.querySelector('u');
+  rest.textContent = SAY;
   const step = () => {
     if (knock3 || mode !== 'intro') return;
-    sp.textContent = SAY.slice(0, ++i);
+    sp.textContent = SAY.slice(0, ++i); rest.textContent = SAY.slice(i);
     // If no knock within 3s after typing finishes, auto-crack from the ✻ speck
     sayTimer = i < SAY.length ? later(step, beat(SAY[i - 1], 380, 52, 52)) : later(() => knockThird(null), 3200);
   };
