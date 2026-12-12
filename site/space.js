@@ -328,7 +328,7 @@ export function createSpace(scene, W, DPR) {
       Un.uBHon.value = t >= U.STOP ? 1 : 0;
       // The sky around the hole thins to sparse sharp stars on black as the camera pulls back; the disk cools with ✻ as time stops
       Un.uSparse.value = t >= U.STOP ? ss((t - U.APP0) / .6) : 0;
-      Un.uRing.value = t >= U.STOP ? Math.max(ss((t - U.APP0) / .6), ss((t - U.APP0 - .05) / .25)) : 0;
+      Un.uRing.value = t >= U.STOP ? .15 * ss((t - U.APP0) / .2) + .85 * ss((t - U.APP0 - .24) / .3) : 0;
       // The hush: starlight bent round the unseen hole (fades in .2 s after the stop, out as the ring reaches the frame edges); the pupil swells with the bend
       { const le = .06 + .44 * ss((t - U.STOP - .2) / .7); Un.uLz.value.set(t > U.STOP ? .55 * ss((t - U.STOP - .2) / .3) * (1 - ss((t - U.APP0 - .12) / .2)) : 0, le, .75 * le); }
       Un.uRingX.value = ss((t - U.APP0 - .05) / .15) * (1 - ss((t - U.APP0 - .75) / .4));
