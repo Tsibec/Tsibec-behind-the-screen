@@ -30,11 +30,11 @@ The Three.js scene engine (`site/main.js`, `site/sea*.js`, `site/sky*.js`, `site
 
 ## Languages
 
-The page speaks English or Chinese, picked from the visitor's browser languages. `?lang=en` or `?lang=zh` forces one, and the button in the bottom-left corner switches and remembers the choice. To keep a single language, delete the other from `LANGS`, `TEXTS` and `TILES` in `content.js`.
+The page speaks English or Chinese, picked from the visitor's browser languages. `?lang=en` or `?lang=zh` forces one, and the button in the bottom-left corner switches and remembers the choice. To keep a single language, set `LANG` directly to `'en'` or `'zh'` in `site/content.js` instead of calling `pickLang()`. In `site/main.js`, remove the language switch handler and both `langBtn.hidden = false` assignments so the button stays hidden.
 
 ## Sound
 
-The score is synthesized live with WebAudio in `site/sound.js`. One-shot effects for the knocks and the burst load from `site/sfx/<name>.mp3` when listed in `SFX` in `content.js`; the list is empty here, so there are no audio files.
+Music and sound effects are synthesized with Web Audio in `site/sound.js`.
 
 ## License
 
