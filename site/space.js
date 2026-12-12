@@ -91,9 +91,17 @@ const appX = t => Math.min(1, Math.max(0, (t - U.APP0) / (U.APP1 - U.APP0)));
 const elHump = t => { const x = appX(t); return EH * x * x * Math.pow(1 - x, 5) / .015184; };
 // Radius pulls back fast early (the ring reaches the frame edges by 18.3 s), easing in long; same end points and zero slope at both ends. Look-down DN eases off by 18.45 s so the hole sits dead centre
 const kR = t => { const x = appX(t); return pullK(t) + .95 * (1 - Math.pow(1 - x, KR) * (1 + KR * x) - ss(x)); };
+// Through APP0–APP1 the pull-back runs on knots in log distance: the black hush (ring still beyond the frame) goes fast, then the stretch where
+// the ring crosses the frame edges (r 8.6 → 10.5 M) runs evenly over .25 s instead of in one frame. Same end points and zero slope at both ends as kR
+const RK = [[0, Math.log(R0) + (Math.log(R1) - Math.log(R0)) * .05, 0], [.15, Math.log(8.6), .96], [.36, Math.log(10.5), .96], [1, Math.log(R1), 0]];
+function rRing(x) {
+  let i = 0; while (i < 2 && x > RK[i + 1][0]) i++;
+  const [x0, y0, m0] = RK[i], [x1, y1, m1] = RK[i + 1], h = x1 - x0, u = (x - x0) / h, u2 = u * u, u3 = u2 * u;
+  return Math.exp((2 * u3 - 3 * u2 + 1) * y0 + (u3 - 2 * u2 + u) * h * m0 + (-2 * u3 + 3 * u2) * y1 + (u3 - u2) * h * m1);
+}
 function bhCamPos(t, out) {
   const k = pullK(t), kd = Math.max(0, tauAt(t) - U.APP1);
-  const r = Math.exp(Math.log(R0) + (Math.log(R1) - Math.log(R0)) * kR(t)) * (1 - .02 * kd);
+  const x = appX(t), r = (x > 0 && x < 1 ? rRing(x) : Math.exp(Math.log(R0) + (Math.log(R1) - Math.log(R0)) * kR(t))) * (1 - .02 * kd);
   const el = EL0 + (EL1 - EL0) * k + .006 * kd + elHump(t), az = AZ0 + (AZ1 - AZ0) * k + .012 * kd;
   toWorld(r * Math.cos(el) * Math.sin(az), r * Math.sin(el), r * Math.cos(el) * Math.cos(az), tw);
   return out.set(tw[0], tw[1], tw[2]);
