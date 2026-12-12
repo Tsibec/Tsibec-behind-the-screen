@@ -1043,14 +1043,16 @@ function buildIntro(P) {
   school.forEach(s => { s.srcR = s.dstR = outl(FISH, s.hl); s.birdR = outl(BIRD, s.hl * 1.2); s.scx = s.dcx = FISH_CX * s.hl; s.dx = s.cx; s.dy = s.cy; });
   shards = shards.concat(school);
   leadS = shards.find(s => s.lead) || null;
-  aimBurst(P);
+  aimBurst(P, freezeAt >= 0);
   planSky(shards, mulberry32(5), SK.S0 - simAt(SK.S0));
   planSkim(mulberry32(9));
   buildDrops(rng);
   rebuildGeometry();
 }
 // Shards explode outward from the second knock point; camera orbits to the opposite side
-function aimBurst(P) {
+// full = false on the first knock of a live run: the drop, gust and bubble plans all hang on the second knock and are made again
+// on release before anything uses them, so the first knock skips them and the crack lands sooner
+function aimBurst(P, full = true) {
   shards.forEach(s => {
     if (s.school) return;
     const dist = Math.hypot(s.cx - P[0], s.cy - P[1]), near = Math.exp(-dist / 240), dl = dist || 1;
@@ -1073,10 +1075,9 @@ function aimBurst(P) {
   }
   // Dive trajectory and bubbles follow this knock position
   planCam(P);
-  planDrop(mulberry32(13));
-  planGust(mulberry32(17));
+  if (full) { planDrop(mulberry32(13)); planGust(mulberry32(17)); }
   planBreach();
-  sea.setBubbles(buildBubbles(shards.filter(s => !s.school), P, simAt, mulberry32(3), shards, dropTrail()));
+  if (full) sea.setBubbles(buildBubbles(shards.filter(s => !s.school), P, simAt, mulberry32(3), shards, dropTrail()));
 }
 // Molten gold drops (also sparks): 1–2 per bird, placed near its spot on ✻. They ignite as the bird burns, warp with ✻, and hover before the black hole;
 // as ✻ falls toward the black hole it is stretched toward the hole, reddens and freezes at the top of the shadow (heart blinks with the cursor); after the burst each drop flies to a tile
@@ -1202,6 +1203,8 @@ const camAt = t => {
   return [p, f, r, u];
 };
 function planDrop(rng) {
+  // Planned again on release: clear the first plan's drops, or pieces it picked but this one doesn't would still fall as drops
+  drops11.forEach(s => { s.drop = null; });
   drops11 = [];
   const pool = shards.filter(s => !s.school).sort((a, b) => b.area - a.area), hero = pool.find(s => s.hero);
   const pick = pool.slice(0, 12);
@@ -1887,6 +1890,8 @@ function crack(sx, sy) {
   if (mode !== 'start' || !renderer) return;
   if (probing) { probeTap = probeTap || [sx, sy]; return; }
   stopTyping();
+  // Sound and buzz first, so the knock answers at once; the fracture and planning follow
+  play('crack', .9); vibrate(30);
   setScale(probeTier().s);
   const frozen = freezeAt >= 0;
   Object.assign(term, { typed: Q.length, think: -1, rt: RT.length, re: frozen ? RE.length : 0, cursor: true, reL: null });
@@ -1904,7 +1909,7 @@ function crack(sx, sy) {
   knock3 = null; wait3 = !frozen; sayAt = -1; hideSay(); disposePane();
   sndBtn.classList.remove('lead'); sndLabel();
   skipBtn.hidden = false; langBtn.hidden = true; term.sndMsg = false;
-  play('crack', .9); vibrate(30); say(TEXT.ui.live.intro);
+  say(TEXT.ui.live.intro);
   if (frozen) {
     while (tIntro < freezeAt) { const st = Math.min(1 / 120, freezeAt - tIntro); tIntro += st; simT += st * slowmo(tIntro); }
     updateIntro(false);
@@ -1926,10 +1931,11 @@ function typeRE() {
 function release(P) {
   if (!holding) return;
   holding = false; cancel(reTimer);
+  // Sound and buzz first, then the planning
+  play('crack', 1); vibrate(40);
   knockP = P;
   aimBurst(P);
   dustMat.uniforms.uImpact.value.set(P[0], P[1]);
-  play('crack', 1); vibrate(40);
 }
 
 // ———————————————— Third knock: time freezes before the black hole, Claude types a line; knocking cracks and shatters the void like glass, leading into the burst ————————————————
