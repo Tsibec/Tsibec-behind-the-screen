@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="nojs">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -27,6 +27,12 @@
 <meta name="twitter:image:alt" content="Birds forming an eight-petal asterisk in front of the sun above a sea of clouds, next to the title Behind the Screen">
 <link rel="stylesheet" href="style.css">
 <style>.bar{padding-right:260px}@media (max-width:520px){.bar{padding-right:176px}.bar span{display:none}}</style>
+<script>
+// The nine links are plain HTML and show as simple buttons until main.js says the scene is up. If it never does (a script
+// failed to load or threw, or the browser can't run modules), they stay: module scripts all run before DOMContentLoaded
+document.documentElement.classList.remove('nojs');
+addEventListener('DOMContentLoaded', () => { if (!window.__btsUp) document.documentElement.classList.add('nojs'); });
+</script>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/addons/"}}</script>
 </head>
 <body>
@@ -41,15 +47,17 @@
   <header class="bar"><b id="spin" aria-hidden="true">✻</b><strong>Behind the Screen</strong><span>~/Tsibec</span></header>
   <main class="stage" id="stage">
     <nav class="grid" id="grid" aria-label="Nine links">
-      <a></a>
-      <a></a>
-      <a></a>
-      <a></a>
-      <a></a>
-      <a></a>
-      <a></a>
-      <a></a>
-      <a></a>
+      <!-- links: copied from site/content.js by tools/sync-links.mjs -->
+      <a href="https://fluid.tsibec.com/">Fluid Lab</a>
+      <a href="https://tsibec.com/making-of/">How the opening was made</a>
+      <a href="https://chat.tsibec.com/">AI Group Chat</a>
+      <a href="https://github.com/czynk5tcn2-afk/Tsibec-chat-export">AI Chat Export</a>
+      <a href="https://github.com/czynk5tcn2-afk/Tsibec-desk-pet">Desktop Companion</a>
+      <a href="https://github.com/czynk5tcn2-afk/Tsibec-quota-tools">Quota Tools</a>
+      <a href="https://github.com/czynk5tcn2-afk/Tsibec-ai-setup">My AI Setup</a>
+      <a href="https://schedule.tsibec.com/en/">Dopamine Schedule</a>
+      <a href="https://github.com/czynk5tcn2-afk/Tsibec-behind-the-screen">Make your own</a>
+      <!-- /links -->
     </nav>
     <p class="cap" id="cap" aria-live="polite"></p>
   </main>
