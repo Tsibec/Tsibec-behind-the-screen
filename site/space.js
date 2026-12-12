@@ -138,7 +138,6 @@ export function layoutSpace(sw, D, W, H, fit) {
   dA -= Math.round(dA / (2 * Math.PI)) * 2 * Math.PI;
   lay.sb = [Math.hypot(R[0], R[2]), aS, R[1], dA];
 }
-export const streamBase = () => lay.sb;
 // Camera: base = end-of-sky pose {p, q, fov}; writes {pos, quat, fov}
 // Ascent: climb from sky pose tilting slightly down to reveal Earth → pitch up to ✻ → rotate and jump to black hole at peak warp → approach black hole after hard stop
 export function spaceCam(t, base, out) {
