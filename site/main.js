@@ -350,7 +350,7 @@ void main(){
   // Shard → fish comes alive head first: each vertex folds a little behind the one ahead of it, so the mouth forms, the body bends,
   // and the tail unfolds last. Fish → bird: body first, the fins stretch out and open into wings toward the tips
   float hlr = max(s4.w, 1.), ud = clamp((1. - aDstL.x / hlr) * .5, 0., 1.), ub = clamp(abs(aBirdL.y) / (hlr * 1.2), 0., 1.);
-  float mv = smoothstep(0., 1., clamp(s0.w * 1.45 - .45 * ud, 0., 1.)), mb = smoothstep(0., 1., clamp(s3.w * 1.5 - .5 * ub, 0., 1.));
+  float mv = smoothstep(0., 1., clamp(s0.w * 1.45 - .45 * ud, 0., 1.)), mb = smoothstep(0., 1., clamp(s3.w * 1.5 - .5 * (1. - ub), 0., 1.));
   vec3 lp = mix(mix(position, aDstL, mv), aBirdL, mb);
   // While folding the back half curls sideways and springs straight as the tail opens
   lp.z += hlr * .6 * sin(3.14159 * mv) * ud * ud * (1. - s3.w);
