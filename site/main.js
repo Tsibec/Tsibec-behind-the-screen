@@ -487,7 +487,9 @@ void main(){
       g += vHeat.y * (exp(-er * er * 1400.) * 9. + exp(-er * 16.) * .6) * vec3(.85, .97, 1.);
     }
     // Right after the burst, shards near the screen plane still read as the dark screen with its text; they turn to glass as they sink away
-    col = mix(col, g, 1. - smoothstep(-700., -150., vW.z) * (1. - ff));
+    // Once the pane has burst (uCk.y fades out over .55–.95) the cut edges are glass right away: a matte grey side made the fresh
+    // shards read as board
+    col = mix(col, g, 1. - smoothstep(-700., -150., vW.z) * (1. - ff) * (vEF.y > 1.5 ? uCk.y : 1.));
   } else if (sea) {
     // Mirror-like fish body: reflects surrounding water at all angles, flashing when banked upward
     float ff = vFish * vFish;
