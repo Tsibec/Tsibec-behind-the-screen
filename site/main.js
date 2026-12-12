@@ -376,7 +376,7 @@ void main(){
 
 const SHARD_FS = SEA_COMMON + CLOUD_BASE + CLOUD_FOG + `
 uniform sampler2D uTerm; uniform sampler2D uAtlas; uniform vec3 uStarW; uniform float uIgnite; uniform float uSeaOn; uniform sampler2D uRefr;
-varying vec3 vN; varying vec3 vW; varying vec2 vUvS; varying vec2 vUvD; varying vec2 vEF; varying vec4 vFx; varying vec2 vHeat; varying float vFish; varying vec3 vCK; uniform vec2 uCk;
+varying vec3 vN; varying vec3 vW; varying vec2 vUvS; varying vec2 vUvD; varying vec2 vEF; varying vec4 vFx; varying vec2 vHeat; varying float vFish; varying vec3 vCK; uniform vec2 uCk; uniform float uWing;
 varying vec2 vLoc; varying vec3 vAx; varying vec3 vAy;
 vec3 lin(vec3 c){ return pow(c, vec3(2.2)); }
 float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -495,8 +495,11 @@ void main(){
     // Above water: silhouetted against sunrise, orange rim transmission through thin edges, occasional sharp glint
     // (no direct sun inside the cloud on the climb)
     if (air) {
+      // Grazing sheen. While the skimmers regroup overhead (11.75–12.35) most wings are seen edge-on, and the sheen lit them whole
+      // into a heap of pale sticks; dim it there so the flock reads as dark birds against the glow, as it does from 12.35 on
+      float sk = smoothstep(11.72, 11.86, uCk.x) * (1. - smoothstep(12.26, 12.35, uCk.x)) * step(.001, uWing);
       fc = col * .05 + env * F * .12 + (Lc * pow(rl, 160.) * 3.
-        + SUNC * uGlow * pow(max(dot(-V, uSunA), 0.), 4.) * pow(1. - ndv, 6.) * 1.6) * (1. - .9 * uIn * (1. - min(uTear * 3., 1.)));
+        + SUNC * uGlow * pow(max(dot(-V, uSunA), 0.), 4.) * pow(1. - ndv, 6.) * 1.6 * (1. - .95 * sk)) * (1. - .9 * uIn * (1. - min(uTear * 3., 1.)));
       // Backlit feather edges: light comes through the thin outline in gold when the bird is between camera and sun.
       // Only birds big enough on screen (radius > ~10 px) get it, so distant ones stay dark silhouettes
       float px = 1. / max(fwidth(vEF.x), 1e-5), eR = vEF.y < 1.5 ? max(vEF.x, 0.) * px : 99.;
