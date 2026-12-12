@@ -355,7 +355,9 @@ void main(){
   // While folding the back half curls sideways and springs straight as the tail opens
   lp.z += hlr * .6 * sin(3.14159 * mv) * ud * ud * (1. - s3.w);
   // Glass thickness is 6; flatten to 40% once morphed into fish so they don't look boxy up close
-  lp.z = (lp.z + 3.) * mix(1., .4, s0.w) - 3.;
+  // New birds over the sea (until the sky takes over at 12–12.35) thin down further: at 40% a wing seen edge-on was a
+  // grey plank with a square end, and near birds read as folded cardboard
+  lp.z = (lp.z + 3.) * mix(1., .4, s0.w) * mix(1., .3, s3.w * uWing) - 3.;
   lp *= s3.x;
   vec3 n = mix(aNS, aND, s0.w);
   // Fish tail wag: bend along fin normal (local z), stronger toward the tail; bird wing flap: bends more farther along the span
