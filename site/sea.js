@@ -374,7 +374,8 @@ export function pieceAt(s, tr, o) {
       o.z = P0[2] + hz * (ta + u * .6) + SUNA.z * sp;
       dir = [hx * .6 + SUNA.x * v, SUNA.y * v + kc * (320 + 440 * u), hz * .6 + SUNA.z * v];
     }
-    bird = ss((tau - ta * .45) / (ta * .7));
+    // Fins open into wings on the way up, done just before the apex (over .7 of the climb they hung as half-formed chips for most of a second)
+    bird = ss((tau - ta * .4) / (ta * .4));
     o.q = headQ(dir, [0, 1, 0], bird);
     swim = .5 * (1 - bird);
   }
