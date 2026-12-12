@@ -487,7 +487,10 @@ void main(){
       g += bk * (vec3(1., .82, .52) * fl * (.55 + 1.6 * cau) * 2.8 + rb * rimB * 4.);
     }
     // Light catching the glass as it sinks (whole face flashes; vFx.z is only a seam in the cast)
-    g += vFx.z * (up * 1.5 + Lc * .9) * (vEF.y < 1.5 ? 1. : .4);
+    // On fish (the school's turning flash at ~7.2) the flash is a mirror catching the surface light facet by facet: a flat wash of
+    // the same colour over the whole body turned the school into pale paper cut-outs
+    float fv = mix(1., .45 + 1.5 * pow(clamp(Rg.y * .5 + .5, 0., 1.), 5.) * (.6 + .8 * hash(floor(vLoc * vec2(3.2, 3.4)))), ff);
+    g += vFx.z * (up * 1.5 + Lc * .9) * (vEF.y < 1.5 ? 1. : .4) * fv;
     // First breath: the new fish's eye catches the light once as its tail opens (cool slot, unused until the burn)
     if (vHeat.x < .001 && vHeat.y > .001 && vEF.y < 1.5) {
       float er = length((vLoc - vec2(.64, .06)) * vec2(1., 1.25));
