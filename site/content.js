@@ -8,9 +8,7 @@ const MONO = '"SF Mono", ui-monospace, Menlo, Consolas, "Roboto Mono", monospace
 const SANS = '"Helvetica Neue", Helvetica, Arial, Roboto, sans-serif';
 const THIN = '"Avenir Next", Avenir, "Segoe UI", Roboto, "Helvetica Neue", sans-serif';
 const SCRIPT = '"Snell Roundhand", "Segoe Script", "Brush Script MT", cursive';
-const HAND = '"Bradley Hand", "Segoe Print", "Ink Free", "Comic Sans MS", casual, cursive';
 const SERIF = '"Hoefler Text", Baskerville, "Baskerville Old Face", Georgia, "Noto Serif", serif';
-const TYPE = '"American Typewriter", "Courier New", Courier, monospace';
 const TAU = Math.PI * 2;
 
 function mulberry32(a) {
@@ -123,30 +121,6 @@ function crescent(c, cx, cy, R, ox, oy, r) {
   c.arc(cx + ox, cy + oy, r, base + Math.PI + b, base + Math.PI - b, true);
   c.closePath();
 }
-// 5 x 7 bitmap letters for the pixel poster
-const GLYPH = {
-  A: ['.###.', '#...#', '#...#', '#####', '#...#', '#...#', '#...#'],
-  D: ['####.', '#...#', '#...#', '#...#', '#...#', '#...#', '####.'],
-  E: ['#####', '#....', '#....', '####.', '#....', '#....', '#####'],
-  G: ['.###.', '#...#', '#....', '#.###', '#...#', '#...#', '.###.'],
-  I: ['#####', '..#..', '..#..', '..#..', '..#..', '..#..', '#####'],
-  L: ['#....', '#....', '#....', '#....', '#....', '#....', '#####'],
-  N: ['#...#', '##..#', '#.#.#', '#..##', '#...#', '#...#', '#...#'],
-  O: ['.###.', '#...#', '#...#', '#...#', '#...#', '#...#', '.###.'],
-  P: ['####.', '#...#', '#...#', '####.', '#....', '#....', '#....'],
-  R: ['####.', '#...#', '#...#', '####.', '#.#..', '#..#.', '#...#'],
-  T: ['#####', '..#..', '..#..', '..#..', '..#..', '..#..', '..#..'],
-  W: ['#...#', '#...#', '#...#', '#.#.#', '#.#.#', '##.##', '#...#'],
-  X: ['#...#', '#...#', '.#.#.', '..#..', '.#.#.', '#...#', '#...#'],
-};
-function pixelText(c, str, x0, y0, u, col) {
-  c.fillStyle = col;
-  [...str].forEach((ch, k) => (GLYPH[ch] || []).forEach((row, ry) => [...row].forEach((v, rx) => {
-    if (v === '#') c.fillRect(x0 + (k * 6 + rx) * u, y0 + ry * u, u, u);
-  })));
-}
-const pixelW = (str, u) => (str.length * 6 - 1) * u;
-function ruledText(c, t, x, y, w, col) { c.fillText(t, x, y); c.fillStyle = col; c.fillRect(x, y + 10, w, 2); }
 
 export const POSTERS = [
   // 1 Fluid Lab: iridescent fluid swirl + neon rain
