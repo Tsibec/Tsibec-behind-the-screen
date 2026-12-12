@@ -1664,7 +1664,9 @@ function updateCast(t, live) {
       1 - .42 * Math.exp(-a / .07), .75 * (1 - smooth01(a / .75)), 1);
   }
   stateTex.needsUpdate = true;
-  castOrder.forEach((j, r) => { if (!tilePlayed[j] && t >= castT[j]) { tilePlayed[j] = 1; if (live) tileDone(r); } });
+  // Tiles land in three rings (center, edges, corners): one buzz per ring, its notes rolled a beat apart instead of stacked into one cluster
+  let k = 0;
+  castOrder.forEach((j, r) => { if (!tilePlayed[j] && t >= castT[j]) { tilePlayed[j] = 1; if (live) tileDone(r, k++); } });
 }
 // ✻ brightness: faint bleed through cracks → ignites on shatter (sunlight flooding the sea) → burst
 const igniteAt = t => {
@@ -2060,10 +2062,10 @@ function play(n, gain) {
   s.buffer = buf[n]; g.gain.value = gain; s.connect(g).connect(fxBus); s.start();
 }
 const NOTES = [659, 784, 880, 1047, 1175, 1319, 1568, 1760, 2093];
-function tileDone(i) {
-  vibrate(8);
+function tileDone(i, k = 0) {
+  if (!k) vibrate(8);
   if (!sndOn || !ac) return;
-  const t0 = ac.currentTime, g = ac.createGain();
+  const t0 = ac.currentTime + .055 * k, g = ac.createGain();
   g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(.08, t0 + .005); g.gain.exponentialRampToValueAtTime(.0001, t0 + 1.1);
   g.connect(outG);
   [[1, 1], [2.76, .35], [5.4, .12]].forEach(([m, v]) => {
