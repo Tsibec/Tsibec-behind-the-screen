@@ -1873,6 +1873,7 @@ const SEEN = 'bts-seen';
 const seenBefore = () => { try { return localStorage.getItem(SEEN) === '1'; } catch (e) { return false; } };
 // Skip works from the moment the terminal shows (and during a replay): straight to the grid, typing stopped
 function skipIntro() {
+  if (probing) { probeSkip = true; return; }
   if (mode === 'intro') enterSteady(false);
   else if (mode === 'start') {
     stopTyping();
@@ -1884,7 +1885,12 @@ function skipIntro() {
 const liveEl = $('#live');
 const say = m => { if (liveEl) liveEl.textContent = m; };
 // While the weak-device second probe runs, a tap is held, not acted on: the probe decides first, then at most that one tap starts the intro
-let probing = false, probeTap = null;
+let probing = false, probeTap = null, probeSkip = false;
+function heldInput() {
+  const p = probeTap, k = probeSkip; probeTap = null; probeSkip = false;
+  if (mode !== 'start') return;
+  if (k) skipIntro(); else if (p) crack(...p);
+}
 
 function crack(sx, sy) {
   if (mode !== 'start' || !renderer) return;
@@ -1893,6 +1899,8 @@ function crack(sx, sy) {
   // Sound and buzz first, so the knock answers at once; the fracture and planning follow
   play('crack', .9); vibrate(30);
   setScale(probeTier().s);
+  sea.bake();
+  if (freezeAt >= 0) { warmStart(); warmTick(true); }
   const frozen = freezeAt >= 0;
   Object.assign(term, { typed: Q.length, think: -1, rt: RT.length, re: frozen ? RE.length : 0, cursor: true, reL: null });
   drawTerm();
@@ -2065,15 +2073,18 @@ function buildPane(P) {
   g.setAttribute('aV', new THREE.BufferAttribute(aV, 4)); g.setAttribute('aVK', new THREE.BufferAttribute(aVK, 2));
   renderer.getDrawingBufferSize(v2b);
   const tex = new THREE.FramebufferTexture(v2b.x, v2b.y); tex.minFilter = tex.magFilter = THREE.LinearFilter;
-  const mat = new THREE.ShaderMaterial({
-    uniforms: { uImg: { value: tex }, uT: { value: 0 }, uB: { value: -1 }, uP: { value: new THREE.Vector2(P[0], P[1]) }, uWH: { value: new THREE.Vector2(W, H) } },
-    vertexShader: PANE_VS, fragmentShader: PANE_FS, side: THREE.DoubleSide, depthTest: false, depthWrite: false,
-  });
+  const mat = paneMat(tex, P);
   const mesh = new THREE.Mesh(g, mat); mesh.frustumCulled = false;
   const sc = new THREE.Scene(); sc.add(mesh);
   if (!paneCam) paneCam = new THREE.PerspectiveCamera(FOV, W / H, 1, 20000);
   paneCam.aspect = W / H; paneCam.position.set(0, 0, D); paneCam.lookAt(0, 0, 0); paneCam.updateProjectionMatrix();
   pane = { sc, mesh, mat, tex, cap: false };
+}
+function paneMat(tex, P) {
+  return new THREE.ShaderMaterial({
+    uniforms: { uImg: { value: tex }, uT: { value: 0 }, uB: { value: -1 }, uP: { value: new THREE.Vector2(P[0], P[1]) }, uWH: { value: new THREE.Vector2(W, H) } },
+    vertexShader: PANE_VS, fragmentShader: PANE_FS, side: THREE.DoubleSide, depthTest: false, depthWrite: false,
+  });
 }
 function disposePane() { if (!pane) return; pane.mesh.geometry.dispose(); pane.mat.dispose(); pane.tex.dispose(); pane = null; }
 
@@ -2259,6 +2270,7 @@ if (renderer) {
     mode = 'start';
     Object.assign(term, { typed: Q.length, think: -1, rt: RT.length, re: 0, hint: true, cursor: true });
     sizeTerm(); drawTerm(); termCanvas.classList.remove('gone'); skipBtn.hidden = false; say(TEXT.ui.live.start);
+    warmStart();
   });
   addEventListener('pageshow', e => { if (e.persisted && (mode === 'exit' || mode === 'leave')) { fade.style.opacity = '0'; mode = 'steady'; } });
   addEventListener('resize', () => {
@@ -2308,6 +2320,32 @@ function replan(w0, h0) {
 
 // The refraction map is only read by glass under the water, which is clipped away once the lens is well above the surface:
 // no need to render it there (saves a whole extra scene pass through the sky)
+// Shaders the intro first draws mid-flight (glow pass, sea, clouds, god rays, black hole, molten gold, the third knock's glass) and the sea's noise textures:
+// prepared one piece a frame from the moment the prompt starts typing, so none stalls the frame it first shows in. Each shader is built for the
+// target it really draws into (the composer's linear buffer, its own buffer, or the screen), or the cached program would not match.
+// A piece the intro needs before its turn simply builds on first use, as before. Grid-only visits never start this
+let warmQ = null, warmWait = null, paneWarm = null;
+function warmStart() {
+  if (warmQ) return;
+  const rt = composer.readBuffer, quad = m => new THREE.Mesh(sea.bg.geometry, m);
+  const c = (o, t = rt, sc = scene) => () => { renderer.setRenderTarget(t); return renderer.compile(o, camera, sc); };
+  paneWarm = paneMat(null, [0, 0]);   // kept: disposing it would drop the cached program the real pane reuses
+  warmQ = [c(quad(comp.material)), ...sea.warm(camera, rt), ...sky.warm(camera), c(quad(rays.prep), rays.rtA), c(quad(rays.blur), rays.rtB),
+    ...space.warm(renderer, camera, scene, rt), c(sparkPts), c(liqPts, fieldRT, liqScene), c(quad(paneWarm), null)];
+}
+// One step a frame: build the next piece, or, once its shaders have compiled (in the background where the browser can), fetch their uniforms so the first real draw finds them ready.
+// all: everything left, now (frozen debug frames)
+function warmTick(all) {
+  do {
+    if (warmWait) {
+      if (!all && !warmWait.every(p => p.isReady())) return;
+      warmWait.forEach(p => { p.getUniforms(); p.getAttributes(); }); warmWait = null;
+    } else if (warmQ && warmQ.length) {
+      const mats = warmQ.shift()(); renderer.setRenderTarget(null);
+      if (mats) warmWait = [...mats].map(m => renderer.properties.get(m).currentProgram).filter(Boolean);
+    } else return;
+  } while (all);
+}
 function renderFrame() {
   const sOn = mode === 'intro' && seaOn;
   sea.on = sOn; voidBg.visible = dustPts.visible = !sOn;
@@ -2375,6 +2413,7 @@ let last = performance.now();
 function loop(now) {
   requestAnimationFrame(loop);
   const dt = Math.min((now - last) / 1000, .05); last = now; frameDt = dt;
+  if (mode === 'start' || mode === 'intro') warmTick(false);
   if (mode === 'start') return;
   time += dt;
   if (mode === 'intro') {
@@ -2394,28 +2433,37 @@ if (renderer && freezeAt >= 0) {
   // Resume live playback from a timestamp (for testing the third knock: typing, waiting, auto-crack)
   window.__go = t => { tIntro = t; simT = simAt(t); wait3 = true; knock3 = null; sayAt = -1; introSpeed = 1; };
 }
+// The prompt shows on the very first paint: textures, shader builds and the speed probe come after it (frozen debug runs keep the old one-go order).
+// Returning visitors and reduced motion go straight to the grid and prepare nothing for the intro
 if (renderer) {
   uiShown(false);
-  layout();
-  drawAtlas();
-  renderFrame();
   const debug = qs.has('fast') || qs.has('tier') || freezeAt >= 0;
+  const grid = REDUCE || qs.has('steady') || (!debug && seenBefore());
   const toGrid = () => imgReady.then(() => enterSteady(false));
-  const toIntro = () => { sndBtn.classList.add('lead'); sndLabel(); skipBtn.hidden = false; startTyping(qs.has('fast')); say(TEXT.ui.live.start); };
-  if (REDUCE || qs.has('steady') || (!debug && seenBefore())) toGrid();
-  else if (!probeTier().skip) toIntro();
-  else if (tier.forced) toGrid();
-  // Too weak to play the intro even at the lowest scale: go straight to the grid, but only if a second probe half a second later agrees
-  else {
-    probing = true;
-    setTimeout(() => {
-      probing = false;
-      if (mode !== 'start') return;
-      if (reprobeTier().skip) toGrid();
-      else { toIntro(); if (probeTap) crack(...probeTap); }
-    }, 500);
-  }
-  requestAnimationFrame(loop);
+  const toIntro = () => { sndBtn.classList.add('lead'); sndLabel(); skipBtn.hidden = false; startTyping(qs.has('fast')); say(TEXT.ui.live.start); warmStart(); };
+  const boot = () => {
+    probing = false;
+    layout();
+    drawAtlas();
+    renderFrame();
+    if (grid) toGrid();
+    else if (!probeTier().skip) { toIntro(); heldInput(); }
+    else if (tier.forced) toGrid();
+    // Too weak to play the intro even at the lowest scale: go straight to the grid, but only if a second probe half a second later agrees
+    else {
+      probing = true;
+      setTimeout(() => {
+        probing = false;
+        if (mode !== 'start') return;
+        if (reprobeTier().skip) { probeTap = null; probeSkip = false; toGrid(); }
+        else { toIntro(); heldInput(); }
+      }, 500);
+    }
+    requestAnimationFrame(loop);
+  };
+  if (grid || freezeAt >= 0) boot();
+  // A knock or Escape in this first moment is held, then acted on once the intro is ready
+  else { sizeTerm(); drawTerm(); probing = true; requestAnimationFrame(() => setTimeout(boot)); }
 }
 // Reached the end without throwing: the scene owns the page (index.html keeps the plain links up otherwise)
 window.__btsUp = true;

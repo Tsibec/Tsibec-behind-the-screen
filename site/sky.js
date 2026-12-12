@@ -197,6 +197,7 @@ export function createSky(renderer, U, W, H, DPR) {
       const cw = Math.max(1, Math.round(w * dpr / 2)), ch = Math.max(1, Math.round(h * dpr / 2));
       rt.setSize(cw, ch); cu.uCRes.value.set(cw, ch);
     },
+    warm(camera) { return [() => { renderer.setRenderTarget(rt); return renderer.compile(mesh, camera, scene); }]; },
     // Fade clouds in slowly while the camera tilts up after the birds (full by 12.35 as before, no pop at the sea's end); swap to endless cloud sea inside the cloud
     frame(camera, t) {
       U.uCloudK.value = ss((t - 11.45) / .85);
