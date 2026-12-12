@@ -76,7 +76,7 @@ const TILES = {
     ['Dopamine Schedule', 'Timetable & spaced-repetition study app with WebGL showcase', GH + 'dopamine-schedule'],
     ['Desktop Companion', 'Swift macOS desk pet that watches AI quota limits, ready to download', GH + 'desk-pet'],
     ['Drop', 'Cross-device clipboard & file relay on Cloudflare Workers + R2', GH + 'drop'],
-    ['Skill Showcase', 'Zero-dependency interactive guide for building agent skills', GH + 'skill'],
+    ['AI Chat Export', 'Mac apps that save Claude & ChatGPT chats as clean Markdown, ready to download', GH + 'chat-export'],
     ['QuickBall', 'Zero-permission Android floating shortcut ball, APK ready to install', GH + 'quickball'],
     ['AI Group Chat', 'Claude, ChatGPT & Gemini in one group chat, live demo (Chinese UI)', 'https://chat.tsibec.com/'],
     ['Kacha', 'Android notepad with a jelly button that copies & clears, APK ready to install', GH + 'kacha'],
@@ -87,7 +87,7 @@ const TILES = {
     ['多巴胺课程表', '课程表＋间隔复习刷题，点开就是在线演示', 'https://schedule.tsibec.com/'],
     ['薰子桌宠', 'Swift 写的无边框 Mac 桌宠，顺便盯着 AI 额度，下载就能用', GH + 'desk-pet'],
     ['随手传', '手机电脑互传文字、图片和文件，跑在 Cloudflare 上', GH + 'drop'],
-    ['Skill 速查卡', '零依赖的交互式指南：教你给 AI 写 skill，点开就能用', 'https://skill.tsibec.com/'],
+    ['AI 对话导出', 'Mac 小应用，把 Claude 和 ChatGPT 的对话干净导出成 Markdown，下载就能用', GH + 'chat-export'],
     ['快捷球', '纯 Java 写的安卓悬浮球，一个权限都不要，APK 下载就能装', GH + 'quickball'],
     ['多 AI 群聊', '把 Claude、ChatGPT、Gemini 拉进一个群一起讨论，点开就是在线演示', 'https://chat.tsibec.com/'],
     ['打哈', '安卓随手记：按一下果冻就复制并清空，APK 下载就能装', GH + 'kacha'],
@@ -226,20 +226,22 @@ export const POSTERS = [
     c.fillStyle = '#8fb6db'; c.font = `500 21px ${MONO}`; c.fillText('Workers · D1 · R2 Relay', 256, 420);
     c.restore();
   },
-  // 5 Skill Showcase: structured blueprint cards
+  // 5 AI Chat Export: two app tiles turning chats into Markdown
   (c, x, y, S) => {
     c.save(); c.translate(x, y);
     c.fillStyle = '#1e1b18'; c.fillRect(0, 0, S, S);
-    rr(c, 58, 108, 396, 198, 14); c.fillStyle = '#2a2621'; c.fill();
-    c.strokeStyle = '#d9825b'; c.lineWidth = 2; c.stroke();
-    c.fillStyle = '#d9825b'; c.font = `700 20px ${MONO}`; c.fillText('SKILL.md', 84, 148);
-    c.fillStyle = '#e8e2d8'; c.font = `500 21px ${MONO}`;
-    c.fillText('---', 84, 186);
-    c.fillText('name: deploy-check', 84, 218);
-    c.fillText('trigger: pre-release', 84, 250);
-    c.fillText('---', 84, 282);
-    c.fillStyle = '#f5f0e8'; c.font = `700 54px ${SANS}`; c.fillText('Skill Guide', 58, 398);
-    c.fillStyle = '#a89f94'; c.font = `500 21px ${MONO}`; c.fillText('Interactive Zero-Dep Reference', 58, 444);
+    const cards = [
+      ['Claude Export', 'Claude Code / desktop', '#d9825b', '#2a2621', 96],
+      ['ChatGPT Export', 'ChatGPT desktop app', '#5fb08f', '#212824', 214],
+    ];
+    cards.forEach(([t, sub, col, bg, cy]) => {
+      rr(c, 58, cy, 396, 96, 14); c.fillStyle = bg; c.fill();
+      c.strokeStyle = col; c.lineWidth = 2; c.stroke();
+      c.fillStyle = col; c.font = `700 23px ${MONO}`; c.fillText(t, 84, cy + 40);
+      c.fillStyle = '#e8e2d8'; c.font = `400 19px ${MONO}`; c.fillText(sub + '  ->  .md', 84, cy + 74);
+    });
+    c.fillStyle = '#f5f0e8'; c.font = `700 52px ${SANS}`; c.fillText('AI Chat Export', 58, 404);
+    c.fillStyle = '#a89f94'; c.font = `500 21px ${MONO}`; c.fillText('macOS · Swift + Python', 58, 448);
     c.restore();
   },
   // 6 QuickBall: floating emerald orb + radial shortcut ring
