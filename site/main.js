@@ -1070,6 +1070,14 @@ function buildDrops(rng) {
     const T = tiles[i % 9];
     d.tx = T.x0 + T.s * (.1 + .8 * rng()); d.ty = T.y0 + T.s * (.1 + .8 * rng()); d.ta = castT[T.i] - .02 - .07 * rng();
   });
+  // Every third drop lands right on one glass piece of its tile at the moment that piece goes white-hot (castT + its ring delay, as in startCast),
+  // and lingers a moment there, so the gold is seen to make the glass. Pieces come from the same seeded layout the cast builds; the rng above is untouched
+  const tg = makeTargets(mulberry32(7)), byTile = tiles.map(T => tg.filter(q => q.tile === T.i));
+  drops.forEach((d, i) => {
+    if (i % 3) return;
+    const T = tiles[i % 9], P = byTile[T.i], q = P[((i / 9) | 0) % P.length];
+    d.tx = q.cx; d.ty = q.cy; d.ta = castT[T.i] + .07 * Math.hypot(q.cx - T.cx, q.cy - T.cy) / (T.s * .7) - .015; d.hold = 1;
+  });
   const n = drops.length, g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage));
   g.setAttribute('aSize', new THREE.BufferAttribute(new Float32Array(n), 1).setUsage(THREE.DynamicDrawUsage));
@@ -1139,7 +1147,7 @@ function updateDrops(t) {
       // Burst: launch from ✻ along an arc into each drop's target tile
       const e = clamp01((t - T_BANG) / (d.ta - T_BANG)), ee = 1 - Math.pow(1 - e, 1.6);
       sp3[0] = SW.x + (d.tx - SW.x) * ee; sp3[1] = SW.y + (d.ty - SW.y) * ee; sp3[2] = SW.z * (1 - ee) + 150 * Math.sin(Math.PI * ee);
-      size = d.r * .55 * smooth01((t - T_BANG) / .04) * (1 - smooth01((t - d.ta) / .06));
+      size = d.r * .55 * smooth01((t - T_BANG) / .04) * (1 - smooth01((t - d.ta) / (d.hold ? .16 : .06)));
       heat = .45 - .2 * e;
     }
     P3[i * 3] = sp3[0]; P3[i * 3 + 1] = sp3[1]; P3[i * 3 + 2] = sp3[2]; SZ[i] = t < T_BANG ? sm : size * 3.1; HT[i] = heat; GL[i] = glow;
