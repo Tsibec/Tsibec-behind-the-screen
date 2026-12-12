@@ -26,19 +26,25 @@ float beamIn(vec3 p){
   vec3 d = p - uBeamP.xyz; float s = dot(d, uBeamD.xyz), r = length(d - uBeamD.xyz * s);
   return (1. - smoothstep(uBeamD.w * .78, uBeamD.w * 1.02, r)) * exp(-max(-s, 0.) / uBeamF) * step(p.y, uYs) * uBeamP.w;
 }
-// Lit water inside the shaft along a view ray: chord through the core plus a soft halo, faded with depth below the axis point and with distance
+// Lit water inside the shaft along a view ray: a soft glowing core (no hard tube edge), threads of brighter light running down it
+// that sway as the surface above moves, sparkling motes, bright near the top and dying away below the axis point
 vec3 beamVol(vec3 ro, vec3 rd){
   vec3 L = uBeamD.xyz, w0 = ro - uBeamP.xyz;
   float b = dot(rd, L), dd = dot(rd, w0), e = dot(L, w0), den = max(1. - b * b, 1e-3);
   float t = (b * e - dd) / den, s = (e - b * dd) / den;
   if (t < 0.) return vec3(0.);
-  vec3 pr = ro + rd * t;
-  float dist = length(pr - uBeamP.xyz - L * s), R = uBeamD.w, sn = max(sqrt(den), .25);
-  float chord = 2. * sqrt(max(R * R - dist * dist, 0.)) / sn, halo = exp(-dist * dist / (R * R * 3.)) * R * 1.4 / sn;
-  float mote = .75 + .5 * texture2D(uNoise, vec2(s / 700. - uSeaT * .03, dist / 240. + .3)).b;
-  float fall = exp(-max(-s, 0.) / uBeamF) * (pr.y < uYs ? 1. : 0.);
-  float core = exp(-dist * dist / (R * R * .12)) * R * 2.4 / sn;
-  return vec3(1., .93, .8) * (chord * mote * .8 + core * mote + halo * .6) * fall * exp(-SIG.g * t * .5) * uBeamP.w * 3.4e-3;
+  vec3 pr = ro + rd * t, ax = pr - uBeamP.xyz - L * s;
+  float dist = length(ax), R = uBeamD.w, sn = max(sqrt(den), .25), q = dist / R;
+  float lat = dot(ax, normalize(cross(L, rd))) / R, T = uSeaT;
+  float thr = texture2D(uNoise, vec2(lat * .19 + .03 * sin(T * .7 + s * .004), s / 4200. + T * .004)).b;
+  thr = .55 + .9 * smoothstep(.35, .8, thr) + .25 * sin(lat * 7. + T * 1.3 + s * .006);
+  float flick = .85 + .15 * sin(T * 2.3 + lat * 2.1) * sin(T * 1.7 - s * .01);
+  float sp = texture2D(uNoise, vec2(lat * .9 + .37, s / 260. + T * .02)).r;
+  sp = pow(smoothstep(.72, 1., sp), 3.) * 3.5 * exp(-q * q * 1.5);
+  float core = exp(-q * q * 3.2), body = exp(-q * q * 1.1), halo = exp(-q * q * .3) * .25;
+  float fall = exp(-max(-s, 0.) / uBeamF) * (pr.y < uYs ? 1. : 0.) * (.55 + .45 * exp(-max(-s, 0.) / (uBeamF * .35)));
+  vec3 c = vec3(1., .97, .9) * (core * .9 * thr + sp) + vec3(.62, .9, 1.) * (body * .55 * thr + halo);
+  return c * flick * fall * exp(-SIG.g * t * .5) * R * 2.2 / sn * uBeamP.w * 3.4e-3;
 }
 vec3 rayDir(vec2 ndc){ vec4 v = uInvProj * vec4(ndc, 1., 1.); return normalize(mat3(uCamMat) * (v.xyz / v.w)); }
 // Near-lens sample point: where the waterline slices the frame during the split-surface shot
