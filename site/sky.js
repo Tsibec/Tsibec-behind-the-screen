@@ -204,12 +204,13 @@ export function createSky(renderer, U, W, H, DPR) {
       U.uIn.value = ss((t - K.IN + .1) / .14) * (1 - ss((t - K.OUT + .08) / .14));
       // Climbing at the light: the cloud darkens to violet and the sun swells ahead (12.56–13.0), then the cloud tears open around the sun
       // from 12.93 and the hole sweeps past the edges as the camera bursts through; the cloud top just below grows back 13.09–13.18. All zero from 13.18 (uIn is 0 by then), so later frames are untouched
+      // The hole's gold edge is gone by 13.04, before it sweeps off the top of the frame (lit there it flashed the streaks above for one frame)
       const live = t > 12.5 && t < TEAR[2];
       U.uRush.value = live ? ss((t - 12.56) / .16) * (1 - ss((t - 13.02) / .08)) : 0;
       U.uSunIn.value = live ? ss((t - 12.72) / .22) * (1 - ss((t - 12.99) / .09)) : 0;
       U.uTear.value = live && t > TEAR[0] ? .03 + 1.75 * Math.pow(ss((t - TEAR[0]) / (TEAR[1] - TEAR[0])), 1.5) : 0;
       U.uTearK.value = 1 - ss((t - 13.09) / .09);
-      U.uTearE.value = live && t > TEAR[0] ? ss((t - TEAR[0]) / .03) * (1 - ss((t - 13.0) / .08)) : 0;
+      U.uTearE.value = live && t > TEAR[0] ? ss((t - TEAR[0]) / .03) * (1 - ss((t - 12.98) / .06)) : 0;
       const on = U.uCloudK.value > 0;
       U.uCloudOn.value = on ? 1 : 0;
       if (on) { renderer.setRenderTarget(rt); renderer.render(scene, camera); renderer.setRenderTarget(null); }
