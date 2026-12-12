@@ -183,7 +183,7 @@ export function createSound(ac, out, real = (a, d) => d) {
       ris.forEach((o, i) => set(o.frequency, 110 * (1 << i) * Math.pow(2, 2.6 * ss((t - SPU.IGN0) / (SPU.STOP - SPU.IGN0))), n, .03));
       set(nG.gain, live ? .65 * ss((t - SPU.WARP0 + .1) / .55) * (1 - .4 * bump(t, SPU.GAL0, SPU.GAL0 + .15, SPU.CUT - .3, SPU.CUT - .1)) : 0, n, live ? .04 : .005);
       set(lvG.gain, live ? .3 * bump(t, SPU.IGN1 - .1, SPU.IGN1 + .25, SPU.WARP0 - .15, SPU.WARP0 + .1) : 0, n, live ? .05 : .005);
-      set(nwG.gain, live ? .4 * bump(t, SPU.NEB0, SPU.NEB0 + .25, SPU.NEB1 - .2, SPU.NEB1 + .1) : 0, n, live ? .05 : .005);
+      set(nwG.gain, live ? .4 * bump(t, SPU.NEB0 - .1, SPU.NEB0 + .45, SPU.NEB1 - .2, SPU.NEB1 + .3) : 0, n, live ? .05 : .005);
       set(nwF.frequency, 420 + 380 * Math.sin((t - SPU.NEB0) * 2.6), n, .08);
       set(nF.frequency, 300 + 7000 * ss((t - SPU.WARP0) / (SPU.STOP - SPU.WARP0)), n, .05);
       set(cuG.gain, t > 12.5 && t < TEAR[0] + .02 ? .38 * ss((t - 12.58) / .35) : 0, n, t < TEAR[0] ? .05 : .012);

@@ -2,7 +2,7 @@
 // Earth is a unit sphere (R = 1), uAlt is camera altitude above cloud tops (in Earth radii); the sphere surface represents cloud tops
 export const SPACE_FS = `
 uniform mat4 uInvProj; uniform mat4 uCamMat; uniform vec2 uRes;
-uniform float uK, uTilt, uThin, uTw, uTwK, uAlt, uA0, uPix, uStars, uSunI, uMWk, uWarp, uWS, uBHon, uTau, uSpin, uHole, uCool, uSparse, uRing, uRingX, uE, uSw, uDh, uFl, uG, uNeb, uNZ, uGal, uGS, uGY;
+uniform float uK, uTilt, uThin, uTw, uTwK, uAlt, uA0, uPix, uStars, uSunI, uMWk, uWarp, uWS, uBHon, uTau, uSpin, uHole, uCool, uSparse, uRing, uRingX, uE, uSw, uDh, uFl, uG, uNeb, uNZ, uGal, uGS, uGY, uNF, uNO;
 uniform vec3 uSun, uMW, uBHc; uniform mat3 uBHm; uniform vec4 uMoon, uSt[3];
 vec3 rayDir(vec2 ndc){ vec4 v = uInvProj * vec4(ndc, 1., 1.); return normalize(mat3(uCamMat) * (v.xyz / v.w)); }
 float h13(vec3 p){ p = fract(p * vec3(.1031, .1030, .0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
@@ -255,8 +255,16 @@ void main(){
     float r = length(q), ph = atan(q.y, q.x);
     float n = vn(vec3(cos(ph) * 40., sin(ph) * 40., log(r + 1e-3) * 2.4 - uWS));
     // Nebula: walls of glowing gas, magenta and teal, rushing past on every side (log-radius scroll), crossed by dark dust lanes; the centre stays open for ✻
+    // The opening the nebula leaves (uNO 0..1): it thins first around the galaxy core, then the gap spreads unevenly to the edges
+    vec2 qo = q - vec2(0., uGY); float ro = length(qo), po = atan(qo.y, qo.x);
+    float bo = vn(vec3(cos(po) * 2.6, sin(po) * 2.6, 9.)), O = uNO * (.22 + .8 * bo) + uNO * uNO * .45;
+    float gap = uNO > 0. ? 1. - smoothstep(-.03, .09, ro - O) : 0.;
     if (uNeb > 0.) {
       float zz = log(r + .02) * 1.7 - uNZ, wall = smoothstep(.05, .42, r);
+      // Flying in (uNF 0..1): a small glow far ahead first, then the gas reaches the edges strand by strand, each direction in its own time
+      float an = vn(vec3(cos(ph) * 3.1, sin(ph) * 3.1, 4.)) * .7 + vn(vec3(cos(ph) * 9., sin(ph) * 9., 1.)) * .3;
+      float F = uNF * (.15 + .75 * an) + uNF * uNF * uNF * .6, arrive = smoothstep(-.02, .1, F - r);
+      wall = (wall + (1. - wall) * 1.6 * (1. - uNF) * smoothstep(.0, .1, uNF)) * arrive * (1. - gap);
       vec3 pp = vec3(cos(ph) * 3.4, sin(ph) * 3.4, zz * .7);
       float gs = vn(pp * 1.2) * .45 + vn(pp * 2.7 + 3.) * .28 + vn(pp * vec3(6.3, 6.3, 3.) + 7.) * .17 + vn(pp * vec3(15., 15., 5.) + 2.) * .1;
       vec3 gc = mix(vec3(1., .14, .52), vec3(.1, .78, .9), smoothstep(.38, .62, vn(pp * .55 + 11.)));
@@ -281,8 +289,9 @@ void main(){
       float disc = exp(-rr / .5) * (.2 + .8 * arm * arm) * (.55 + .8 * pow(vn(vec3(dp * 60., 1.)), 2.)) + .25 * exp(-rr / .12);
       float bulge = exp(-dot(g, g) / .004) * .9 + .25 * exp(-dot(g, g) / .02);
       float lane = 1. - .85 * exp(-pow((g.y + .012) / .022, 2.)) * smoothstep(.02, .1, abs(g.x)) * exp(-abs(g.x) / .9);
-      col += (vec3(.46, .58, 1.) * disc * 1.15 + vec3(1., .66, .3) * bulge * .6) * lane * uGal;
-      col *= 1. - uGal * smoothstep(.011, .008, length(g));
+      float gv = uGal * (uNO < 1. ? gap : 1.);
+      col += (vec3(.46, .58, 1.) * disc * 1.15 + vec3(1., .66, .3) * bulge * .6) * lane * gv;
+      col *= 1. - gv * smoothstep(.011, .008, length(g));
     }
     // The hole ahead: the glow parts around a black disc rimmed by a thin warm ring
     float E = uHole, re = max(r - E, 0.);
