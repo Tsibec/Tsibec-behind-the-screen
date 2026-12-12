@@ -352,6 +352,8 @@ void main(){
   float hlr = max(s4.w, 1.), ud = clamp((1. - aDstL.x / hlr) * .5, 0., 1.), ub = clamp(abs(aBirdL.y) / (hlr * 1.2), 0., 1.);
   float mv = smoothstep(0., 1., clamp(s0.w * 1.45 - .45 * ud, 0., 1.)), mb = smoothstep(0., 1., clamp(s3.w * 1.5 - .5 * (1. - ub), 0., 1.));
   vec3 lp = mix(mix(position, aDstL, mv), aBirdL, mb);
+  // Over the sea (before the sky) the wingtip sweeps back to a point: with its blunt end a near wing read as a plank
+  lp.x -= .192 * hlr * mb * uWing * smoothstep(.93, 1., ub);
   // While folding the back half curls sideways and springs straight as the tail opens
   lp.z += hlr * .6 * sin(3.14159 * mv) * ud * ud * (1. - s3.w);
   // Glass thickness is 6; flatten to 40% once morphed into fish so they don't look boxy up close
