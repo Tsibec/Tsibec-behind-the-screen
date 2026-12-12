@@ -357,7 +357,22 @@ export function pieceAt(s, tr, o) {
     // Bank inward with individual roll oscillation so fins periodically tilt skyward and flash
     const ax = nrm([CB[0] - P0[0], 0, CB[2] - P0[2]]), u0 = [ax[0] * .5, 1, ax[2] * .5];
     const lat = nrm(cross(nrm(dir), u0)), rl = .5 * Math.sin(2.3 * t + s.sw * 3);
-    o.q = headQ(dir, [u0[0] + lat[0] * rl, u0[1] + lat[1] * rl, u0[2] + lat[2] * rl], 0);
+    let up = [u0[0] + lat[0] * rl, u0[1] + lat[1] * rl, u0[2] + lat[2] * rl];
+    // Rising to breach the fish point nearly straight up, where banking gives no roll, and the column below the
+    // surface read as a stack of glass blades seen edge-on; roll the steep ones to show their flank to the lens, as the leapers do
+    // (eased in over 9.3–9.6)
+    if (tr > 9.3) {
+      const X = nrm(dir), vk = ss((Math.abs(X[1]) - .6) / .35) * ss((tr - 9.3) / .3);
+      if (vk > 0) {
+        const cp = seaCam(tr)[0], V = nrm([cp[0] - o.x, cp[1] - o.y, cp[2] - o.z]);
+        let Y = cross(V, X);
+        if (Math.hypot(...Y) > .05) {
+          Y = nrm(Y); if (Y[1] < 0) Y = [-Y[0], -Y[1], -Y[2]];
+          const U = nrm(up); up = [U[0] + (Y[0] - U[0]) * vk, U[1] + (Y[1] - U[1]) * vk, U[2] + (Y[2] - U[2]) * vk];
+        }
+      }
+    }
+    o.q = headQ(dir, up, 0);
   } else {
     // Breach arc: parabolic leap, morphing into a bird near the apex, then accelerating toward ✻
     const tau = t - leapT, ta = s.lv / 1300, [hx, hz] = leapV(s, leapT);
