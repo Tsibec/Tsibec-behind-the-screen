@@ -306,7 +306,9 @@ export function createSpace(scene, W, DPR) {
       Un.uG.value = ss((t - U.IGN1 + .05) / .35);
       moonAt(Un.uMoon.value);
       // Dusk edge moves out geometrically (most of the screen is ground close below), so the shadow is seen running from the frame bottom to the horizon
-      Un.uSw.value = -1.6 + (1.6 + .03 * Math.pow(40, Math.min(Math.max((t - U.LIMB0) / .3, 0), 1))) * ss((t - U.LIMB0 + .12) / .12) - 2.8 * ss((t - U.SUNUP) / .3);
+      // Sunrise runs back the same way, geometrically from the horizon in toward the frame bottom (1.2 → .03 over .3 s), then the last of the ground below lights up
+      const xs = ss((t - U.SUNUP) / .3);
+      Un.uSw.value = -1.6 + (1.6 + .03 * Math.pow(40, Math.min(Math.max((t - U.LIMB0) / .3, 0), 1))) * ss((t - U.LIMB0 + .12) / .12) - 1.2 * (1 - Math.pow(.025, xs)) - 1.63 * ss((t - U.SUNUP - .25) / .15);
       Un.uDh.value = Math.sin(Math.acos(1 / (1 + altAt(t))));
       Un.uFl.value = Math.exp(-(((t - 16.3) / .012) ** 2)) + .6 * Math.exp(-(((t - 16.345) / .01) ** 2));
       // Twilight dome over the limb: the sky blackens from the top down, a glowing band hugging the limb narrows until only the thin atmosphere line is left
