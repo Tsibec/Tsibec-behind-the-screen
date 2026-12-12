@@ -2,7 +2,7 @@
 // All positions are pure functions of time (t = seconds since first knock, simT = bullet time clock), so freeze-frame and seeking need no per-frame integration
 import * as THREE from 'three';
 import { makeSeaTex, makeFloorTex, FLOOR_D } from './sea-tex.js';
-import { SEA_BG_FS, SHAFT_FS, FULL_VS, BUBBLE_VS, BUBBLE_FS, SNOW_VS, SNOW_FS, FOAM_VS, FOAM_FS } from './sea-glsl.js';
+import { SEA_BG_FS, SHAFT_FS, FULL_VS, BUBBLE_VS, BUBBLE_FS, SNOW_VS, SNOW_FS, FOAM_VS, FOAM_FS, CROWN_VS, CROWN_FS } from './sea-glsl.js';
 
 export const YS = 1100;   // Sea surface height (screen center is 1100 units underwater)
 export const T = { BURST: .4, DIVE: 1.8, SPLASH: 2.4, HANG0: 4.3, HANG1: 4.6, FISH0: 4.6, FISH1: 5.4, DART: 5.4, ORB: 5, RISE: 7.6, LEAD: 9.8, BREACH: 10, SLOW0: 10.14, SLOW1: 10.4, SNAP: 10.48, FLY: 11.2, END: 11.9 };
@@ -132,7 +132,13 @@ export function seaCam(t, from) {
   const a = K[i], b = K[i + 1], h = b[0] - a[0], u = c01((t - a[0]) / h), u2 = u * u, u3 = u2 * u;
   const h00 = 2 * u3 - 3 * u2 + 1, h10 = u3 - 2 * u2 + u, h01 = 3 * u2 - 2 * u3, h11 = u3 - u2;
   const herm = c => { const ma = tanAt(i, c), mb = tanAt(i + 1, c); return a[c].map((v, k) => h00 * v + h10 * h * ma[k] + h01 * b[c][k] + h11 * h * mb[k]); };
-  return [herm(1), herm(2), a[3] + (b[3] - a[3]) * ss(u)];
+  const eye = herm(1), target = herm(2);
+  if (t > 9.5 && t < T.BREACH) {
+    // Ease the housing up to the surface before the snout reaches it.
+    const lift = .68*(YS-eye[1])*ss((t-9.67)/.33);
+    eye[1] += lift; target[1] += lift;
+  }
+  return [eye, target, a[3] + (b[3] - a[3]) * ss(u)];
 }
 
 // ———————— Sinking shards, fish morph, schooling, breach, bird morph ————————
@@ -316,10 +322,10 @@ function leadPos(s, tf, out) {
   return out;
 }
 // The lead fish's own clock: it lingers rising into the light under the surface, then punches through just as the lens
-// reaches the waterline (head out at ~9.91, tail clear by ~9.99) instead of leaving the water unseen at 9.8.
+// reaches the waterline (head out around 9.94, tail clear around 10.0) instead of leaving the water unseen at 9.8.
 // Same clock from 10.08 (fish time) on, so the hang, the wings and the flight are untouched
 export const LEAD_TV = 9.95;
-const LT = [[LEAD_B, LEAD_B, 1], [LEAD_TV, LEAD_T, 1.3], [10.08, 10.08, 1]];
+const LT = [[LEAD_B, LEAD_B, 1], [LEAD_TV, LEAD_T, .64], [10.08, 10.08, 1]];
 function leadTau(tf) {
   if (tf <= LT[0][0] || tf >= LT[2][0]) return tf;
   const [a, b] = tf < LT[1][0] ? [LT[0], LT[1]] : [LT[1], LT[2]], h = b[0] - a[0], u = (tf - a[0]) / h, u2 = u * u, u3 = u2 * u;
@@ -537,6 +543,37 @@ export function createSea(renderer, scene, W, H, DPR) {
     uBeamP: { value: new THREE.Vector4(0, 0, 0, 0) }, uBeamD: { value: new THREE.Vector4(0, 1, 0, 50) }, uBeamF: { value: 700 },
     uDome: { value: new THREE.Vector4(0, 0, 0, 60) }, uWet: { value: 0 },
   };
+  // Project panes onto a narrow slice containing the beam. Each column
+  // accumulates shadow downstream, softening as scattered light fills in.
+  const shade = new Uint8Array(64*128);
+  const shadow = new THREE.DataTexture(shade,64,128,THREE.RedFormat);
+  shadow.minFilter = shadow.magFilter = THREE.LinearFilter;
+  U.uShade = { value: shadow };
+  const axis = new THREE.Vector3(), side = new THREE.Vector3(), delta = new THREE.Vector3();
+  function castShadows(panes, state, cameraPos) {
+    const origin = U.uBeamP.value, radius = U.uBeamD.value.w;
+    axis.copy(U.uBeamD.value);
+    side.crossVectors(axis,delta.subVectors(origin,cameraPos)).normalize();
+    shade.fill(0);
+    for (let i=0; i<panes.length; i++) {
+      if (panes[i].school) continue;
+      delta.fromArray(state,i*4).sub(origin);
+      const along = delta.dot(axis), offset = delta.dot(side);
+      const depthSq = Math.max(0,delta.lengthSq()-along*along-offset*offset);
+      const x = 32+offset*16/radius, y = 64-along*.08;
+      const w = Math.min(22,panes[i].hl*10/radius);
+      if (x<-w || x>64+w || y<0 || y>=127 || depthSq>22000) continue;
+      const strength = 93*Math.exp(-depthSq/4800)*(1-state[i*4+3]);
+      const base = 64*Math.floor(y), f = y-Math.floor(y);
+      for (let j=Math.max(0,Math.ceil(x-w)); j<Math.min(64,x+w); j++) {
+        const d = strength*(1-((j-x)/w)**2), k=base+j;
+        shade[k] = Math.min(255,shade[k]+(1-f)*d);
+        shade[k+64] = Math.min(255,shade[k+64]+f*d);
+      }
+    }
+    for (let i=64; i<shade.length; i++) shade[i] = Math.min(225,shade[i]+.89*shade[i-64]);
+    shadow.needsUpdate = true;
+  }
   const bakeTex = (u, make) => { if (!u.value) { u.value = make(); renderer.initTexture(u.value); } };
   const tri = () => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)); return g; };
   const bg = new THREE.Mesh(tri(), new THREE.ShaderMaterial({ uniforms: U, vertexShader: FULL_VS, fragmentShader: SEA_BG_FS, depthTest: false, depthWrite: false }));
@@ -570,9 +607,22 @@ export function createSea(renderer, scene, W, H, DPR) {
   const foam = new THREE.Points(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ uniforms: foamU, vertexShader: FOAM_VS, fragmentShader: FOAM_FS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
   foam.frustumCulled = false; foam.renderOrder = 5; scene.add(foam);
 
+  // A torn, refracting sheet between the tail and the wave. The rings
+  // and droplets share the same origin and the same slow motion clock.
+  const crownU = { ...U, uExit: { value: new THREE.Vector3(LEAD_Q[0],LEAD_Q[2],0) } };
+  const crown = new THREE.Mesh(new THREE.PlaneGeometry(1,1,128,12), new THREE.ShaderMaterial({
+    uniforms: crownU, vertexShader: CROWN_VS, fragmentShader: CROWN_FS,
+    side: THREE.DoubleSide, transparent: true, depthWrite: false
+  }));
+  crown.frustumCulled = false; crown.visible = false; crown.renderOrder = 5; scene.add(crown);
   const sea = {
-    U, bg, snow, bubbles, foam,
-    set on(v) { bg.visible = snow.visible = bubbles.visible = foam.visible = v; },
+    setBreach(t) {
+      const age = fishW(t)-LEAD_TV+.026;
+      crown.visible = age>0 && age<.36;
+      crownU.uExit.value.z = age;
+    },
+    U, bg, snow, bubbles, foam, castShadows,
+    set on(v) { if (!v) crown.visible = false; bg.visible = snow.visible = bubbles.visible = foam.visible = v; },
     resize(w, h, dpr) {
       U.uRes.value.set(Math.round(w * dpr), Math.round(h * dpr));
       const sw = Math.max(1, Math.round(w * dpr / 4)), sh = Math.max(1, Math.round(h * dpr / 4));
@@ -597,7 +647,7 @@ export function createSea(renderer, scene, W, H, DPR) {
     warm(camera, rt) {
       const c = (o, sc, t) => () => { renderer.setRenderTarget(t); return renderer.compile(o, camera, sc); };
       return [() => bakeTex(U.uNoise, makeSeaTex), () => bakeTex(U.uFloor, makeFloorTex),
-        c(bg, scene, rt), c(snow, scene, rt), c(bubbles, scene, rt), c(foam, scene, rt), c(shaftMesh, shaftScene, shaftRT)];
+        c(bg, scene, rt), c(snow, scene, rt), c(bubbles, scene, rt), c(foam, scene, rt), c(crown, scene, rt), c(shaftMesh, shaftScene, shaftRT)];
     },
     // Per frame: update camera matrices and clocks; render low-res light shafts first
     frame(camera, time, simT, h, dpr) {

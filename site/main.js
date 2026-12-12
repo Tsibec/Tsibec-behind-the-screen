@@ -607,7 +607,8 @@ void main(){
 }`;
 // Post pass: shockwave refraction ring + liquid gold (normal from density gradient, scene reflection, specular toward ✻, residual heat glow)
 const COMP_FS = `
-uniform float uYs, uSeaT, uWet, uFilm, uBubbles;
+// Alpha encodes bubble thickness on the dive (+1), travel on the flyby (-1).
+uniform float uYs, uSeaT, uWet, uFilm, uOptics;
 uniform vec2 uLens;
 uniform mat4 uCamMat;
 uniform sampler2D uNoise;
@@ -635,13 +636,25 @@ void main(){
   }
   vec4 frame = texture2D(tDiffuse,uv);
   vec3 col = frame.rgb + lin(vec3(1., .8, .6)) * ring * ring * .3;
-  if (uBubbles > 0.) {
+  if (uOptics > 0.) {
     float h = max(0.,1.-frame.a);
     vec2 grad = vec2(dFdx(h),dFdy(h));
     if (h>.001) {
       vec2 bend = grad/max(length(grad),.045)*min(.015,.31*length(grad))*smoothstep(0.,.21,h);
       col = mix(col, texture2D(tDiffuse,uv+bend/asp).rgb,.93*smoothstep(0.,.28,h))*(1.-.25*h);
     }
+  }
+  // During the flyby the alpha channel holds quantized speed and heading.
+  if (uOptics < -.5 && frame.a < .98) {
+    float packedV = floor(frame.a*1024.+.5);
+    float theta = mod(packedV,64.)*(3.141593/64.);
+    vec2 travel = vec2(cos(theta),sin(theta))*floor(packedV/64.)*.00024/asp;
+    vec3 sum = col*2.;
+    for (int i=1;i<=3;i++) {
+      vec2 stepUV = travel*(float(i)/3.);
+      sum += texture2D(tDiffuse,uv+stepUV).rgb+texture2D(tDiffuse,uv-stepUV).rgb;
+    }
+    col = sum*.125;
   }
   if (blur>.0001) {
     vec2 e = vec2(.52,1.)*blur/asp;
@@ -831,7 +844,7 @@ if (renderer) {
   voidBg = new THREE.Mesh(bgGeo, bgMat); voidBg.frustumCulled = false; voidBg.renderOrder = -10; scene.add(voidBg);
   sea = createSea(renderer, scene, W, H, RS); sea.on = false;
   for (const name of ['uYs','uSeaT','uWet','uNoise','uCamMat','uLens']) comp.uniforms[name] = sea.U[name];
-  comp.uniforms.uFilm = { value: 0 }; comp.uniforms.uBubbles = { value: 0 };
+  comp.uniforms.uFilm = { value: 0 }; comp.uniforms.uOptics = { value: 0 };
   sky = createSky(renderer, sea.U, W, H, RS);
   space = createSpace(scene, W, RS);
 
@@ -1429,6 +1442,17 @@ function facePass(t) {
   shards.forEach((s, i) => {
     if ((s.lead && wl <= 0) || a[i * 4 + 3] < .5 || a[(3 * N + i) * 4 + 3] > .01) return;
     const P = [a[i * 4], a[i * 4 + 1], a[i * 4 + 2]], D = [cp[0] - P[0], cp[1] - P[1], cp[2] - P[2]], dl = Math.hypot(...D), V = D.map(c => c / dl);
+    // An approaching fish banks away from the camera housing. Move the
+    // whole animal, including its fins, outside the near-plane footprint.
+    const depth = -D[0]*cf[0] - D[1]*cf[1] - D[2]*cf[2];
+    const clearance = 20 + s.hl * 2.35;
+    if (Math.abs(depth) < clearance*2.4 && dl < clearance*3) {
+      const rx = -D[0]-cf[0]*depth, ry = -D[1]-cf[1]*depth, rz = -D[2]-cf[2]*depth;
+      const offset = Math.max(.001, Math.hypot(rx,ry,rz));
+      const push = (1-smooth01((Math.abs(depth)/clearance-.55)/1.85))
+        * Math.max(0,clearance*1.45-offset)**2 / (clearance*1.45*offset);
+      a[i*4] += rx*push; a[i*4+1] += ry*push; a[i*4+2] += rz*push;
+    }
     const o = (N + i) * 4, [x, y, z, q3] = [a[o], a[o + 1], a[o + 2], a[o + 3]];
     const X = [1 - 2 * (y * y + z * z), 2 * (x * y + q3 * z), 2 * (x * z - q3 * y)], Yc = [2 * (x * y - q3 * z), 1 - 2 * (x * x + z * z), 2 * (y * z + q3 * x)];
     const n = [2 * (x * z + q3 * y), 2 * (y * z - q3 * x), 1 - 2 * (x * x + y * y)], nv = Math.abs(n[0] * V[0] + n[1] * V[1] + n[2] * V[2]);
@@ -1473,6 +1497,12 @@ function skimPass(t) {
         qf = qSlerp(qf, headQ(F, V.map(c => c * sg), 1), rk);
       }
       const q = qSlerp(q0, qf, wq); a[o] = q[0]; a[o + 1] = q[1]; a[o + 2] = q[2]; a[o + 3] = q[3];
+      // Store the displacement over a short exposure in the unused
+      // texture, crack and fog channels. Both endpoints are analytic.
+      const motion = (2*N+k.i)*4, exposure = wq*.16;
+      a[motion] = (skQ[0]-skM[0])*exposure;
+      a[motion+1] = (skQ[1]-skM[1])*exposure;
+      a[motion+3] = (skQ[2]-skM[2])*exposure;
       // Beat hard on the rush and the pull-up
       const f = (4 * N + k.i) * 4 + 2; a[f] = Math.max(a[f], .9 * wq * smooth01((t - 11.15) / .2) * (.4 + .6 * smooth01((t - k.tb + .3) / .15) * (1 - smooth01((t - k.tb - .1) / .3))));
     }
@@ -1547,14 +1577,14 @@ function planGust(rng) {
     g.tw = n < 8 ? .015 * n : 0;
     if (n < 8) {
       // Swims across just in front of the lens, side on and whole in the frame (a close fish head-on reads only as a glass slab):
-      // swings round to cross at tA, 190–270 ahead, gone off the side 0.3 s later, then swims round back into the school
+      // swings round to cross at tA, at staggered depths, gone off the side 0.3 s later, then swims round back into the school
       // It crossed the frame half folded (a crumpled slab at 5.5): these eight finish their fold in half the time
       r.s.gq = 1;
-      const side = n % 2 ? 1 : -1, tA = 5.52 + .28 * n / 7, [cA, fA, rA, uA] = camAt(tA), [cB, fB, rB] = camAt(tA + .3);
-      const pA = [0, 1, 2].map(k => cA[k] + fA[k] * (190 + 80 * a) - rA[k] * side * (10 + 30 * b) + uA[k] * (-60 + 120 * c));
+      const side = n % 2 ? 1 : -1, tA = 5.52 + .28 * n / 7 + .038 * (h2-.5), [cA, fA, rA, uA] = camAt(tA), [cB, fB, rB] = camAt(tA + .3);
+      const pA = [0, 1, 2].map(k => cA[k] + fA[k] * (190 + 105 * a + 54 * (n % 2)) - rA[k] * side * (10 + 30 * b) + uA[k] * (-42 + 84 * c + 31 * side));
       const pB = [0, 1, 2].map(k => cB[k] + fB[k] * (120 + 60 * d) + rB[k] * side * (230 + 80 * e));
       g.near = hermPath([t0, tA, tA + .3, t1], [r.p0, pA, pB, r.p1], r.v0, r.v1);
-      g.near.ms[1] = [0, 1, 2].map(k => rA[k] * side * (560 + 160 * d) - fA[k] * 180);
+      g.near.ms[1] = [0, 1, 2].map(k => rA[k] * side * (375 + 285 * d) - fA[k] * (92 + 135 * c) + uA[k] * (h1-.5) * 210);
     } else {
       g.lag = .34 * g.d0 + .05 * a; g.tw = Math.max(0, g.lag - .05 + .03 * (h2 - .5));
       g.rel = [0, 1, 2].map(k => r.p0[k] - S0[k]);
@@ -1606,6 +1636,12 @@ function gustPass(t) {
     gustPos(g, t, base, gA);
     fishAt(g.s, t + .02, gP, gQ); gustPos(g, t + .02, gP, gB);
     a[o] = gA[0]; a[o + 1] = gA[1]; a[o + 2] = gA[2];
+    if (g.near && t>5.5 && a[(3*N+g.i)*4+2] === 1) {
+      const motion = (2*N+g.i)*4, exposure = wq*.24;
+      a[motion] = (gB[0]-gA[0])*exposure;
+      a[motion+1] = (gB[1]-gA[1])*exposure;
+      a[motion+3] = (gB[2]-gA[2])*exposure;
+    }
     o = (N + g.i) * 4;
     let dir = [gB[0] - gA[0], gB[1] - gA[1], gB[2] - gA[2]];
     // The turn: before it moves off, each fish swings its nose round to the lens
@@ -1813,14 +1849,16 @@ function updateIntro(live) {
     const c = cloudAt(t), dn = smooth01((t - 3.36) / .16), lv = smooth01((t - 4.3) / .45);
     U.uBeamP.value.set(c[0] - 55 + 110 * smooth01((t - 3.4) / .9) + 230 * lv, c[1] + 520 - 700 * dn, c[2] + 40);
     U.uBeamD.value.set(BEAM_L[0], BEAM_L[1], BEAM_L[2], 46 * (1 - .5 * smooth01((t - 4.35) / .4)));
+    sea.castShadows(shards, stateArr, camera.position);
     U.uBeamF.value = 40 + 560 * smooth01((t - 3.45) / .35);
   }
   U.uBeamP.value.w = bk;
   // The lead fish domes the surface above it as it nears, and the dome falls away as its body comes through
   const ld = leadS && t > 9.3 && t < 10.3 ? pieceAt(leadS, t, domeO) : null, yr = ld ? ld.y - YS : -1e3;
   const bmp4 = (a, b, c, d) => smooth01((t - a) / (b - a)) * (1 - smooth01((t - c) / (d - c)));
+  sea.setBreach(t);
   U.uWet.value = Math.max(bmp4(9.86, 9.91, 9.97, 10.06), bmp4(10.48, 10.53, 10.6, 10.7));
-  U.uDome.value.set(ld ? ld.x : 0, ld ? ld.z : 0, ld ? Math.max(.02, 30 * smooth01((yr + 190) / 150) * (1 - smooth01((yr + 40) / 70))) : 0, 58);
+  U.uDome.value.set(ld ? ld.x : 0, ld ? ld.z : 0, ld ? Math.max(.02, 30 * smooth01((yr + 190) / 150) * (1 - smooth01((yr + 40) / 70))) : 0, 58 + 112*Math.max(0,fishW(t)-9.95));
   U.uWall.value = t < ST.SPLASH ? 1 : 0;
   // Atmospheric haze: distant birds fade into sunrise haze near the sea; above the clouds air clears so the ✻ flock silhouettes crisply
   U.uHaze.value = 9000 + 41000 * smooth01((t - SK.S0) / 1.6);
@@ -2408,7 +2446,8 @@ function renderFrame() {
   if (comp.enabled) {
     const cu = comp.uniforms;
     cu.uFilm.value = sOn ? 1 - smooth01((Math.abs(camera.position.y - YS) - 45) / 50) : 0;
-    cu.uBubbles.value = sOn && tIntro < 5.5 ? 1 : 0;
+    cu.uOptics.value = !sOn ? 0 : tIntro < 5.5 ? 1 :
+      (tIntro < GUST[1] || (tIntro > SKIM[0] && tIntro < SKIM[1])) ? -1 : 0;
     cu.uSoft.value = sOn ? 1 - smooth01((tIntro - SPU.IGN0) / .4) : 0;
     cu.uAmt.value = liqOn ? 1 : 0;
     cu.uStarUv.value.set(sx / W, 1 - sy / H);

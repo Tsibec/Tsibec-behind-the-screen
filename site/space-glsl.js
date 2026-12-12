@@ -57,18 +57,28 @@ vec3 milky(vec3 d){
 // approaching side beams bright white, receding side dims to deep orange (Doppler), hotter toward the inner edge
 const float RIN = 4.2, ROUT = 15.;
 vec4 disk(vec3 p, float r, vec3 k){
-  float a = atan(p.z, p.x) - uSpin * 9. * pow(r, -1.5) * uTau;
-  vec2 q = vec2(cos(a), sin(a));
-  float n1 = vn(vec3(q * 2.3, r * .9)), n2 = vn(vec3(q * 7., r * 4.2) + 4.1), n3 = vn(vec3(q * 21., r * 12.) + 9.3);
-  float edge = smoothstep(RIN, RIN + 1.1, r) * (1. - smoothstep(ROUT * .5, ROUT, r));
-  float tex = .25 + 1.1*n1*(.27+.73*n2) + .29*n3;
-  // Turbulent lanes shear around the inner rim at the same rate as the gas.
-  float eddy = vn(vec3(q*9., r*2.3)+n1*2.);
-  tex *= .55+1.15*eddy;
-  tex += .34*smoothstep(.56,.84,vn(vec3(q*27.,r*8.+eddy*4.)));
-  // Fine filaments for the close pass in front of the camera; faded out once they'd shrink below ~2 px (footprint from camera distance) so the far disk doesn't shimmer
-  float n4 = mix(.5, vn(vec3(q * 64., r * 38.) + 2.7), 1. - smoothstep(.008, .025, length(p - uBHc) * uPix));
-  tex *= .75 + .5 * n4;
+  // Advect from the start of the encounter. Letting shear build up from
+  // the opening knock winds even the broadest eddies into subpixel bands.
+  float az = atan(p.z,p.x), elapsed = uTau - 20.;
+  float speed = uSpin * 9. * pow(r,-1.5);
+  vec2 q = vec2(cos(az-speed*elapsed),sin(az-speed*elapsed));
+  float bulk = vn(vec3(q*3.7,r*.79)+1.7);
+  float arc = vn(vec3(q*6.2,r*1.73+bulk*1.9)+5.4);
+  // Edge-on, the far arc is compressed into a handful of pixels. Give
+  // hot knots a longer lifetime and a slower shear than the fine gas.
+  vec2 drift = vec2(cos(az-.43*speed*elapsed),sin(az-.43*speed*elapsed));
+  float cell = vn(vec3(drift*14.,r*1.32+3.*bulk));
+  float lane = r + .72*(bulk-.5) + .36*(arc-.5) + .47*(cell-.5);
+  float n1 = vn(vec3(q*2.2,lane*1.55));
+  lane += .22*(vn(vec3(q*17.,r*2.+bulk))-.5);
+  float n2 = vn(vec3(q*5.3,lane*4.7+arc)+4.1);
+  float detail = 1.-smoothstep(.008,.036,length(p-uBHc)*uPix);
+  float wisps = mix(.5,vn(vec3(q*16.,lane*19.+n2*2.1)+9.3),detail);
+  float knots = smoothstep(.48,.9,.48*arc+.32*n2+.2*wisps);
+  float churn = vn(vec3(q*29.,lane*4.1+arc*1.3)+13.);
+  float tex = (.16+1.15*n1*n2+.68*arc*arc+knots*.95)*(.37+1.27*wisps)*(.38+1.29*churn);
+  tex *= .54+1.12*smoothstep(.24,.8,cell);
+  float edge = smoothstep(RIN,RIN+1.1,lane)*(1.-smoothstep(ROUT*.48,ROUT,lane));
   float beta = inversesqrt(max(r - 2., .4));
   float g = sqrt(max(1. - beta * beta, .05)) / (1. - beta * uSpin * dot(vec3(-p.z, 0., p.x) / r, k)) * sqrt(1. - 2. / r);
   // Burning: white-gold at the inner edge → orange → deep red → dark at the rim; the approaching side beams far brighter and whiter, the receding side is embers.
@@ -219,11 +229,21 @@ void main(){
         vec3 sN = mix(vec3(.001, .0018, .0045), vec3(.012, .03, .075) + vec3(1., .72, .42) * gl * (1.2 + 1.5 * warm), lit);
         // City lights: on land, in clusters, pinpoints up close that average into a warm glow far off; dimmed under cloud, gone in sunlight
         float land = smoothstep(.48, .56, vn(P * 9. + 1.3) + .25 * (vn(P * 40.) - .5)), dens = .75 * pow(smoothstep(.5, .95, vn(P * 160. + 3.) + .25 * (vn(P * 600. + 1.) - .5)), 1.6);   // Town density: dense cores thinning out to scattered lights
-        // Pinpoints: at most one round light per 1 km cell, a pixel or two wide up close; farther off they average into the cluster glow
-        vec2 cc = X / 1.5e-4, ci = floor(cc), cf = fract(cc) - (.2 + .6 * vec2(h13(vec3(ci, 8.1)), h13(vec3(ci, 1.9))));
-        float hh = h13(vec3(ci, 3.7)), rr = max(px * .8, 1e-5) / 1.5e-4, pt = exp(-dot(cf, cf) / (rr * rr)) * step(1. - dens, hh) * (.4 + 1.2 * h13(vec3(ci, 5.3)));
-        float lK = 1. - smoothstep(.3, .8, px / 1.5e-4), lp = mix(.05 * dens, pt * 4., lK) + .06 * dens * dens;
-        vec3 city = vec3(1., .6, .26) * land * lp * (1. - lit) * (1. - .85 * clN) * 1.6;
+        // A web of roads follows the boundaries of irregular blocks. Integrate
+        // unresolved lights into the glow under clouds instead of white dots.
+        vec2 district = X * 460. + vec2(mid, big)*3.;
+        float route = abs(vn(vec3(district,.7))-.49);
+        float footprint = px*460./max(.16,abs(dot(re,N)));
+        float width = .011 + .36*footprint;
+        float roads = exp(-route/width)*.011/width;
+        vec2 block = X*6800.;
+        float bld = vn(vec3(block,3.4)), cluster = vn(vec3(district*1.72,2.8));
+        float lots = h13(vec3(floor(block*1.7),7.));
+        float lamps = mix(pow(bld,4.)*(.35+7.*pow(lots,5.)),.13,smoothstep(.09,.28,footprint));
+        float town = dens*(.21+cluster*cluster*2.);
+        float lp = (.018+lamps*1.4)*town + roads*(.007+town*2.7) + .13*town*town;
+        vec3 sodium = mix(vec3(1.,.39,.105),vec3(1.,.8,.55),cluster);
+        vec3 city = sodium*land*(1.-lit)*(lp*2.8*exp(-3.2*clN)+.018*town*clN);
         vec3 flash = vec3(.7, .82, 1.) * uFl * exp(-rho * rho * 2.5) * (.3 + .7 * clN) * 2.2;
         // Broad weather fronts with a curl in the mid latitudes. Fade the
         // subpixel lights and street detail as the globe recedes.
@@ -313,13 +333,18 @@ void main(){
       vec3 gc = mix(vec3(.72,.31,.17), vec3(.19,.35,.53), smoothstep(.38, .62, vn(pp * .55 + 11.)));
       float dust = smoothstep(.52, .7, vn(vec3(cos(ph) * 7., sin(ph) * 7., zz * 1.2 + 5.)) * .75 + vn(vec3(cos(ph) * 20., sin(ph) * 20., zz * 3. + 1.)) * .25);
       col = col * (1. - .7 * dust * wall * uNeb) + gc * pow(gs, 3.1) * 1.35 * wall * uNeb * (1. - .9 * dust);
-      // Young stars flashing by close: a hot white core with a soft halo and a short four-point glint
+      // Integrate the radial motion over a short shutter interval.
       for (int i = 0; i < 3; i++) {
-        vec4 S4 = uSt[i];
-        if (S4.w > 0.) {
-          vec2 dq = q - S4.xy; float s = S4.z, d2 = dot(dq, dq);
-          col += vec3(.86, .92, 1.) * S4.w * (exp(-d2 / (s * s)) * 3. + exp(-sqrt(d2) / (s * 3.)) * .35
-            + (exp(-abs(dq.y) / (s * .08)) * exp(-abs(dq.x) / (s * 5.)) + exp(-abs(dq.x) / (s * .08)) * exp(-abs(dq.y) / (s * 5.))) * .5);
+        vec4 star = uSt[i];
+        if (star.w>0.) {
+          vec2 d = q-star.xy;
+          float size = star.z*.51, exposure = 0.;
+          for (int j=0;j<7;j++) {
+            vec2 delta = d+star.xy*(float(j)*.029);
+            exposure += exp(-dot(delta,delta)/(size*size));
+          }
+          float haze = exp(-length(d+star.xy*.087)/(size*3.6));
+          col += vec3(.8,.88,1.)*star.w*(exposure*.26+.19*haze);
         }
       }
     }
@@ -331,17 +356,17 @@ void main(){
       float arm = .5 + .5 * cos(2. * th - 5.2 * log(rr + .02) + .6 * vn(vec3(dp * 8., 2.)));
       float disc = exp(-rr / .5) * (.2 + .8 * arm * arm) * (.55 + .8 * pow(vn(vec3(dp * 60., 1.)), 2.)) + .25 * exp(-rr / .12);
       float bulge = exp(-dot(g, g) / .004) * .9 + .25 * exp(-dot(g, g) / .02);
-      float lane = 1. - .85 * exp(-pow((g.y + .012) / .022, 2.)) * smoothstep(.02, .1, abs(g.x)) * exp(-abs(g.x) / .9);
+      float lane = 1. - .85 * exp(-pow(abs(g.y + .012) / .022, 2.)) * smoothstep(.02, .1, abs(g.x)) * exp(-abs(g.x) / .9);
       float gv = uGal * (uNO < 1. ? gap : 1.);
       col += (vec3(.46, .58, 1.) * disc * 1.15 + vec3(1., .66, .3) * bulge * .6) * lane * gv;
-      col *= 1. - gv * smoothstep(.011, .008, length(g));
+      col *= 1. - gv * (1.-smoothstep(.008,.011,length(g)));
     }
     // The hole ahead: the glow parts around a black disc rimmed by a thin warm ring
     float E = uHole, re = max(r - E, 0.);
     col += vec3(.42, .58, 1.) * uWarp * (exp(-re * 16.) * .3 + exp(-re * 3.5) * .06 + smoothstep(.8, .97, n) * .1 * smoothstep(.04, .5, re));
     if (E > 0.) {
       col *= smoothstep(E * .96, E, r);
-      col += vec3(1., .8, .56) * exp(-pow((r - E * 1.015) / (.0025 + .008 * E), 2.)) * (.55 + .2 * smoothstep(.02, .1, E));
+      col += vec3(1., .8, .56) * exp(-pow(abs(r - E * 1.015) / (.0025 + .008 * E), 2.)) * (.55 + .2 * smoothstep(.02, .1, E));
     }
   }
   gl_FragColor = vec4(col, uK);
@@ -377,7 +402,7 @@ void main(){
   gl_Position = vec4(p / (.5 * uRes), 0., 1.);
   vC = position.xy; vQ = p / uRes.y;
   float zf = -z / uZf;
-  vB = smoothstep(1., .8, zf) * (.06 + .94 * pow(fract(aP.w * 7.31), 2.)) * 1.16 / (1. + zf * 4.);
+  vB = (1.-smoothstep(.8,1.,zf)) * (.06 + .94 * pow(fract(aP.w * 7.31), 2.)) * .83 / (1. + zf * 4.);
   vH = aP.w;
 }`;
 export const WARP_FS = `
@@ -388,7 +413,7 @@ void main(){
   // Once the hole opens the centre is its: no clearing, nothing inside the shadow, streaks brighten where they pile up on the ring
   float r = length(vQ), E = uHole;
   float a = exp(-vC.y * vC.y * 2.6) * pow(clamp(1. - vC.x, 0., 1.), 1.6) * max(smoothstep(.05, .22, r), smoothstep(.03, .09, E));
-  if (E > 0.) a *= smoothstep(E * .97, E * 1.03, r) * (1. + 1.2 * exp(-pow((r - E) / (.01 + .06 * E), 2.)));
+  if (E > 0.) a *= smoothstep(E * .97, E * 1.03, r) * (1. + 1.2 * exp(-pow(abs(r - E) / (.01 + .06 * E), 2.)));
   vec3 c = vH > .82 ? vec3(1., .74, .42) : mix(vec3(.66, .78, 1.), vec3(1.), vH);
   gl_FragColor = vec4(c * a * vB * uK * smoothstep(0., .09, vC.x), 1.);
 }`;

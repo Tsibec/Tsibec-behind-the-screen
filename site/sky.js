@@ -55,7 +55,10 @@ const rotAt = t => .05 * (t - simOff);     // Sun's ✻ rotates at 0.05 × simT
 export function starPt(k, t, C, ex, ey, ez, sc, spin, out, F) {
   const tipL = Math.pow(k.u, 1.6);
   const a = rotAt(t) + spin + k.k * Math.PI / 4 - (F ? .3 * F.om * tipL : 0), ca = Math.cos(a), sa = Math.sin(a);
-  const r = k.u * RS * sc, w = k.v * hw(k.u) * RS * sc;
+  // Neighbours drift with the same gust but respond at different times.
+  const gust = Math.sin(2.2*t + 1.81*k.k - 5.6*k.u);
+  const r = k.u * RS * sc * (1.+.035*gust);
+  const w = (k.v * hw(k.u) + .045*gust*k.u + .019*Math.sin(k.ph+1.4*t)*k.u) * RS * sc;
   const dx = ex[0] * ca + ey[0] * sa, dy = ex[1] * ca + ey[1] * sa, dz = ex[2] * ca + ey[2] * sa;
   const px = -ex[0] * sa + ey[0] * ca, py = -ex[1] * sa + ey[1] * ca, pz = -ex[2] * sa + ey[2] * ca;
   // Keep formation alive: each bird traces its own small figure-8 in place, at its own pace (no two in step)
@@ -87,12 +90,12 @@ export function planSky(birds, rng, off) {
   fl.forEach((s, i) => spokes[i % 8].push(s));
   const P = [0, 0, 0], V = [0, 0, 0], o = {}, sl = [];
   spokes.forEach((list, k) => {
-    // Pack evenly, drop surplus slots randomly; scale birds to uniform size based on spacing
+    // Pack evenly, drop surplus slots randomly; vary the apparent size and depth within each row
     const [pts, d] = layoutSpoke(list.length);
     for (let i = pts.length - 1; i > 0; i--) { const j = (rng() * (i + 1)) | 0; [pts[i], pts[j]] = [pts[j], pts[i]]; }
     list.forEach((s, j) => {
       const [u, v] = pts[j];
-      s.sk = { k, u: u + (rng() - .5) * d * .2, v: v + (rng() - .5) * .06, dz: (rng() - .5) * 70, ph: rng() * TAU, sc: 1.4 * d * RS / (2.4 * s.hl),
+      s.sk = { k, u: u + (rng() - .5) * d * .76, v: v + (rng() - .5) * .34, dz: (rng() - .5) * 195, ph: rng() * TAU, sc: (1.21 + .24 * Math.sin(s.sw)) * d * RS / (2.4 * s.hl),
         t4: K.FORM0 + ord[k] * .1 + (u - .07) * .55 + .06 * rng() };
     });
   });

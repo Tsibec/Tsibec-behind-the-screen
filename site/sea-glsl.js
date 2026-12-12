@@ -41,6 +41,7 @@ export const SEA_BASE = `
 uniform float uYs; uniform float uWall; uniform vec3 uSunW; uniform vec3 uSunA; uniform float uSeaT; uniform float uGlow;
 uniform sampler2D uNoise; uniform sampler2D uShaft; uniform vec2 uRes; uniform mat4 uInvProj; uniform mat4 uCamMat;
 uniform vec2 uLens; uniform float uSunK; uniform float uHaze;
+uniform sampler2D uShade;
 uniform vec4 uBeamP; uniform vec4 uBeamD; uniform float uBeamF; uniform vec4 uDome; uniform float uWet;
 const vec3 SIG = vec3(2.1, .62, .42) * 1e-3;
 const vec3 SUNC = vec3(1., .8, .56);
@@ -72,15 +73,23 @@ vec3 beamVol(vec3 ro, vec3 rd){
   vec3 pr = ro + rd * t, ax = pr - uBeamP.xyz - L * s;
   float dist = length(ax), R = uBeamD.w, sn = max(sqrt(den), .25), q = dist / R;
   float lat = dot(ax, normalize(cross(L, rd))) / R, T = uSeaT;
-  // Threads are fine and many: a broad band or a single sine across the width shaded the shaft like a polished metal pole
-  float thr = texture2D(uNoise, vec2(lat * .55 + .03 * sin(T * .7 + s * .004), s / 4200. + T * .004)).b;
-  thr = .6 + .8 * smoothstep(.35, .8, thr) + .12 * sin(lat * 23. + T * 1.3 + s * .006);
-  float flick = .85 + .15 * sin(T * 2.3 + lat * 2.1) * sin(T * 1.7 - s * .01);
+  float shadow = texture2D(uShade, vec2(.508+.25*lat,.504-s/1600.)).r;
+  float swell = texture2D(uNoise,vec2(lat*.13-T*.053,s*.00064+T*.071)).g-.5;
+  // A patch of moving surface casts a fan, with shorter caustic
+  // streaks crossing its axis at slightly different inclinations.
+  float spread = clamp(1.+s*.00065,.55,1.4);
+  float ray = lat*spread+.49*swell+.14*sin(s*.008+1.3*T);
+  float broken = texture2D(uNoise,vec2(.23*lat-s*.00021+T*.05,s*.0015)).a;
+  float caustic = texture2D(uNoise,vec2(ray*.33+T*.035,s/1540.+T*.035)).b;
+  float thr = (.39+.75*smoothstep(.17,.85,caustic))*(.52+1.1*broken);
+  float flick = (.89+1.21*swell)*(1.-smoothstep(.02,.53,shadow)*.74);
+  q = abs(ray)*.78;
   float sp = texture2D(uNoise, vec2(lat * .9 + .37, s / 260. + T * .02)).r;
   sp = pow(smoothstep(.72, 1., sp), 3.) * 3.5 * exp(-q * q * 1.5);
-  float core = exp(-q * q * 3.2), body = exp(-q * q * 1.1), halo = exp(-q * q * .3) * .25;
+  float core = exp(-q * q * 2.45), body = exp(-q * q * .75), halo = exp(-q * q * .3) * .25;
   float fall = exp(-max(-s, 0.) / uBeamF) * (pr.y < uYs ? 1. : 0.) * (.55 + .45 * exp(-max(-s, 0.) / (uBeamF * .35)));
-  vec3 c = vec3(1., .97, .9) * (core * .9 * thr + sp) + vec3(.62, .9, 1.) * (body * .55 * thr + halo);
+  vec3 c = vec3(.74, .96, 1.) * (core * .79 * thr + sp) + vec3(.62, .9, 1.) * (body * .71 * thr + halo);
+  c *= mix(vec3(.39,.77,.94),vec3(.93,1.,1.),smoothstep(-220.,460.,s));
   return c * flick * fall * exp(-SIG.g * t * .5) * R * 2.2 / sn * uBeamP.w * 3.4e-3;
 }
 vec3 rayDir(vec2 ndc){ vec4 v = uInvProj * vec4(ndc, 1., 1.); return normalize(mat3(uCamMat) * (v.xyz / v.w)); }
@@ -101,18 +110,22 @@ vec3 sunDisc(vec3 d) {
   return vec3(1.,.86,.61) * (core*9. + .96*exp(-a*62.) + .29*exp(-a*15.));
 }
 // Sunrise sky: orange-red horizon toward the sun, dark purple opposite, grading to deep blue overhead
-vec3 skyCol(vec3 d){
+vec3 skyScatter(vec3 d){
   float az = .5 + .5 * dot(normalize(d.xz + 1e-5), normalize(uSunA.xz));
   vec3 c = mix(mix(vec3(.08, .06, .12), vec3(.72, .38, .184), az * az), vec3(.097, .119, .164) * (.45 + .55 * az), smoothstep(-.02, .2, d.y));
   c = mix(c, vec3(.026, .066, .125), smoothstep(.12, .75, d.y));
   float mu = dot(d, uSunA);
   c += vec3(1., .42, .14) * (pow(max(mu, 0.), 7.) * .32 + pow(max(mu, 0.), 60.) * .75);
-  if (mu > .8) c += sunDisc(d)*uSunK;
   float skyH = max(d.y, .025);
   vec2 st = d.xz / (skyH + .19) * vec2(.083,.49);
   float mist = texture2D(uNoise, st).b*.65 + texture2D(uNoise,st*2.7).g*.35;
   c *= mix(1., .74+.36*mist, smoothstep(0.,.09,d.y));
   return c;
+}
+// Only unobstructed rays see the solar disc. Air between a bird and
+// the camera scatters skylight, but cannot project the sun onto its wing.
+vec3 skyCol(vec3 d){
+  return skyScatter(d)+(dot(d,uSunA)>.8 ? sunDisc(d)*uSunK : vec3(0.));
 }
 // Surface from below: Snell's window shows the refracted sky and sun (with chromatic fringes), total internal reflection of deep water outside
 vec3 underSurf(vec3 P, vec3 rd){
@@ -140,29 +153,45 @@ vec3 overSurf(vec3 P, vec3 rd, float dist){
   vec2 r2 = vec2(texture2D(uNoise, q / 47. - vec2(t * .09, -t * .07)).g, texture2D(uNoise, q / 47. + vec2(.21 + t * .08, .66 - t * .06)).a) - .5;
   n = normalize(n + vec3(r1.x * .5 + r2.x * .35, 0., r1.y * .5 + r2.y * .35) * rk);
   n = normalize(mix(n, vec3(0., 1., 0.), smoothstep(2500., 16000., dist)));
+  // Short, expanding capillary waves around the breach.
+  if (uDome.z>.001) {
+    vec2 d = q-uDome.xy;
+    float r = length(d);
+    float wake = exp(-abs(r-uDome.w)*.041)*sin((r-uDome.w)*.45);
+    n.xz += d/max(1.,r)*wake*.23;
+  }
+  float edge = 1.-smoothstep(3.,68.,abs(cameraPosition.y-uYs));
+  n = normalize(mix(n,vec3(0.,1.,0.),edge*.49));
   vec3 rr = reflect(rd, n); rr.y = abs(rr.y);
   float F = (.02 + .98 * pow(1. - clamp(-dot(rd, n), 0., 1.), 5.)) * .85;
   vec3 below = waterCol(vec3(P.x, uYs - 40., P.z), refract(rd, n, .75)) * .6;
   vec3 c = mix(below, skyCol(rr), F);
   // Sun glitter: facets that mirror the low sun flash on the path toward it
   float g = max(dot(rr, uSunA), 0.);
+  float aim = length(normalize(rd.xz+1e-6)-normalize(uSunA.xz));
+  float path = exp(-aim*aim*123.);
+  c += SUNC*path*edge*(.045+.46*smoothstep(.25,.76,r1.x+2.*r2.x+.38));
+  g *= 1.-edge*.004*(1.-path);
   c += vec3(1., .78, .52) * (pow(g, 1400.) * 14. + pow(g, 220.) * .5) * F * 4. * uSunK * (1. - smoothstep(3000., 14000., dist));
   return mix(c, skyCol(vec3(rd.x, .01, rd.z)) * .9, smoothstep(5000., 30000., dist));
 }
 vec3 waterView(vec3 ro, vec3 rd){
   vec3 c = waterCol(ro, rd);
   if (rd.y > .001) {
-    float tS = (uYs - ro.y) / rd.y;
+    float tS = max(0.,uYs - ro.y) / rd.y;
     vec3 T = exp(-SIG * tS);
     // Haze dims toward the surface glare, but must reach 1 at the horizon to meet the rays below without a seam
     c = underSurf(ro + rd * tS, rd) * T + c * (1. - T) * mix(1., mix(.6, .22, smoothstep(.3, .95, rd.y)), smoothstep(0., .3, rd.y));
   }
   return c;
 }
-vec3 airView(vec3 ro, vec3 rd){
+vec3 airView(vec3 rd){
   if (rd.y >= -.0005) return skyCol(rd);
-  float tS = (ro.y - uYs) / -rd.y;
-  return overSurf(ro + rd * tS, rd, tS);
+  // A ray just above a wet lens still sees distant wave facets. Intersect
+  // from the housing rather than a point on the curved meniscus itself.
+  float height = max(0.,cameraPosition.y-uYs);
+  float tS = sqrt(81.+height*height) / -rd.y;
+  return overSurf(cameraPosition + rd * tS, rd, tS);
 }
 // Caustics on objects: project along sun direction to the surface for the web pattern, fading with depth
 float causticAt(vec3 p){
@@ -200,7 +229,7 @@ vec3 seaFog(vec3 col, vec3 p){
   // Use the same moving boundary as the clip. A fixed altitude in this
   // test draws a blue stripe across the entire flock above a receding wave.
   if (p.y > uYs + 85. || (p.y > uYs - 85. && pixAbove()))
-    return mix(col, skyCol(rd), 1. - exp(-L / uHaze));
+    return mix(col, skyScatter(rd), 1. - exp(-L / uHaze));
   float t0 = 0.;
   if (uWall > .5 && ro.z > 0.) t0 = rd.z < 0. ? min(-ro.z / rd.z, L) : L;
   // Direct light and backscatter do not share the same attenuation curve.
@@ -284,7 +313,7 @@ void main(){
           cl += texture2D(uCloud, uv + vec2(float(i), float(j)) * e) * float((2 - i * i) * (2 - j * j));
         cl *= 1. / 16.;
       }
-      col = cl.rgb + (cl.a > .004 ? airView(lp, rd) * cl.a : vec3(0.));
+      col = cl.rgb + (cl.a > .004 ? airView(rd) * cl.a : vec3(0.));
     }
     // Waterline: dark meniscus band when the lens straddles the surface
     if (abs(cameraPosition.y - uYs) < 160.) {
@@ -418,6 +447,9 @@ void main(){
   vBlur = smoothstep(2., 10., coc - sz);
   vA = (1. - smoothstep(1000., 1200., e)) * exp(-d * .0007) * (uWall > .5 && p.z > 0. ? 0. : 1.) * (p.y > uYs ? 0. : 1.) * (cameraPosition.y > uYs + 10. ? 0. : 1.) * smoothstep(70., 240., d)
     * min(1., sz * sz / (gl_PointSize * gl_PointSize) * 2.5 + .015);
+  // A particle below the surface cannot float in front of an airborne wing.
+  if (abs(cameraPosition.y-uYs)<160. && gl_Position.w>0.)
+    vA *= 1.-smoothstep(-1.,0.,lensDrainDl(gl_Position.xy/gl_Position.w));
   vSpark = causticAt(p) * (.5 + .5 * sin(uSeaT * (2. + aRnd.w * 4.) + aRnd.x * 40.));
 }`;
 export const SNOW_FS = `
@@ -473,4 +505,45 @@ void main(){
   float ring = exp(-pow(abs(r - .78) / .12, 2.)) * lump, core = exp(-r * r * 5.) * exp(-vAge * 3.);
   // The whole school breaches in one column, so a hundred rings pile up on one spot: each stays very faint
   gl_FragColor = vec4(vec3(.95, .87, .75) * (ring * .045 + core * .068 + crest*.14) * life * uGlow * uSunK, 1.);
+}`;
+
+// The rim spreads faster than the foot. Each lobe follows a different arc.
+export const CROWN_VS = SEA_BASE + `
+uniform vec3 uExit;
+varying vec3 vPos;
+varying vec2 vSheet;
+void main() {
+  float angle = uv.x*6.283185, h = uv.y, age = uExit.z;
+  vec2 dir = vec2(cos(angle),sin(angle));
+  float lobe = .55+.18*sin(7.*angle)+.14*cos(17.*angle)+.12*sin(27.*angle);
+  float speed = 155.+295.*lobe;
+  float top = max(0.,age*(speed-890.*age));
+  float radius = 12.+age*(90.+h*h*(95.+90.*lobe))-7.*sin(h*3.);
+  vec2 xz = uExit.xy+dir*radius;
+  float root = min(2.,waveH(xz));
+  vPos = vec3(xz.x,uYs+mix(root-4.,top,h),xz.y);
+  vSheet = vec2(angle,h);
+  gl_Position = projectionMatrix*viewMatrix*vec4(vPos,1.);
+}`;
+export const CROWN_FS = SEA_COMMON + `
+uniform vec3 uExit;
+uniform sampler2D uRefr;
+varying vec3 vPos;
+varying vec2 vSheet;
+void main() {
+  vec3 normal = cross(dFdx(vPos),dFdy(vPos));
+  normal /= max(.00001,length(normal));
+  float h = vSheet.y, age = uExit.z;
+  vec2 uv = vec2(cos(vSheet.x),sin(vSheet.x))*(.16+.09*h)+age*.27;
+  vec4 foam = texture2D(uNoise,uv);
+  float holes = texture2D(uNoise,uv*4.3).a*.55+texture2D(uNoise,uv*10.3).g*.45;
+  float mask = smoothstep(.26,.43,holes-.31*h*h-1.45*max(0.,age-.048));
+  if (!pixAbove() || mask<.005) discard;
+  vec2 screen = gl_FragCoord.xy/uRes;
+  vec2 bend = (mat3(viewMatrix)*normal).xy*.047 + (foam.ga-.5)*.1;
+  vec3 behind = texture2D(uRefr,screen+bend).rgb;
+  float glint = smoothstep(.53,.94,foam.r*.56+.45*holes);
+  vec3 sheet = behind*vec3(.38,.55,.64) + vec3(1.,.81,.59)*(.09+glint*2.);
+  float life = smoothstep(0.,.045,age)*(1.-smoothstep(.08,.26,age));
+  gl_FragColor = vec4(sheet,life*mask*(.63+.35*glint)*smoothstep(0.,.18,h));
 }`;
