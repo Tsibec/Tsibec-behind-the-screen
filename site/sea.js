@@ -384,7 +384,18 @@ export function pieceAt(s, tr, o) {
       const X = nrm(dir), xu = X[1], Y = nrm([-X[0] * xu, 1 - X[1] * xu, -X[2] * xu]), c = Math.cos(fp), sn = Math.sin(fp);
       dir = [X[0] * c + Y[0] * sn, X[1] * c + Y[1] * sn, X[2] * c + Y[2] * sn];
     }
-    o.q = headQ(dir, [0, 1, 0], bird);
+    // A fish leaping straight up has no "up" to roll by, so it was often seen edge-on as a thin sliver; until the wings open,
+    // roll each one to turn its flank to the lens
+    let up = [0, 1, 0];
+    if (bird < 1) {
+      const cp = seaCam(tr)[0], X = nrm(dir), V = nrm([cp[0] - o.x, cp[1] - o.y, cp[2] - o.z]);
+      let Y = cross(V, X);
+      if (Math.hypot(...Y) > .05) {
+        Y = nrm(Y); if (Y[1] < 0) Y = [-Y[0], -Y[1], -Y[2]];
+        const k = 1 - bird; up = nrm([Y[0] * k, 1 - k + Y[1] * k, Y[2] * k]);
+      }
+    }
+    o.q = headQ(dir, up, bird);
     swim = .5 * (1 - bird);
   }
   o.bird = bird; o.swim = swim; o.flap = .75 * bird; o.ph = (bird > .5 ? 10 : 13) * t + s.sw;
