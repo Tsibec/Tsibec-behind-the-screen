@@ -57,9 +57,12 @@ float lensWave(vec2 p){
   return sin(dot(p, vec2(.0061, .0023)) + t * 1.3) * 3. + sin(dot(p, vec2(-.0037, .0071)) + t * 1.05) * 2.
     + (texture2D(uNoise, p / 900. + vec2(t * .011, t * .006)).g - .5) * 7.;
 }
+// Across-frame coordinate for the water on the lens. On a wide screen the frame is three times as wide as on a phone, so the same
+// bulges and tongues packed a dozen sharp peaks into it (a sawtooth); past a phone-ish width they stretch with the frame instead
+float lensX(vec2 ndc){ return ndc.x * min(uLens.x, 21.); }
 // Water on the lens itself runs in bulges and tongues, so the waterline across the frame is never a ruled line
 float lensDl(vec2 ndc){
-  vec3 lp = lensP(ndc); float lx = ndc.x * uLens.x, t = uSeaT;
+  vec3 lp = lensP(ndc); float lx = lensX(ndc), t = uSeaT;
   float wob = (1. + 1.2 * uWet) * (.9 * sin(lx * .17 + t * 2.1) + .35 * sin(lx * .43 - t * 3.3 + 1.7) + .12 * sin(lx * 1.1 + t * 4.4));
   return lp.y - uYs - lensWave(lp.xz) - wob;
 }
@@ -244,7 +247,7 @@ void main(){
     float dh = cameraPosition.y - uYs, dr = smoothstep(.5, 6., dh) * (1. - smoothstep(30., 70., dh));
     // Smooth 1-D variation across the frame for the draining tongues and drips (a bilinear noise lookup here kinked the
     // waterline into a sawtooth)
-    float lx = ndc.x * uLens.x;
+    float lx = lensX(ndc);
     float n1 = .5 + .22 * sin(lx * .21 + 1.3) + .17 * sin(lx * .37 + 4.1) + .11 * sin(lx * .61 + 2.2);
     float n2 = .5 + .22 * sin(lx * .83 + .7) + .17 * sin(lx * 1.31 + 2.9) + .11 * sin(lx * 2.07 + 5.3);
     if (dr > 0.) dl -= dr * (.7 + 1.3 * (.5 + .5 * sin(lx * .42 + n1 * 3.)) + .45 * sin(lx * 1.15 + n2 * 4.));
