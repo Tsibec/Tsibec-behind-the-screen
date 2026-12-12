@@ -50,7 +50,7 @@ const R = TEXT.answer, RT = R.join('');
 const RE = TEXT.cracked;
 const G = '·✢✳✶✻✽✻✶✳✢';
 // typed: prompt char count; think: spinner frame (-1 hidden); rt: reply char count; re: follow-up line after first knock
-const term = { typed: 0, think: -1, rt: 0, re: 0, hint: false, cursor: true, cur: [W / 2, H / 2] };
+const term = { typed: 0, think: -1, rt: 0, re: 0, hint: false, sndMsg: false, cursor: true, cur: [W / 2, H / 2] };
 const CLAWD = [[3, 0, 12, 1], [3, 1, 2, 1], [6, 1, 6, 1], [13, 1, 2, 1], [1, 2, 16, 1], [3, 3, 12, 1], [4, 4, 1, 1], [6, 4, 1, 1], [11, 4, 1, 1], [13, 4, 1, 1]];
 const EYES = [[5, 1, 1, 1], [12, 1, 1, 1]];
 
@@ -120,6 +120,11 @@ function drawTerm() {
     c.fillStyle = '#908C83'; c.font = `13px ${MONO}`; c.textAlign = 'center';
     c.fillText(TEXT.hint[HOVER ? 0 : 1], W / 2, H - 58); c.textAlign = 'left';
   }
+  // Once sound is on, the big sound button moves to the corner and this line takes its place on the canvas, so tapping it knocks
+  if (term.sndMsg) {
+    c.fillStyle = '#F2F0E8'; c.font = `14px ${MONO}`; c.textAlign = 'center';
+    c.fillText(TEXT.sound.leadOn, W / 2, H - 98); c.textAlign = 'left';
+  }
   term.cur = curX >= 0 ? [curX + 8, curY + lh / 2] : [W / 2, y + lh / 2];
 }
 // Wrap by glyph width; lay out the whole paragraph first so characters never jump lines while typing. English wraps by word (trailing space stays on previous line); CJK wraps per character
@@ -139,7 +144,21 @@ function wrapLines(c, paras, maxW) {
 // Typing cadence: longer pause at sentence ends, brief pause on commas; Latin types faster than CJK
 const beat = (ch, stop, comma, base) => /[\u3002.!?\uFF01\uFF1F]/.test(ch) ? stop : /[\uFF0C,;\uFF1B:\uFF1A]/.test(ch) ? comma : CJK.test(ch) ? base : Math.round(base * .6);
 
+// Story timers (typing, the auto-knocks) pause while the page is hidden and pick up where they left off, so a visitor who switches
+// away never comes back to knocks that happened without them
+const timers = new Map();
+let timerId = 0;
+function later(fn, ms) {
+  const id = ++timerId, o = { fn, left: ms, due: 0, h: 0 };
+  timers.set(id, o); if (!document.hidden) arm(id, o);
+  return id;
+}
+function arm(id, o) { o.due = performance.now() + o.left; o.h = setTimeout(() => { timers.delete(id); o.fn(); }, o.left); }
+function cancel(id) { const o = timers.get(id); if (o) { clearTimeout(o.h); timers.delete(id); } }
+function pauseTimers() { const n = performance.now(); timers.forEach(o => { if (o.h) { clearTimeout(o.h); o.h = 0; o.left = Math.max(0, o.due - n); } }); }
+function resumeTimers() { timers.forEach((o, id) => { if (!o.h) arm(id, o); }); }
 let typingTimer = 0, autoTimer = 0, thinkTimer = 0;
+function stopTyping() { cancel(autoTimer); cancel(typingTimer); clearInterval(thinkTimer); term.think = -1; }
 // Type prompt char by char → spinner for 1s → type reply char by char, pausing on commas and periods
 function startTyping(fast) {
   sizeTerm();
@@ -148,20 +167,20 @@ function startTyping(fast) {
   drawTerm();
   const typeQ = () => {
     term.typed++; drawTerm();
-    typingTimer = term.typed < Q.length ? setTimeout(typeQ, 52) : setTimeout(think, 340);
+    typingTimer = term.typed < Q.length ? later(typeQ, 52) : later(think, 340);
   };
   const think = () => {
     term.think = 0; drawTerm();
     thinkTimer = setInterval(() => { term.think++; drawTerm(); }, 110);
-    typingTimer = setTimeout(() => { clearInterval(thinkTimer); term.think = -1; typeR(); }, 1150);
+    typingTimer = later(() => { clearInterval(thinkTimer); term.think = -1; typeR(); }, 1150);
   };
   const typeR = () => {
     term.rt++; drawTerm();
-    if (term.rt >= RT.length) { typingTimer = setTimeout(() => { term.hint = true; drawTerm(); afterTyped(); }, 650); return; }
+    if (term.rt >= RT.length) { typingTimer = later(() => { term.hint = true; drawTerm(); afterTyped(); }, 650); return; }
     const ch = RT[term.rt - 1];
-    typingTimer = setTimeout(typeR, beat(ch, 380, 160, 46));
+    typingTimer = later(typeR, beat(ch, 380, 160, 46));
   };
-  typingTimer = setTimeout(typeQ, 420);
+  typingTimer = later(typeQ, 420);
 }
 function afterTyped() {
   if (qs.has('tap')) {
@@ -169,7 +188,7 @@ function afterTyped() {
     setTimeout(() => crack(fx * W, fy * H), 250);
     return;
   }
-  autoTimer = setTimeout(() => { if (mode === 'start') crack(term.cur[0], term.cur[1]); }, 7000);
+  autoTimer = later(() => { if (mode === 'start') crack(term.cur[0], term.cur[1]); }, 7000);
 }
 setInterval(() => { if (mode === 'start' && term.hint) { term.cursor = !term.cursor; drawTerm(); } }, 530);
 
@@ -1703,7 +1722,7 @@ function updateIntro(live) {
   // Third knock: Claude types a line while time is frozen waiting for a knock; in freeze-frame debug, auto-knock on the ✻ speck on schedule
   if (t >= SPU.FREEZE && !knock3) {
     if (!live && t >= SPU.WAIT) knockThird(null, false);
-    else if (live && sayAt < 0) { sayAt = t; typeSay(); }
+    else if (live && sayAt < 0) { sayAt = t; typeSay(); say(TEXT.ui.live.third); }
     sayEl.classList.toggle('blink', !cursorOn());
   }
   if (pane) {
@@ -1781,14 +1800,16 @@ function enterSteady(fromIntro) {
   if (fromIntro) try { localStorage.setItem(SEEN, '1'); } catch (e) {}
   buildSteady(fromIntro);
   mode = 'steady'; ignite = 1; castOn = liqOn = sparkOn = holding = wait3 = false;
-  clearTimeout(reTimer); hideSay(); disposePane();
-  if (snd) snd.stop();
+  cancel(reTimer); hideSay(); disposePane(); stopTyping();
+  // Ended by itself: the burst's chord tail rings on over the grid. Skipped: everything stops now, notes already scheduled included
+  if (fromIntro) { if (snd) snd.stop(); } else hush();
   comp.enabled = false; dustMat.uniforms.uShock.value = 0;
   seaOn = false;
   setFov(FOV); resetCam();
   skipBtn.hidden = true; langBtn.hidden = false;
+  sndBtn.classList.remove('lead'); term.sndMsg = false; sndLabel();
   termCanvas.classList.add('gone'); uiShown(true);
-  setCaption(-1);
+  setCaption(-1); say(TEXT.ui.live.grid);
 }
 // Visitors who watched the whole intro once land on the grid next time (the knock-again button replays it)
 const SEEN = 'bts-seen';
@@ -1797,18 +1818,21 @@ const seenBefore = () => { try { return localStorage.getItem(SEEN) === '1'; } ca
 function skipIntro() {
   if (mode === 'intro') enterSteady(false);
   else if (mode === 'start') {
-    clearTimeout(autoTimer); clearTimeout(typingTimer); clearInterval(thinkTimer);
+    stopTyping();
     sndBtn.classList.remove('lead'); sndLabel(); skipBtn.hidden = true;
     imgReady.then(() => { if (mode === 'start') enterSteady(false); });
   }
 }
+// Screen-reader status line: the canvases are hidden from them, so the intro's beats are spoken here
+const liveEl = $('#live');
+const say = m => { if (liveEl) liveEl.textContent = m; };
 // While the weak-device second probe runs, a tap is held, not acted on: the probe decides first, then at most that one tap starts the intro
 let probing = false, probeTap = null;
 
 function crack(sx, sy) {
   if (mode !== 'start' || !renderer) return;
   if (probing) { probeTap = probeTap || [sx, sy]; return; }
-  clearTimeout(autoTimer); clearTimeout(typingTimer); clearInterval(thinkTimer);
+  stopTyping();
   setScale(probeTier().s);
   const frozen = freezeAt >= 0;
   Object.assign(term, { typed: Q.length, think: -1, rt: RT.length, re: frozen ? RE.length : 0, cursor: true });
@@ -1824,8 +1848,8 @@ function crack(sx, sy) {
   mode = 'intro'; tIntro = 0; simT = 0; introSpeed = 1; ignite = 0; cueI = 0; castOn = false; holding = !frozen;
   knock3 = null; wait3 = !frozen; sayAt = -1; hideSay(); disposePane();
   sndBtn.classList.remove('lead'); sndLabel();
-  skipBtn.hidden = false; langBtn.hidden = true;
-  play('crack', .9); vibrate(30);
+  skipBtn.hidden = false; langBtn.hidden = true; term.sndMsg = false;
+  play('crack', .9); vibrate(30); say(TEXT.ui.live.intro);
   if (frozen) {
     while (tIntro < freezeAt) { const st = Math.min(1 / 120, freezeAt - tIntro); tIntro += st; simT += st * slowmo(tIntro); }
     updateIntro(false);
@@ -1840,13 +1864,13 @@ function typeRE() {
   const step = () => {
     if (!holding) return;
     term.re = ++i; drawTerm(); termTex.needsUpdate = true;
-    reTimer = i < RE.length ? setTimeout(step, beat(RE[i - 1], 300, 70, 70)) : setTimeout(() => release(knockP), 2400);
+    reTimer = i < RE.length ? later(step, beat(RE[i - 1], 300, 70, 70)) : later(() => release(knockP), 2400);
   };
-  reTimer = setTimeout(step, 450);
+  reTimer = later(step, 450);
 }
 function release(P) {
   if (!holding) return;
-  holding = false; clearTimeout(reTimer);
+  holding = false; cancel(reTimer);
   knockP = P;
   aimBurst(P);
   dustMat.uniforms.uImpact.value.set(P[0], P[1]);
@@ -1864,11 +1888,11 @@ function typeSay() {
     if (knock3 || mode !== 'intro') return;
     sp.textContent = SAY.slice(0, ++i);
     // If no knock within 3s after typing finishes, auto-crack from the ✻ speck
-    sayTimer = i < SAY.length ? setTimeout(step, beat(SAY[i - 1], 380, 52, 52)) : setTimeout(() => knockThird(null), 3200);
+    sayTimer = i < SAY.length ? later(step, beat(SAY[i - 1], 380, 52, 52)) : later(() => knockThird(null), 3200);
   };
-  sayTimer = setTimeout(step, 260);
+  sayTimer = later(step, 260);
 }
-function hideSay() { clearTimeout(sayTimer); sayEl.classList.remove('on'); }
+function hideSay() { cancel(sayTimer); sayEl.classList.remove('on'); }
 // Default knock target is the remaining speck of ✻ (for auto-crack or Enter key)
 function speckP() { v3.copy(rimPoint()).project(camera); return [v3.x * W / 2, v3.y * H / 2]; }
 function knockThird(P, live = true) {
@@ -1988,13 +2012,24 @@ function disposePane() { if (!pane) return; pane.mesh.geometry.dispose(); pane.m
 // ———————————————— Audio (off by default; button placed at bottom center on entry to prompt enabling sound) ————————————————
 let ac = null, sndOn = false, snd = null, fxBus = null, outG = null, sufT = 0, frameDt = 1 / 60;
 const buf = {};
+// One-shots share a limiter so a boom stacked on a shatter never clips
+function newFxBus() {
+  fxBus = ac.createDynamicsCompressor(); fxBus.threshold.value = -8; fxBus.knee.value = 4; fxBus.ratio.value = 10; fxBus.attack.value = .002; fxBus.release.value = .15;
+  fxBus.connect(outG);
+}
+// Skipping with sound on: cut the intro's sounds and the one-shots still ringing (old limiter unplugged), sound stays on for the grid
+function hush() {
+  if (!ac) return;
+  if (snd) snd.stop(true);
+  const old = fxBus, g = ac.createGain();
+  old.disconnect(); old.connect(g).connect(outG); g.gain.setTargetAtTime(0, ac.currentTime, .015); setTimeout(() => g.disconnect(), 200);
+  newFxBus();
+}
 function initAudio() {
   ac = new (window.AudioContext || window.webkitAudioContext)();
   // Everything goes out through one gain, so muting silences beds, one-shots and notes already scheduled alike
   outG = ac.createGain(); outG.connect(ac.destination);
-  // One-shots share a limiter so a boom stacked on a shatter never clips
-  fxBus = ac.createDynamicsCompressor(); fxBus.threshold.value = -8; fxBus.knee.value = 4; fxBus.ratio.value = 10; fxBus.attack.value = .002; fxBus.release.value = .15;
-  fxBus.connect(outG);
+  newFxBus();
   try {
     const mk = makeSfx(ac);
     buf.crack = mk.crack();
@@ -2035,8 +2070,17 @@ sndBtn.addEventListener('click', async () => {
     // Once faded out, suspend the whole context: no CPU, nothing left ringing
     sufT = setTimeout(() => { if (!sndOn) ac.suspend().catch(() => {}); }, 300);
   }
+  // Before the first knock the big centered button could pass for the thing to knock: once sound is on it moves to the corner
+  // and a line on the terminal (part of the canvas, so tapping it knocks) says to knock the screen
+  if (sndOn && sndBtn.classList.contains('lead')) { sndBtn.classList.remove('lead'); term.sndMsg = true; if (mode === 'start') drawTerm(); }
+  else if (!sndOn && term.sndMsg) { term.sndMsg = false; if (mode === 'start') drawTerm(); }
   sndLabel();
   sndBtn.setAttribute('aria-pressed', String(sndOn));
+});
+// A hidden page holds still: the audio clock and the story timers pause (frames stop by themselves), and the frame clock restarts on return
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { pauseTimers(); if (ac && sndOn) { clearTimeout(sufT); ac.suspend().catch(() => {}); } }
+  else { resumeTimers(); last = performance.now(); if (ac && sndOn) ac.resume().catch(() => {}); }
 });
 
 // ———————————————— Interaction ————————————————
@@ -2056,6 +2100,13 @@ function startExit(i, url) {
 }
 function activate(i) {
   if (mode !== 'steady') return;
+  // Reduced motion: no tile bursting toward the lens, just a short fade in the tile's colour, then go
+  if (REDUCE) {
+    mode = 'leave'; hover = -1;
+    fade.style.background = SITES[i][2]; fade.style.opacity = '1';
+    setTimeout(() => { location.href = links[i].href; }, 240);
+    return;
+  }
   startExit(i, links[i].href);
 }
 
@@ -2065,7 +2116,11 @@ if (renderer) {
     a.addEventListener('mouseleave', () => setHover(-1));
     a.addEventListener('focus', () => setHover(i));
     a.addEventListener('blur', () => setHover(-1));
-    a.addEventListener('click', e => { e.preventDefault(); activate(i); });
+    // Plain clicks play the exit; Cmd/Ctrl/Shift/Alt clicks (new tab, new window, download) are left to the browser
+    a.addEventListener('click', e => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+      e.preventDefault(); activate(i);
+    });
   });
   // Only the primary pointer's main button knocks: a second finger or a right click does nothing
   termCanvas.addEventListener('pointerdown', e => { if (e.isPrimary && e.button === 0) crack(e.clientX, e.clientY); });
@@ -2076,7 +2131,7 @@ if (renderer) {
   });
   skipBtn.addEventListener('click', skipIntro);
   addEventListener('pointermove', e => {
-    if (mode !== 'steady') return;
+    if (mode !== 'steady' || REDUCE) return;
     if (e.pointerType === 'mouse' || e.buttons) { tiltT.x = (e.clientY / H - .5) * .26; tiltT.y = (e.clientX / W - .5) * .34; }
   }, { passive: true });
   addEventListener('pointerup', e => { if (e.pointerType !== 'mouse') tiltT.x = tiltT.y = 0; });
@@ -2104,9 +2159,9 @@ if (renderer) {
     uiShown(false); hover = -1;
     mode = 'start';
     Object.assign(term, { typed: Q.length, think: -1, rt: RT.length, re: 0, hint: true, cursor: true });
-    sizeTerm(); drawTerm(); termCanvas.classList.remove('gone'); skipBtn.hidden = false;
+    sizeTerm(); drawTerm(); termCanvas.classList.remove('gone'); skipBtn.hidden = false; say(TEXT.ui.live.start);
   });
-  addEventListener('pageshow', e => { if (e.persisted && mode === 'exit') { fade.style.opacity = '0'; mode = 'steady'; } });
+  addEventListener('pageshow', e => { if (e.persisted && (mode === 'exit' || mode === 'leave')) { fade.style.opacity = '0'; mode = 'steady'; } });
   addEventListener('resize', () => {
     W = innerWidth; H = innerHeight; D = camDist();
     camera.aspect = W / H; camera.updateProjectionMatrix();
@@ -2207,7 +2262,7 @@ if (renderer) {
   renderFrame();
   const debug = qs.has('fast') || qs.has('tier') || freezeAt >= 0;
   const toGrid = () => imgReady.then(() => enterSteady(false));
-  const toIntro = () => { sndBtn.classList.add('lead'); sndLabel(); skipBtn.hidden = false; startTyping(qs.has('fast')); };
+  const toIntro = () => { sndBtn.classList.add('lead'); sndLabel(); skipBtn.hidden = false; startTyping(qs.has('fast')); say(TEXT.ui.live.start); };
   if (REDUCE || qs.has('steady') || (!debug && seenBefore())) toGrid();
   else if (!probeTier().skip) toIntro();
   else if (tier.forced) toGrid();

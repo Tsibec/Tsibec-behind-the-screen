@@ -47,6 +47,9 @@ const TEXTS = {
     // Page chrome outside the canvas. other: the language button, which switches to the other language.
     ui: { html: 'en', title: 'Behind the Screen', brand: 'Behind the Screen', skip: 'Skip', again: 'Knock again', grid: 'Nine links',
       other: ['zh', '中文'], sndW: '116px',
+      // Read out by screen readers as the intro moves on (the canvas itself is hidden from them)
+      live: { start: 'Press Enter to knock, or Escape to skip to the nine links.', intro: 'The screen cracked. Press Enter to knock again, or Escape to skip.',
+        third: 'Time has stopped. Press Enter for one more knock.', grid: 'Nine links. Numbers 1 to 9 open one, arrow keys move between them.' },
       sr: "Claude, in guide mode. You ask: Heard there's something behind the screen? Claude: Yep. Nine sites, all right back here. Give it a knock." },
   },
   zh: {
@@ -62,6 +65,8 @@ const TEXTS = {
       '挑一个，点它就敲开<small>代码是小克、哈基米和鸡屁踢陪着一起写的</small>'],
     ui: { html: 'zh-CN', title: '屏幕后面', brand: '屏幕后面', skip: '跳过', again: '再敲一次', grid: '九个入口',
       other: ['en', 'EN'], sndW: '98px',
+      live: { start: '按回车敲屏幕，按 Esc 直接看九个入口。', intro: '屏幕裂了。按回车再敲一下，按 Esc 跳过。',
+        third: '时间停住了。按回车再敲最后一下。', grid: '九个入口。按 1 到 9 直接打开，方向键在入口之间移动。' },
       sr: '小克 Claude，带路模式。你问：听说屏幕后面还有东西？小克：有。这个页面的主人做的九样东西，全在这后面。敲一下试试。' },
   },
 };

@@ -20,6 +20,8 @@ export function createSound(ac, out, real = (a, d) => d) {
   const osc = (type, f) => { const o = ac.createOscillator(); o.type = type; o.frequency.value = f; o.start(); return o; };
   const comp = ac.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 3.5;
   const master = gain(.85); comp.connect(master).connect(out);
+  // One-shots go through their own bus so a hard stop (skip) can cut ones already scheduled ahead: the old bus fades out and is unplugged
+  let osb = gain(1); osb.connect(comp);
   // Bus hard-cut on warp stop
   const bed = gain(1); bed.connect(comp);
   // Water: low-passed noise with slowly modulated cutoff
@@ -59,23 +61,23 @@ export function createSound(ac, out, real = (a, d) => d) {
     const s = ac.createBufferSource(); s.buffer = nb; s.loopStart = Math.random();
     const b = filt(type, f, q), g = gain(0), p = ac.createStereoPanner(); p.pan.value = pan;
     g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(v, t0 + Math.min(.012, dur * .2)); g.gain.exponentialRampToValueAtTime(.0001, t0 + dur);
-    s.connect(b).connect(g).connect(p).connect(comp); s.start(t0, Math.random() * 1.5); s.stop(t0 + dur + .05);
+    s.connect(b).connect(g).connect(p).connect(osb); s.start(t0, Math.random() * 1.5); s.stop(t0 + dur + .05);
   };
   const blip = (t0, f, v) => {
     const o = ac.createOscillator(), g = gain(0); o.frequency.setValueAtTime(f, t0); o.frequency.exponentialRampToValueAtTime(f * 1.9, t0 + .07);
     g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(v, t0 + .008); g.gain.exponentialRampToValueAtTime(.0001, t0 + .09);
-    o.connect(g).connect(comp); o.start(t0); o.stop(t0 + .12);
+    o.connect(g).connect(osb); o.start(t0); o.stop(t0 + .12);
   };
   // Glassy ping: a soft sine with a faint overtone, panned, for each shard as it turns into a fish
   const ping = (t0, f, v, pan) => {
-    const g = gain(0), p = ac.createStereoPanner(); p.pan.value = pan; g.connect(p).connect(comp);
+    const g = gain(0), p = ac.createStereoPanner(); p.pan.value = pan; g.connect(p).connect(osb);
     [[1, 1], [2.76, .25]].forEach(([m, a]) => { const o = ac.createOscillator(); o.frequency.value = f * m; o.connect(gain(a)).connect(g); o.start(t0); o.stop(t0 + .4); });
     g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(v, t0 + .006); g.gain.exponentialRampToValueAtTime(.0001, t0 + .3);
   };
   const thump = (t0, f, v, dur) => {
     const o = ac.createOscillator(), g = gain(0); o.frequency.setValueAtTime(f * 1.8, t0); o.frequency.exponentialRampToValueAtTime(f, t0 + .12);
     g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(v, t0 + .01); g.gain.exponentialRampToValueAtTime(.0001, t0 + dur);
-    o.connect(g).connect(comp); o.start(t0); o.stop(t0 + dur + .05);
+    o.connect(g).connect(osb); o.start(t0); o.stop(t0 + dur + .05);
   };
   const ONE = [
     // Dive into the sea: deep thump + splash
@@ -135,7 +137,7 @@ export function createSound(ac, out, real = (a, d) => d) {
       const s = ac.createBufferSource(); s.buffer = nb; const b = filt('bandpass', 900, 1.1), g = gain(0);
       b.frequency.setValueAtTime(900, n); b.frequency.exponentialRampToValueAtTime(6000, n + .32);
       g.gain.setValueAtTime(0, n); g.gain.linearRampToValueAtTime(.34, n + .02); g.gain.exponentialRampToValueAtTime(.0001, n + .55);
-      s.connect(b).connect(g).connect(comp); s.start(n, Math.random() * 1.5); s.stop(n + .6);
+      s.connect(b).connect(g).connect(osb); s.start(n, Math.random() * 1.5); s.stop(n + .6);
       burst(n + .01, .4, 'highpass', 2600, .7, .16);
     }],
     // Third knock: the cracks open in two more beats, each a small glassy tick
@@ -211,10 +213,13 @@ export function createSound(ac, out, real = (a, d) => d) {
       res.gain.cancelScheduledValues(n); res.gain.setValueAtTime(0, n); res.gain.linearRampToValueAtTime(.42, n + .06); res.gain.exponentialRampToValueAtTime(.0001, n + 4.5);
       thump(n, 42, .7, 1.4);
     },
-    stop() {
-      const n = ac.currentTime;
-      // Every bed the intro drives, so skipping mid-way leaves nothing droning (res is the burst's own tail and dies away by itself)
-      [wG, aG, pG, rG, nG, sG, rgG, thG, prG, irG, cuG, holeG, lvG, nwG].forEach(g => { g.gain.cancelScheduledValues(n); g.gain.setTargetAtTime(0, n, .06); });
+    // Every bed the intro drives, so skipping mid-way leaves nothing droning (res is the burst's own tail and dies away by itself).
+    // hard (intro skipped): the burst's tail and one-shots already scheduled stop too, at once
+    stop(hard = false) {
+      const n = ac.currentTime, gs = [wG, aG, pG, rG, nG, sG, rgG, thG, prG, irG, cuG, holeG, lvG, nwG];
+      if (hard) gs.push(res);
+      gs.forEach(g => { g.gain.cancelScheduledValues(n); g.gain.setTargetAtTime(0, n, hard ? .015 : .06); });
+      if (hard) { const o = osb; o.gain.setTargetAtTime(0, n, .015); setTimeout(() => o.disconnect(), 200); osb = gain(1); osb.connect(comp); }
       last = -1;
     },
   };
