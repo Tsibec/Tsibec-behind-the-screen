@@ -1,0 +1,38 @@
+name: Deploy to Cloudflare
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # wrangler.jsonc is not committed; recreate the same config the manual deploy uses.
+      - name: Write wrangler.jsonc
+        run: |
+          cat > wrangler.jsonc <<'JSON'
+          {
+            "name": "tsibec-home",
+            "compatibility_date": "2026-10-06",
+            "observability": { "enabled": true },
+            "assets": { "directory": "site" },
+            "routes": [
+              { "pattern": "tsibec.com", "custom_domain": true },
+              { "pattern": "www.tsibec.com", "custom_domain": true }
+            ]
+          }
+          JSON
+      - name: wrangler deploy (Worker static assets from site/)
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: "4.173.1"
+          command: deploy
