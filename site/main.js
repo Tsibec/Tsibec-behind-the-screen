@@ -1410,19 +1410,22 @@ function bankQ(Pm, P, Pq, dt, bird, pitch = 0) {
 function facePass(t) {
   const w = smooth01((t - 5.84) / .06) * (1 - smooth01((t - 6.12) / .2)), wn = smooth01((t - 8.66) / .08) * (1 - smooth01((t - 9.35) / .2))
     + smooth01((t - 6.18) / .1) * (1 - smooth01((t - 6.6) / .15)) + smooth01((t - 7.25) / .1) * (1 - smooth01((t - 7.75) / .15));
-  if (w <= 0 && wn <= 0) return;
+  // The lead fish, as it comes out of the ring (7.85–8.9) and heads up, turned edge-on to the lens (a thin sliver nobody reads as the
+  // hero): it turns its flank to the camera for that stretch, its heading kept
+  const wl = smooth01((t - 7.85) / .15) * (1 - smooth01((t - 8.85) / .2));
+  if (w <= 0 && wn <= 0 && wl <= 0) return;
   const a = stateArr, [cp, cl] = seaCam(t, orbitPose(ST.DIVE)), cf = nrm3([cl[0] - cp[0], cl[1] - cp[1], cl[2] - cp[2]]);
   shards.forEach((s, i) => {
-    if (s.lead || a[i * 4 + 3] < .5 || a[(3 * N + i) * 4 + 3] > .01) return;
+    if ((s.lead && wl <= 0) || a[i * 4 + 3] < .5 || a[(3 * N + i) * 4 + 3] > .01) return;
     const P = [a[i * 4], a[i * 4 + 1], a[i * 4 + 2]], D = [cp[0] - P[0], cp[1] - P[1], cp[2] - P[2]], dl = Math.hypot(...D), V = D.map(c => c / dl);
     const o = (N + i) * 4, [x, y, z, q3] = [a[o], a[o + 1], a[o + 2], a[o + 3]];
     const X = [1 - 2 * (y * y + z * z), 2 * (x * y + q3 * z), 2 * (x * z - q3 * y)], Yc = [2 * (x * y - q3 * z), 1 - 2 * (x * x + z * z), 2 * (y * z + q3 * x)];
     const n = [2 * (x * z + q3 * y), 2 * (y * z - q3 * x), 1 - 2 * (x * x + y * y)], nv = Math.abs(n[0] * V[0] + n[1] * V[1] + n[2] * V[2]);
-    const k = .7 * Math.max(w, wn * smooth01((s.hl * a[(3 * N + i) * 4] / dl * 1000 - 50) / 50)) * smooth01((.8 - nv) / .4);
+    const k = s.lead ? .8 * wl * smooth01((.9 - nv) / .4) : .7 * Math.max(w, wn * smooth01((s.hl * a[(3 * N + i) * 4] / dl * 1000 - 50) / 50)) * smooth01((.8 - nv) / .4);
     if (k <= 0) return;
     // Outward from the middle of the frame steadies the heading of a fish coming straight at the lens
     const r = [-D[0], -D[1], -D[2]], rc = r[0] * cf[0] + r[1] * cf[1] + r[2] * cf[2], R = [r[0] - cf[0] * rc, r[1] - cf[1] * rc, r[2] - cf[2] * rc], rl = Math.hypot(...R) + 1e-3;
-    const xv = X[0] * V[0] + X[1] * V[1] + X[2] * V[2], F = [0, 1, 2].map(c => X[c] - V[c] * xv + .3 * R[c] / rl);
+    const xv = X[0] * V[0] + X[1] * V[1] + X[2] * V[2], F = [0, 1, 2].map(c => X[c] - V[c] * xv + (s.lead ? 0 : .3 * R[c] / rl));
     const fv = F[0] * V[0] + F[1] * V[1] + F[2] * V[2], Fp = nrm3(F.map((c, j) => c - V[j] * fv));
     let Y = [V[1] * Fp[2] - V[2] * Fp[1], V[2] * Fp[0] - V[0] * Fp[2], V[0] * Fp[1] - V[1] * Fp[0]];
     if (Y[0] * Yc[0] + Y[1] * Yc[1] + Y[2] * Yc[2] < 0) Y = Y.map(c => -c);
