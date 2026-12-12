@@ -84,7 +84,7 @@ const TILES = {
     ['Desktop Companion', 'Swift macOS desk pet that watches AI quota limits, ready to download', GH + 'desk-pet'],
     ['Quota Tools', 'Start Claude & Codex usage windows on your own schedule, plus a usage log', GH + 'quota-tools'],
     ['My AI Setup', 'The rules, hooks and skills I give Claude Code, ready to copy', GH + 'ai-setup'],
-    ['Dopamine Schedule', 'Timetable & spaced-repetition study app with WebGL showcase', GH + 'dopamine-schedule'],
+    ['Dopamine Schedule', 'Timetable & spaced-repetition study app with WebGL showcase, live demo', 'https://schedule.tsibec.com/en/'],
     ['Make your own', 'Fork it on GitHub and put your nine links here', GH + 'behind-the-screen'],
   ],
   zh: [
