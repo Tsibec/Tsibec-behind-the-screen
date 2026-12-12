@@ -1802,9 +1802,10 @@ const PANE_FS = `
 uniform sampler2D uImg; uniform float uT, uB; uniform vec2 uP;
 varying vec2 vUv, vP; varying float vE, vB, vS, vK; varying vec4 vV; varying vec2 vVK;
 // One crack seen as a slit of light: tier 0 main crack, 1 other spoke, 2 ring; e = pixel distance to it, d = distance from the impact
+// Speeds (px/s) let a main crack take about 0.2 s to reach the screen edge on a phone, so it is seen running out, not standing there whole in one frame
 vec3 slit(float tier, float e, float d, float pr){
   if (tier > 2.5) return vec3(0.);
-  float t0 = tier < .5 ? 0. : tier < 1.5 ? .07 : .13, sp = tier < .5 ? 5200. : tier < 1.5 ? 3400. : 2800.;
+  float t0 = tier < .5 ? 0. : tier < 1.5 ? .07 : .13, sp = tier < .5 ? 2600. : tier < 1.5 ? 2400. : 2200.;
   float kk = smoothstep(0., .025, uT - t0 - d / sp), near = exp(-d / (tier < .5 ? 520. : 260.));
   float w = .35 + (tier < .5 ? 2.4 : 1.3) * near * (1. + .6 * pr);
   float amp = (tier < .5 ? 1.5 : tier < 1.5 ? .6 : .32) * (.1 + .9 * near), hal = 2. + (tier < .5 ? 5. : 2.5) * near * (1. + pr);
