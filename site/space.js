@@ -256,7 +256,7 @@ export function createSpace(scene, W, DPR) {
   g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
   const Un = {
     uInvProj: { value: new THREE.Matrix4() }, uCamMat: { value: new THREE.Matrix4() }, uRes: { value: new THREE.Vector2(1, 1) },
-    uK: { value: 0 }, uTilt: { value: 0 }, uThin: { value: 0 }, uTw: { value: 1 }, uTwK: { value: 0 }, uAlt: { value: A0 }, uA0: { value: A0 }, uPix: { value: .001 }, uStars: { value: 1 }, uSunI: { value: 1 }, uMWk: { value: 1 },
+    uK: { value: 0 }, uTilt: { value: 0 }, uThin: { value: 0 }, uTw: { value: 1 }, uTwK: { value: 0 }, uAlt: { value: A0 }, uA0: { value: A0 }, uPix: { value: .001 }, uStars: { value: 1 }, uSunI: { value: 1 }, uSunH: { value: 0 }, uMWk: { value: 1 },
     uWarp: { value: 0 }, uWS: { value: 0 }, uBHon: { value: 0 }, uTau: { value: 0 }, uSpin: { value: 1 }, uHole: { value: 0 }, uCool: { value: 0 }, uSparse: { value: 0 }, uRing: { value: 0 }, uRingX: { value: 0 }, uLz: { value: new THREE.Vector3() }, uE: { value: 0 }, uSw: { value: -1.6 }, uDh: { value: .1 }, uFl: { value: 0 }, uG: { value: 0 }, uMoon: { value: new THREE.Vector4(0, 0, 0, 0) },
     uNeb: { value: 0 }, uNZ: { value: 0 }, uSt: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] }, uGal: { value: 0 }, uGS: { value: 1 }, uGY: { value: 0 }, uNF: { value: 0 }, uNO: { value: 0 },
     uSun: { value: SUNA.clone() }, uMW: { value: new THREE.Vector3(.42, .78, -.46).normalize() },
@@ -305,6 +305,9 @@ export function createSpace(scene, W, DPR) {
       // Sun dims as ✻ ignites (absorbing its light); stars stretch into warp streaks; after hard stop stars fade back sparsely, then reach full brightness as the black hole swells
       // Sun flares as it breaks over the limb, then dims as ✻ ignites (absorbing its light)
       Un.uSunI.value = (1 + 1.1 * ss((t - U.SUNUP) / .05) * (1 - ss((t - U.SUNUP - .06) / .2))) * (1 - ss((t - U.IGN0 - .08) / .32));
+      // Rising off the cloud sea the sky's big sun gives way to space's tiny disk, which the birds at ✻'s heart kept hiding and uncovering (a blink at 16.0–16.13);
+      // a soft glow around it fades out slowly instead, and only the rising limb finally covers it
+      Un.uSunH.value = .8 * ss((t - U.RISE0 - .15) / .35) * (1 - ss((t - U.LIMB0 - .05) / .4));
       Un.uTilt.value = on ? limbTilt(t) : 0;
       // Planet look (15.9–16.85 s): uSw is where the light ends, in horizon distances ahead (−1.6 all lit … 1.2 all dark); dusk runs out from the camera as the limb hides the sun,
       // sunrise runs back in from the horizon over 0.3 s; one double lightning flash in the storm at 16.3 s

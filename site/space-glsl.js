@@ -2,7 +2,7 @@
 // Earth is a unit sphere (R = 1), uAlt is camera altitude above cloud tops (in Earth radii); the sphere surface represents cloud tops
 export const SPACE_FS = `
 uniform mat4 uInvProj; uniform mat4 uCamMat; uniform vec2 uRes;
-uniform float uK, uTilt, uThin, uTw, uTwK, uAlt, uA0, uPix, uStars, uSunI, uMWk, uWarp, uWS, uBHon, uTau, uSpin, uHole, uCool, uSparse, uRing, uRingX, uE, uSw, uDh, uFl, uG, uNeb, uNZ, uGal, uGS, uGY, uNF, uNO;
+uniform float uK, uTilt, uThin, uTw, uTwK, uAlt, uA0, uPix, uStars, uSunI, uSunH, uMWk, uWarp, uWS, uBHon, uTau, uSpin, uHole, uCool, uSparse, uRing, uRingX, uE, uSw, uDh, uFl, uG, uNeb, uNZ, uGal, uGS, uGY, uNF, uNO;
 uniform vec3 uLz;
 float gThin = 0.;   // set only round the hush's bent stars, for a sparse scatter there
 uniform vec3 uSun, uMW, uBHc; uniform mat3 uBHm; uniform vec4 uMoon, uSt[3];
@@ -239,6 +239,7 @@ void main(){
     float sd = length(cross(rd, S));
     vec3 sunC = mix(vec3(1., .93, .85), vec3(1., .6, .32), min(up, 1.));
     col += step(0., mu) * sunC * (smoothstep(.0072, .0058, sd) * 9. + exp(-sd * 70.) * .7 + exp(-sd * 10.) * .1 * (1. + 2. * min(up, 1.))) * uSunI;
+    col += step(0., mu) * sunC * exp(-sd * 28.) * uSunH;   // Soft glow carrying the sky's sun into space until the limb takes it (uSunH)
     col += (stars(rl) + milky(rl)) * uStars * smoothstep(.3, .03, up) * (1. - min(od * 3., 1.) * (1. - up));
   }
   // Photon ring: a hair-thin white-gold line hugging the shadow (rays grazing the critical impact parameter 3√3), lit as the pull-back starts so it is the first thing seen closing in from the frame edges
