@@ -130,14 +130,14 @@ void main(){
   vec3 S = normalize(uSun), col = vec3(0.);
   float mu = dot(rd, S), a = uAlt, up = 0., od = 0.;
   bool earth = false;
-  // Earth: shrinks to a speck once warp starts (huge uAlt), skip shading beyond threshold
-  if (a < 30.) {
+  // Earth: shrinks to a speck once warp starts (huge uAlt); shaded until it is under half a pixel across (a hard cut at a = 30 dropped a 45 px globe in one frame)
+  if (a < 30. || (1. + a) * uPix < 2.) {
     // Earth's frame pitched by uTilt about the horizontal axis across the sun's azimuth (limb rises toward the sun); sun disk and stars stay in world frame
     vec3 fh = normalize(vec3(S.x, 0., S.z));
     float ct = cos(uTilt), st = sin(uTilt), fa = dot(rd, fh), fs = dot(S, fh);
     vec3 re = rd + fh * (fa * ct + rd.y * st - fa) + vec3(0., rd.y * ct - fa * st - rd.y, 0.);
     vec3 SE = S + fh * (fs * ct + S.y * st - fs) + vec3(0., S.y * ct - fs * st - S.y, 0.);
-    float by = (1. + a) * re.y, disc = by * by - a * (2. + a), tHit = disc > 0. && re.y < 0. ? -by - sqrt(disc) : -1.;
+    float by = (1. + a) * re.y, rh = (1. + a) * length(re.xz), disc = 1. - rh * rh, tHit = disc > 0. && re.y < 0. ? -by - sqrt(disc) : -1.;
     float hT = re.y < 0. ? max((1. + a) * sqrt(1. - re.y * re.y) - 1., 0.) : a;   // Minimum ray altitude (tangent height)
     up = exp(-(a - uA0) / 1.6e-3);                                               // Remaining atmosphere overhead (1 at start)
     // Looking level, the ray grazes the most air: ease from that horizon value to the overhead value up as the ray tilts up (a hard switch at re.y = 0 drew a straight seam across the sky)
