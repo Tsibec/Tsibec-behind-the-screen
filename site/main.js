@@ -521,8 +521,11 @@ void main(){
       // The same goes for the column of new birds climbing at eye level right after the breach, held on into the regroup so the sheen never flares between them
       float sk = max(smoothstep(11.72, 11.86, uCk.x) * (1. - smoothstep(12.26, 12.35, uCk.x)),
         .85 * smoothstep(10.78, 10.92, uCk.x) * (1. - smoothstep(11.8, 11.9, uCk.x))) * step(.001, uWing);
-      fc = col * .05 + env * F * .12 + (Lc * pow(rl, 160.) * 3.
-        + SUNC * uGlow * pow(max(dot(-V, uSunA), 0.), 4.) * pow(1. - ndv, 6.) * 1.6 * (1. - .95 * sk)) * (1. - .9 * uIn * (1. - min(uTear * 3., 1.)));
+      // Even dimmed, the sky mirrored in the glass and the sheen (both far brighter than the glow behind) left the near birds
+      // crossing the lens as pale grey sticks (11.5–11.9), so in this window they go fully: dark birds, a glint, a gold rim
+      float sd = 1. - min(sk / .85, 1.);
+      fc = (col * .05 + env * F * .12) * sd + (Lc * pow(rl, 160.) * 3.
+        + SUNC * uGlow * pow(max(dot(-V, uSunA), 0.), 4.) * pow(1. - ndv, 6.) * 1.6 * sd) * (1. - .9 * uIn * (1. - min(uTear * 3., 1.)));
       // Backlit feather edges: light comes through the thin outline in gold when the bird is between camera and sun.
       // Only birds big enough on screen (radius > ~10 px) get it, so distant ones stay dark silhouettes
       float px = 1. / max(fwidth(vEF.x), 1e-5), eR = vEF.y < 1.5 ? max(vEF.x, 0.) * px : 99.;
