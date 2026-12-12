@@ -44,7 +44,8 @@ export const look = (p, el) => [p[0] + HDIR.x * 1000, p[1] + Math.tan(el) * 1000
 
 // Fish/bird silhouettes: 12 CCW points starting at bottom-left (lower tail tip) to match shard vertices 1-to-1
 export const FISH = [[-1, -.34], [-.66, -.12], [-.3, -.24], [.18, -.27], [.62, -.17], [1, 0], [.62, .21], [.18, .33], [-.3, .25], [-.66, .12], [-1, .34], [-.86, 0]];
-export const BIRD = [[-.62, -.2], [-.36, -.07], [-.22, -1], [.12, -.13], [.33, -.06], [.58, 0], [.33, .06], [.12, .13], [-.22, 1], [-.36, .07], [-.62, .2], [-.48, 0]];
+// Bird: broad wings with a blunt two-point tip (not a dart's needle), swept back from the wrist, a short head and a wedge tail
+export const BIRD = [[-.24, -.12], [-.35, -.9], [-.16, -1], [.1, -.45], [.22, -.07], [.4, 0], [.22, .07], [.1, .45], [-.16, 1], [-.35, .9], [-.24, .12], [-.52, 0]];
 export const FISH_CX = -.55;   // Fish fan center (at the peduncle, visible to the entire silhouette)
 // After entering water, herd shards into a slowly sinking cluster ahead of the camera so they stay in frame
 export const cloudAt = t => { const u = hangT(t) - 3.3; return [0, -430 - 240 * u, -1080 - 155 * u]; };
