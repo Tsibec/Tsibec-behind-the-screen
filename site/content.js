@@ -97,7 +97,7 @@ const TILES = {
     ['做一个你自己的', '去 GitHub 拷一份，换上你自己的九个链接', GH + 'behind-the-screen'],
   ],
 };
-const FLOOD = ['#140b24', '#0a0a0c', '#231f20', '#1e1b18', '#fff3f6', '#0f1a15', '#15171c', '#0d1b3e', '#1f1e1c'];
+const FLOOD = ['#140b24', '#0a0a0c', '#231f20', '#1e1b18', '#dca9b9', '#0f1a15', '#15171c', '#0d1b3e', '#1f1e1c'];
 // [name, line, flood color, url]
 export const SITES = TILES[LANG].map(([name, line, url], i) => [name, line, FLOOD[i], url]);
 
@@ -235,19 +235,22 @@ export const POSTERS = [
     c.fillStyle = '#a89f94'; c.font = `500 21px ${MONO}`; c.fillText('macOS · Swift + Python', 58, 448);
     c.restore();
   },
-  // 5 Desktop Companion: soft pastel card with speech bubble & quota meter
+  // 5 Desktop Companion: speech bubble & quota meter on a mid-rose card (no large near-white areas: the glass bloom washes them out)
   (c, x, y, S) => {
     c.save(); c.translate(x, y);
-    c.fillStyle = '#fff3f6'; c.fillRect(0, 0, S, S);
-    rr(c, 130, 82, 296, 84, 22); c.fillStyle = '#ffffff'; c.fill();
-    c.strokeStyle = '#f4b6c8'; c.lineWidth = 3; c.stroke();
-    c.fillStyle = '#5c2d3d'; c.font = `600 24px ${SANS}`;
-    c.fillText('5h Quota: 24% · Keep going!', 154, 132);
-    c.beginPath(); c.arc(256, 266, 70, 0, TAU); c.fillStyle = '#ffd9e4'; c.fill();
-    c.fillStyle = '#d94873'; c.font = `700 54px ${THIN}`; c.textAlign = 'center';
-    c.fillText('✿', 256, 285);
+    const bg = c.createLinearGradient(0, 0, 0, S); bg.addColorStop(0, '#e8bfcc'); bg.addColorStop(1, '#c98fa3');
+    c.fillStyle = bg; c.fillRect(0, 0, S, S);
+    rr(c, 96, 84, 320, 80, 22); c.fillStyle = '#fbe9ef'; c.fill();
+    c.beginPath(); c.moveTo(232, 162); c.lineTo(256, 186); c.lineTo(276, 162); c.fill();
+    c.fillStyle = '#5c2d3d'; c.textAlign = 'center';
+    let fs = 24; do { c.font = `600 ${fs}px ${SANS}`; } while (c.measureText('5h quota: 24% · keep going!').width > 288 && --fs > 14);
+    c.fillText('5h quota: 24% · keep going!', 256, 132);
+    c.beginPath(); c.arc(256, 262, 64, 0, TAU); c.fillStyle = '#f7d3df'; c.fill();
+    c.fillStyle = '#c23b66'; c.font = `700 52px ${THIN}`; c.fillText('✿', 256, 280);
+    rr(c, 176, 340, 160, 10, 5); c.fillStyle = 'rgba(61,28,39,.25)'; c.fill();
+    rr(c, 176, 340, 160 * .24, 10, 5); c.fillStyle = '#c23b66'; c.fill();
     c.fillStyle = '#3d1c27'; c.font = `700 44px ${SERIF}`; c.fillText('Desktop Pet', 256, 412);
-    c.fillStyle = '#8b5163'; c.font = `500 20px ${MONO}`; c.fillText('Swift · CoreAnimation · macOS', 256, 456);
+    c.fillStyle = '#5e2f40'; c.font = `500 20px ${MONO}`; c.fillText('Swift · CoreAnimation · macOS', 256, 456);
     c.restore();
   },
   // 6 Quota Tools: two usage meters and the warmup schedule
