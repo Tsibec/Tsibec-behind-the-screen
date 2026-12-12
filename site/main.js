@@ -1364,10 +1364,10 @@ function facePass(t) {
 function skimPass(t) {
   if (t <= SKIM[0] || t >= SKIM[1]) return;
   const a = stateArr;
-  // 11.65–12.1 the birds pull up over the lens and climb away almost straight along the line of sight, and the nose-up flare only
+  // 11.15–12.1 the birds rush the lens head-on, then pull up over it and climb away almost straight along the line of sight, and the nose-up flare only
   // lines them up with it more, so about half of the near ones were edge-on blades (a thorny tangle across the top of the frame,
   // worst on a wide screen). Part of the way, each turns its wings to face the camera, nose along its motion on screen
-  const cp = seaCam(t, null)[0], rk = .7 * smooth01((t - 11.62) / .12) * (1 - smooth01((t - 11.95) / .2));
+  const cp = seaCam(t, null)[0], rk = (.35 + .35 * smooth01((t - 11.42) / .18)) * smooth01((t - 11.12) / .15) * (1 - smooth01((t - 11.95) / .2));
   for (const k of skimmers) {
     if (t <= k.ts[0]) continue;
     const wq = smooth01((t - k.ts[0]) / .12) * (1 - smooth01((t - SKIM[1] + .25) / .25));
