@@ -450,6 +450,16 @@ export function buildBubbles(shards, P, simAt, rng, fish, trail = []) {
         add(LEAD_Q[0] + Math.cos(a) * s.hl * .15, YS + 2, LEAD_Q[2] + Math.sin(a) * s.hl * .15, st + .02 + .14 * rng(),
           vb[0] * .7 + Math.cos(a) * sp, up, vb[2] * .7 + Math.sin(a) * sp, 1.5 + 3 * rng(), .9 + .5 * rng(), 1.3, 1);
       }
+      // Water peeling off the body as it pulls clear: a curtain of drops shed from the waterline over the whole exit, rising a little
+      // slower than the fish so they trail under it like a torn sheet (own random stream, so every other draw keeps its number)
+      let sd = 0x9e3779b9;
+      const r2 = () => ((sd = Math.imul(sd ^ (sd >>> 15), 0x2c1b3c6d) >>> 0) / 4294967296);
+      for (let k = 0; k < 220; k++) {
+        const a = r2() * TAU, rr = s.hl * (.08 + .3 * Math.sqrt(r2())), sp = 15 + 55 * r2(), u = r2();
+        add(LEAD_Q[0] + Math.cos(a) * rr, YS + 2, LEAD_Q[2] + Math.sin(a) * rr, st - .02 + .16 * u,
+          vb[0] * (.6 + .3 * r2()) + Math.cos(a) * sp, LEAD_V[1] * (.25 + .8 * r2()) * (1 - .4 * u), vb[2] * (.6 + .3 * r2()) + Math.sin(a) * sp,
+          2 + 4.5 * r2() * r2(), .7 + .5 * r2(), 1.3, 1);
+      }
       F.push(LEAD_Q[0], LEAD_Q[2], st, s.hl * .9);
       return;
     }
