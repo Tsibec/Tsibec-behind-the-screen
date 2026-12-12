@@ -1897,7 +1897,12 @@ function hideSay() { cancel(sayTimer); sayEl.classList.remove('on'); }
 function speckP() { v3.copy(rimPoint()).project(camera); return [v3.x * W / 2, v3.y * H / 2]; }
 function knockThird(P, live = true) {
   if (mode !== 'intro' || knock3 || holding || tIntro < SPU.FREEZE) return;
-  knock3 = P || speckP(); wait3 = false;
+  // A tap far from ✻ (say, on the line of text at the bottom) still cracks the glass, but from a point pulled in toward ✻ so the cracks and the burst stay together
+  const S = speckP(), R = .3 * Math.min(W, H);
+  if (P) { const d = Math.hypot(P[0] - S[0], P[1] - S[1]); if (d > R) P = [S[0] + (P[0] - S[0]) * R / d, S[1] + (P[1] - S[1]) * R / d]; }
+  knock3 = P || S; wait3 = false;
+  // Time froze at FREEZE but the glass only starts to crack at WAIT: a knock that lands in between skips ahead (the frame is identical), so the crack answers at once
+  if (live && tIntro < SPU.WAIT) { simT += simAt(SPU.WAIT) - simAt(tIntro); tIntro = SPU.WAIT; }
   hideSay();
   buildPane(knock3);
   if (live) { play('crack', 1); vibrate(40); }
