@@ -316,11 +316,16 @@ function leadAt(s, t, o) {
   // Stays upright at the top of the leap, leaning a little toward the sun, so we look up at its back and the spread wings curve
   const up = ss((tf - LEAD_T + .15) / .1) * (1 - ss((tf - LEAD_F - .05) / .3));
   dir = [dir[0] + 7 * up * HDIR.x, dir[1] + 14 * up, dir[2] + 7 * up * HDIR.z];
+  // Climbing straight up away from the lens it would be seen end-on, a shapeless lump; it leans across the frame
+  // for that stretch so its profile shows, straightening before the breach
+  const dl = Math.hypot(...dir) * -.6 * ss((tf - 8.8) / .15) * (1 - ss((tf - 9.28) / .2));
+  dir = [dir[0] + LAT[0] * dl, dir[1], dir[2] + LAT[2] * dl];
   // Fins open into wings on real time, while the world around it hangs; body plane keeps facing the lens through the change
   const bird = ss((t - T.SLOW0 + .01) / .27);
-  // Fish: back turns from up to sideways as it heads for the surface, so its flank faces the lens. Bird: same plane (wings along the side axis),
+  // Fish: back turns from up to sideways as it turns to climb (done before the climb steepens, or the roll is undefined
+  // with heading and up both vertical and the body tumbles), so its flank faces the lens. Bird: same plane (wings along the side axis),
   // tipping flat only once it flies off. Both bases match at the morph, so the shape changes without the body turning
-  const k = ss((tf - 8.8) / .6), fl = ss((tf - LEAD_F) / .4);
+  const k = ss((tf - 8.5) / .4), fl = ss((tf - LEAD_F) / .4);
   const qf = headQ(dir, [LAT[0] * k, 1 - k, LAT[2] * k], 0), qb = headQ(dir, [HDIR.x * (1 - fl), fl, HDIR.z * (1 - fl)], 1);
   o.q = qSlerp(qf, qb, bird);
   o.bird = bird; o.swim = .5 * (1 - ss((tf - LEAD_T + .1) / .15));
