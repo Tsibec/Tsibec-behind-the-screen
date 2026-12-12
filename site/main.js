@@ -1336,6 +1336,31 @@ function bankQ(Pm, P, Pq, dt, bird, pitch = 0) {
   }
   return headQ(v, U, bird);
 }
+// The dart (5.85–6.3): the new fish burst out past the lens, most of the near ones swimming straight at it or seen from above, so
+// for a moment the shoal read as a clump of blue crystal spikes. Part of the way, each turns its flank to the lens, nose along its
+// motion on screen (outward past the frame edge), dorsal side kept up
+function facePass(t) {
+  const w = smooth01((t - 5.84) / .06) * (1 - smooth01((t - 6.12) / .2));
+  if (w <= 0) return;
+  const a = stateArr, [cp, cl] = seaCam(t, orbitPose(ST.DIVE)), cf = nrm3([cl[0] - cp[0], cl[1] - cp[1], cl[2] - cp[2]]);
+  shards.forEach((s, i) => {
+    if (s.lead || a[i * 4 + 3] < .5 || a[(3 * N + i) * 4 + 3] > .01) return;
+    const P = [a[i * 4], a[i * 4 + 1], a[i * 4 + 2]], D = [cp[0] - P[0], cp[1] - P[1], cp[2] - P[2]], dl = Math.hypot(...D), V = D.map(c => c / dl);
+    const o = (N + i) * 4, [x, y, z, q3] = [a[o], a[o + 1], a[o + 2], a[o + 3]];
+    const X = [1 - 2 * (y * y + z * z), 2 * (x * y + q3 * z), 2 * (x * z - q3 * y)], Yc = [2 * (x * y - q3 * z), 1 - 2 * (x * x + z * z), 2 * (y * z + q3 * x)];
+    const n = [2 * (x * z + q3 * y), 2 * (y * z - q3 * x), 1 - 2 * (x * x + y * y)], nv = Math.abs(n[0] * V[0] + n[1] * V[1] + n[2] * V[2]);
+    const k = .7 * w * smooth01((.8 - nv) / .4);
+    if (k <= 0) return;
+    // Outward from the middle of the frame steadies the heading of a fish coming straight at the lens
+    const r = [-D[0], -D[1], -D[2]], rc = r[0] * cf[0] + r[1] * cf[1] + r[2] * cf[2], R = [r[0] - cf[0] * rc, r[1] - cf[1] * rc, r[2] - cf[2] * rc], rl = Math.hypot(...R) + 1e-3;
+    const xv = X[0] * V[0] + X[1] * V[1] + X[2] * V[2], F = [0, 1, 2].map(c => X[c] - V[c] * xv + .3 * R[c] / rl);
+    const fv = F[0] * V[0] + F[1] * V[1] + F[2] * V[2], Fp = nrm3(F.map((c, j) => c - V[j] * fv));
+    let Y = [V[1] * Fp[2] - V[2] * Fp[1], V[2] * Fp[0] - V[0] * Fp[2], V[0] * Fp[1] - V[1] * Fp[0]];
+    if (Y[0] * Yc[0] + Y[1] * Yc[1] + Y[2] * Yc[2] < 0) Y = Y.map(c => -c);
+    const q = qSlerp([x, y, z, q3], headQ(Fp, Y, 0), k);
+    a[o] = q[0]; a[o + 1] = q[1]; a[o + 2] = q[2]; a[o + 3] = q[3];
+  });
+}
 function skimPass(t) {
   if (t <= SKIM[0] || t >= SKIM[1]) return;
   const a = stateArr;
@@ -1578,6 +1603,7 @@ function updateShards(t) {
     writeFx(i, m > 0 ? fl + (po.swim - fl) * po.j : 0, m > 0 ? po.ph : 0, m > 0 ? po.flap * po.j : 0, s.hl);
   }
   gustPass(t);
+  facePass(t);
   wingPass(t);
   skimPass(t);
   stateTex.needsUpdate = true;
