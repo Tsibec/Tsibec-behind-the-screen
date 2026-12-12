@@ -2141,6 +2141,12 @@ if (renderer) {
   termCanvas.addEventListener('pointerdown', e => { if (e.isPrimary && e.button === 0) crack(e.clientX, e.clientY); });
   addEventListener('pointerdown', e => {
     if (!e.isPrimary || e.button !== 0 || mode !== 'intro' || e.target === termCanvas || e.target.closest('button')) return;
+    // While the grid is still casting, a tap on a tile that has already cooled into its poster opens it, instead of doing nothing for a second
+    if (castOn) {
+      const x = e.clientX - W / 2, y = H / 2 - e.clientY, i = tiles.findIndex(T => x >= T.x0 && x <= T.x0 + T.s && y >= T.y0 && y <= T.y0 + T.s);
+      if (i >= 0 && tIntro > castT[i] + .45) { enterSteady(true); activate(i); }
+      return;
+    }
     if (holding) release([e.clientX - W / 2, H / 2 - e.clientY]);
     else knockThird([e.clientX - W / 2, H / 2 - e.clientY]);
   });
