@@ -142,6 +142,11 @@ export const streamBase = () => lay.sb;
 // Camera: base = end-of-sky pose {p, q, fov}; writes {pos, quat, fov}
 // Ascent: climb from sky pose tilting slightly down to reveal Earth → pitch up to ✻ → rotate and jump to black hole at peak warp → approach black hole after hard stop
 export function spaceCam(t, base, out) {
+  // Landscape only: the journey's view is widened as the camera pulls away, so Earth and the Moon stay in frame below ✻ as they do in portrait
+  // (a 4:3 or wider frame is short, and both sank out of the bottom edge). Written back into base so ✻'s warp framing carries on from it, and eased back out
+  // once the warp is under way (Earth is gone by then), so the rest matches the earlier landscape framing; 0 in portrait
+  if (t > U.IGN1 - .1 && t < U.WARP0 + .8) { const kL = Math.min(1, Math.max(0, (lay.asp - .8) / .55)) * ss((t - U.IGN1 + .1) / .45) * (1 - ss((t - U.WARP0 - .1) / .6));
+    if (kL > 0) base.fov = 360 / Math.PI * Math.atan(Math.tan(base.fov * Math.PI / 360) * (1 + .55 * kL)); }
   if (t < U.CUT) {
     // No look-down: ✻ stays face-on in the middle while Earth's limb rises up into frame by itself
     const ry = riseAt(t), dip = 0;
