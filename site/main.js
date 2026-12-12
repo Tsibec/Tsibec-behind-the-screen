@@ -2202,6 +2202,8 @@ if (renderer) {
   setInterval(() => { if (mode === 'steady') $('#spin').textContent = G[gi = (gi + 1) % G.length]; }, 120);
 }
 
+// The refraction map is only read by glass under the water, which is clipped away once the lens is well above the surface:
+// no need to render it there (saves a whole extra scene pass through the sky)
 function renderFrame() {
   const sOn = mode === 'intro' && seaOn;
   sea.on = sOn; voidBg.visible = dustPts.visible = !sOn;
@@ -2212,7 +2214,7 @@ function renderFrame() {
   shardMat.uniforms.uWing.value = sOn && mode === 'intro' ? 1 - smooth01((tIntro - 12.0) / .35) : 0;
   camera.updateMatrixWorld();
   space.frame(camera, renderer, tIntro, sOn);
-  if (sOn && !space.opaque) { const sw = simT - (tIntro - fishW(tIntro)); sea.frame(camera, sw, sw, H, RS); sky.frame(camera, tIntro); if (tIntro < SPU.IGN1 + .2) sea.refract(camera); } else sea.U.uCloudOn.value = 0;
+  if (sOn && !space.opaque) { const sw = simT - (tIntro - fishW(tIntro)); sea.frame(camera, sw, sw, H, RS); sky.frame(camera, tIntro); if (tIntro < SPU.IGN1 + .2 && camera.position.y < sea.U.uYs.value + 170) sea.refract(camera); } else sea.U.uCloudOn.value = 0;
   if (space.opaque) sea.on = false;
   camera.updateMatrixWorld();
   // Project ✻'s 3D position to screen space so the background star tracks and scales as the camera orbits
