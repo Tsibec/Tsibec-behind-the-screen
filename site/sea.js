@@ -376,6 +376,14 @@ export function pieceAt(s, tr, o) {
     }
     // Fins open into wings on the way up, done just before the apex (over .7 of the climb they hung as half-formed chips for most of a second)
     bird = ss((tau - ta * .4) / (ta * .4));
+    // The column climbs toward the sun, straight away from the lens, so level wings were seen edge-on and the column read as a heap
+    // of pale sticks; the birds flare nose-up as they climb, which turns the spread wings toward the lens. Gone by 11.75, before the
+    // sky path takes over at 11.9
+    const fp = .45 * bird * (1 - ss((tr - 11.5) / .25));
+    if (fp > 0) {
+      const X = nrm(dir), xu = X[1], Y = nrm([-X[0] * xu, 1 - X[1] * xu, -X[2] * xu]), c = Math.cos(fp), sn = Math.sin(fp);
+      dir = [X[0] * c + Y[0] * sn, X[1] * c + Y[1] * sn, X[2] * c + Y[2] * sn];
+    }
     o.q = headQ(dir, [0, 1, 0], bird);
     swim = .5 * (1 - bird);
   }
