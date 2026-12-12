@@ -1,0 +1,47 @@
+# 屏幕后面（Behind the Screen）
+
+[English](README.md)
+
+敲一个终端，敲到它碎掉：一段 Three.js 做的旅程，穿过大海、天空和黑洞，最后碎成 3x3 九宫格，每一格是一个能玩的作品。
+
+**在线：**[tsibec.com](https://tsibec.com/)。戴上耳机，然后敲。
+
+![屏幕后面：敲碎终端，穿过海、天、太空和黑洞，铸出九宫格](docs/opening.gif)
+
+**开场是怎么做的：**[tsibec.com/making-of](https://tsibec.com/making-of/)，写了用的提示词、定的规矩和三轮前后对比（英文页）。
+
+## 本地预览
+
+```bash
+python3 tools/serve.py
+```
+
+然后打开服务器打印出来的本地地址。
+
+## 改成你自己的
+
+页面上显示的内容都在 `site/content.js`：每种语言的终端开场台词（`TEXTS`），每种语言的九格名字、一句话介绍和链接（`TILES`，所以同一格可以让中英文访客去不同的页面），金水颜色，还有程序画出来的 512x512 格子海报（`POSTERS`）。
+
+`site/index.html` 里还用普通 HTML 列了一遍九个链接，这样就算动画没跑起来，链接也能点。它们是从英文 `TILES` 抄过来的：改完以后运行 `node tools/sync-links.mjs`（加 `--check` 只比对不改）。
+
+Three.js 场景引擎（`site/main.js`、`site/sea*.js`、`site/sky*.js`、`site/space*.js`、`site/sound.js`、`site/rays.js`、`site/style.css`）不用动。
+
+## Three.js
+
+`site/vendor/` 里是 Three.js r187（MIT，见 `THREE-LICENSE`）和页面用到的几个附加模块。Three.js 从 r186 起不再发压缩版，所以 `three.module.min.js` 和 `three.core.min.js` 是用 r187 源码、按官方 r185 `utils/build/rollup.config.js` 里的压缩构建步骤（Rollup + `@rollup/plugin-terser`）自己打的。同样的步骤去掉 terser，产出和官方 r187 的 `three.module.js`、`three.core.js` 逐字节相同。
+
+## 分享预览图
+
+`site/og.jpg`（1200x630）是链接预览显示的图；`site/index.html` 里的 Open Graph 和 Twitter 标签指向 `https://tsibec.com/og.jpg`。自己部署时把这些地址改成你的。
+
+## 语言
+
+页面按访客浏览器的语言显示英文或中文。`?lang=en` 或 `?lang=zh` 可以强制，左下角的按钮能切换并记住选择。只想要一种语言的话，在 `site/content.js` 里把 `LANG` 直接设成 `'en'` 或 `'zh'`，不调用 `pickLang()`；再在 `site/main.js` 里删掉切换语言的处理函数和两处 `langBtn.hidden = false`，按钮就一直藏着。
+
+## 声音
+
+音乐和音效都在 `site/sound.js` 里用 Web Audio 现场合成。
+
+## 许可
+
+[MIT](LICENSE)

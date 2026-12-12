@@ -1,10 +1,14 @@
 # Behind the Screen
 
+[中文](README.zh-CN.md)
+
 Knock on a terminal until it breaks: a Three.js trip through sea, sky, and a black hole that shatters into a 3x3 grid of nine interactive projects.
 
 **Live:** [tsibec.com](https://tsibec.com/). Put on headphones and knock.
 
-![Behind the Screen: the terminal breaks open into the sky](site/og.jpg)
+![Behind the Screen: knock, and the terminal breaks into sea, sky, space and a black hole that casts the 3x3 grid](docs/opening.gif)
+
+**How it was made:** [tsibec.com/making-of](https://tsibec.com/making-of/), the prompt, the rules and three before/after rounds behind the opening.
 
 ## Local Preview
 
