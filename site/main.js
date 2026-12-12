@@ -112,13 +112,15 @@ function drawTerm() {
       y += lh + 14;
       const s = RE.slice(0, term.re);
       at('●', x0, y); at(s, x0 + ind, y); curX = x0 + ind + c.measureText(s).width; curY = y;
-      term.reL = [x0, x0 + ind + c.measureText(RE).width, y + lh / 2];
+      term.reL = [x0, x0 + ind + c.measureText(RE).width, y + lh / 2, lh];
     }
   }
   if (term.cursor && curX >= 0) { c.fillStyle = '#D77757'; c.fillRect(curX + 4, curY + lh * .2, Math.round(fs * .55), lh * .6); }
   if (term.hint) {
     c.fillStyle = '#908C83'; c.font = `13px ${MONO}`; c.textAlign = 'center';
     c.fillText(TEXT.hint[HOVER ? 0 : 1], W / 2, H - 58); c.textAlign = 'left';
+    const hw = c.measureText(TEXT.hint[HOVER ? 0 : 1]).width;
+    term.hintL = [W / 2 - hw / 2, W / 2 + hw / 2, H - 58, 18];
   }
   // Once sound is on, the big sound button moves to the corner and this line takes its place on the canvas, so tapping it knocks
   if (term.sndMsg) {
@@ -403,7 +405,16 @@ uniform sampler2D uTerm; uniform sampler2D uAtlas; uniform vec3 uStarW; uniform 
 // the same hairlines and the same fish/shard detail instead of everything getting thicker
 uniform float uPxK;
 float pxW(float x){ return fwidth(x) / uPxK; }
-varying vec3 vN; varying vec3 vW; varying vec2 vUvS; varying vec2 vUvD; varying vec2 vEF; varying vec4 vFx; varying vec2 vHeat; varying float vFish; varying vec3 vCK; uniform vec2 uCk; uniform float uWing;
+// After the first knock the cracks dim where they cross the line asking for a second knock and the hint under it, so both stay
+// readable (rects in screen uv: x0, x1, y center, half height)
+uniform vec4 uTxtA; uniform vec4 uTxtB; uniform vec2 uCk;
+float txtBox(vec4 r){
+  if (r.y <= r.x || uCk.x > .42) return 0.;   // only while the cracked pane holds (gone once it bursts at .4 s)
+  vec2 uv = gl_FragCoord.xy / uRes;
+  float mx = .012, my = r.w * .6;
+  return smoothstep(r.x - mx, r.x, uv.x) * (1. - smoothstep(r.y, r.y + mx, uv.x)) * (1. - smoothstep(r.w, r.w + my, abs(uv.y - r.z)));
+}
+varying vec3 vN; varying vec3 vW; varying vec2 vUvS; varying vec2 vUvD; varying vec2 vEF; varying vec4 vFx; varying vec2 vHeat; varying float vFish; varying vec3 vCK; uniform float uWing;
 varying vec2 vLoc; varying vec3 vAx; varying vec3 vAy;
 vec3 lin(vec3 c){ return pow(c, vec3(2.2)); }
 float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -457,7 +468,8 @@ void main(){
     // The rim light that runs through the panes as they fold into fish (from ~4.5 s; uCk.x is story time) is light caught inside
     // the glass, not a flat neon outline: a thin white-hot edge that flickers along its length and bleeds inward through the pane
     float rk = sea ? smoothstep(4.3, 4.5, uCk.x) : 0.;
-    col += (line * 1.9 + glow * .3) * vFx.y * (sea ? vec3(.2, .74, 1.) : lin(vec3(1., .72, .5))) * (1. - .7 * rk);
+    float tx = uCk.y * max(txtBox(uTxtA), txtBox(uTxtB));
+    col += (line * 1.9 + glow * .3) * vFx.y * (sea ? vec3(.2, .74, 1.) : lin(vec3(1., .72, .5))) * (1. - .7 * rk) * (1. - .96 * tx);
     if (rk > 0. && vFx.y > 0.) {
       float sp = .45 + 1.1 * vnoise(vW.xy * .05 + vW.z * .03);
       col += vFx.y * rk * (vec3(.75, .96, 1.) * (1. - smoothstep(0., .9, e)) * 1.1 * sp + vec3(.2, .74, 1.) * (exp(-e * .2) * .3 + exp(-e * .05) * .05));
@@ -578,6 +590,8 @@ void main(){
   if (sea) col = cloudFog(seaFog(col, vW), vW);
   // Aerial perspective over the cloud sea: far birds fade a little toward the sky behind them
   if (sea && vW.y > uYs) col = mix(col, skyCol(-V), (1. - exp(-length(cameraPosition - vW) / 40000.)) * (1. - uIn));
+  // The pane's cut edges (where the bright crack lines are) also step back behind the second-knock line and the hint
+  if (vEF.y > .5 && uCk.y > 0.) col *= 1. - .9 * uCk.y * max(txtBox(uTxtA), txtBox(uTxtB));
   gl_FragColor = vec4(col, 1.);
 }`;
 
@@ -832,7 +846,7 @@ if (renderer) {
   const blank = new THREE.DataTexture(new Uint8Array([38, 38, 36, 255]), 1, 1); blank.needsUpdate = true;
   stateTex = new THREE.DataTexture(new Float32Array(20), 1, 5, THREE.RGBAFormat, THREE.FloatType); stateTex.needsUpdate = true;
   shardMat = new THREE.ShaderMaterial({
-    uniforms: { ...sea.U, uCk: { value: new THREE.Vector2(0, 0) }, uState: { value: stateTex }, uTerm: { value: blank }, uAtlas: { value: atlasTex }, uStarW: { value: new THREE.Vector3(0, 0, -380) }, uIgnite: { value: 0 }, uSeaOn: { value: 0 }, uWing: { value: 0 }, uPxK: { value: DPR / RS } },
+    uniforms: { ...sea.U, uCk: { value: new THREE.Vector2(0, 0) }, uState: { value: stateTex }, uTerm: { value: blank }, uAtlas: { value: atlasTex }, uStarW: { value: new THREE.Vector3(0, 0, -380) }, uIgnite: { value: 0 }, uSeaOn: { value: 0 }, uWing: { value: 0 }, uPxK: { value: DPR / RS }, uTxtA: { value: new THREE.Vector4(0, 0, 0, 0) }, uTxtB: { value: new THREE.Vector4(0, 0, 0, 0) } },
     vertexShader: SHARD_VS, fragmentShader: SHARD_FS, side: THREE.DoubleSide,
   });
   shardMesh = new THREE.Mesh(new THREE.BufferGeometry(), shardMat); shardMesh.frustumCulled = false; scene.add(shardMesh);
@@ -2227,6 +2241,10 @@ function renderFrame() {
   shardMesh.visible = (sOn && tIntro < SPU.IGN1 + .2) || castOn || mode !== 'intro';
   sparkPts.visible = mode === 'intro' && sparkOn;
   shardMat.uniforms.uSeaOn.value = sOn ? 1 : 0;
+  if (mode === 'intro' && tIntro < 1) {
+    const box = (u, L) => { if (L) u.set(L[0] / W, L[1] / W, 1 - L[2] / H, L[3] * .5 / H); else u.set(0, 0, 0, 0); };
+    box(shardMat.uniforms.uTxtA.value, term.reL); box(shardMat.uniforms.uTxtB.value, term.hint ? term.hintL : null);
+  }
   shardMat.uniforms.uCk.value.set(tIntro, mode === 'intro' ? 1 - smooth01((tIntro - .55) / .4) : 0);
   shardMat.uniforms.uWing.value = sOn && mode === 'intro' ? 1 - smooth01((tIntro - 12.0) / .35) : 0;
   camera.updateMatrixWorld();
