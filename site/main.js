@@ -796,6 +796,8 @@ let drops = [], liqOn = false, sparkOn = false, castOn = false, holding = false,
 let camYaw = 0, camPitch = 0, shockR = 0, shockA = 0, shockAtStar = false;
 // Third knock: wait3 = paused before the black hole; knock3 = impact coords (screen-centered, y up); pane = the fracturing glass layer
 let wait3 = false, knock3 = null, sayAt = -1, sayTimer = 0, pane = null, paneCam = null;
+// The intro's plan is kept (seed, first knock) so a rotation or window resize mid-intro can lay it out again at the new size
+let introSeed = 0, knock1 = [0, 0];
 const orbit = { yaw: 0, ax: 0, ay: 0, az: 0 };
 
 if (renderer) {
@@ -882,7 +884,7 @@ function sizeField() {
 }
 // Resize every render target to the current window size and render scale RS
 function fitGL() {
-  renderer.setPixelRatio(RS); renderer.setSize(W, H, false); composer.setPixelRatio(RS);
+  renderer.setPixelRatio(RS); renderer.setSize(W, H, false); composer.setPixelRatio(RS); composer.setSize(W, H);
   if (shardMat) shardMat.uniforms.uPxK.value = DPR / RS;
   bgMat.uniforms.uRes.value.set(W * RS, H * RS); bgMat.uniforms.uDpr.value = dustMat.uniforms.uDpr.value = RS;
   space.setDpr(RS); sizeField(); sea.resize(W, H, RS); sky.resize(W, H, RS);
@@ -1021,7 +1023,7 @@ function writeFx(i, swim, ph, flap, hl) { const o = (4 * N + i) * 4; stateArr[o]
 const randAxis = rng => { const u = rng() * 2 - 1, th = rng() * TAU, s = Math.sqrt(1 - u * u); return [s * Math.cos(th), s * Math.sin(th), u]; };
 
 function buildIntro(P) {
-  const rng = mulberry32(qs.has('seed') ? +qs.get('seed') : (Math.random() * 1e9) | 0);
+  const rng = mulberry32(introSeed);
   const fr = fracture(P, rng);
   crackInfo = { P, spk: fr.spk, radii: fr.radii, main: [1, 7, 12], R: Math.max(...[[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => Math.hypot(a * W / 2 - P[0], b * H / 2 - P[1]))) };
   shards = fr.map(poly => {
@@ -1894,7 +1896,8 @@ function crack(sx, sy) {
   termTex = new THREE.CanvasTexture(termCanvas);
   termTex.colorSpace = THREE.SRGBColorSpace; termTex.generateMipmaps = false; termTex.minFilter = THREE.LinearFilter;
   shardMat.uniforms.uTerm.value = termTex;
-  knockP = [sx - W / 2, H / 2 - sy];
+  knockP = knock1 = [sx - W / 2, H / 2 - sy];
+  introSeed = qs.has('seed') ? +qs.get('seed') : (Math.random() * 1e9) | 0;
   buildIntro(knockP);
   dustMat.uniforms.uImpact.value.set(knockP[0], knockP[1]);
   mode = 'intro'; tIntro = 0; simT = 0; introSpeed = 1; ignite = 0; cueI = 0; castOn = false; holding = !frozen;
@@ -2233,9 +2236,43 @@ if (renderer) {
     fitGL(); layout();
     if (mode === 'start') { sizeTerm(); drawTerm(); }
     else if (mode === 'steady') { buildSteady(false); resetCam(); }
+    else if (mode === 'intro') {
+      // Mid-intro the shards, the gold drops and the third-knock glass were all laid out for the old size: dip to black at once,
+      // and once the resizing settles lay the intro out again at the new size, at the same moment, then fade back in
+      if (!rsz) { rsz = { w: rW, h: rH }; fade.style.transition = 'none'; fade.style.background = 'var(--void)'; fade.style.opacity = '1'; }
+      cancel(rszT); rszT = later(() => { const o = rsz; rsz = null; if (mode === 'intro') replan(o.w, o.h); fade.style.transition = 'opacity .3s ease'; fade.style.opacity = '0'; later(() => { fade.style.transition = ''; }, 320); }, 180);
+    }
+    rW = W; rH = H;
   });
   let gi = 0;
   setInterval(() => { if (mode === 'steady') $('#spin').textContent = G[gi = (gi + 1) % G.length]; }, 120);
+}
+
+// Rotation or window resize mid-intro: same seed, knock points scaled to the new size, built again and stepped to the current moment
+// (positions are all closed-form in story time, as with ?freeze). Cues and sounds already played are not replayed
+let rW = W, rH = H, rsz = null, rszT = 0;
+function replan(w0, h0) {
+  const kx = W / w0, ky = H / h0, sc = p => p && [p[0] * kx, p[1] * ky];
+  const t = tIntro, k3 = sc(knock3);
+  if (termTex) termTex.dispose();
+  sizeTerm(); drawTerm();
+  termTex = new THREE.CanvasTexture(termCanvas);
+  termTex.colorSpace = THREE.SRGBColorSpace; termTex.generateMipmaps = false; termTex.minFilter = THREE.LinearFilter;
+  shardMat.uniforms.uTerm.value = termTex;
+  knock1 = sc(knock1); knockP = sc(knockP);
+  buildIntro(knock1);
+  if (!holding) aimBurst(knockP);
+  dustMat.uniforms.uImpact.value.set(knockP[0], knockP[1]);
+  disposePane(); castOn = false;
+  simT = simAt(t); cueI = 0;
+  // The third-knock glass is rebuilt where it was knocked (it snapshots the frame again); once it has flown off (burst + 1.8 s) it is not needed
+  knock3 = k3 && t < T_BANG + 1.8 ? null : k3;
+  if (k3 && !knock3) knockThird(k3, false);
+  // Waiting for the third knock: keep waiting (updateIntro would otherwise auto-knock, as in the ?freeze debug view)
+  const hold3 = !knock3 && t >= SPU.WAIT;
+  if (hold3) knock3 = [0, 0];
+  updateIntro(false);
+  if (hold3) knock3 = null;
 }
 
 // The refraction map is only read by glass under the water, which is clipped away once the lens is well above the surface:
