@@ -165,7 +165,10 @@ export function spaceCam(t, base, out) {
 // Per-frame star basis: sky ✻ (rising with birds), camera-facing ✻ at distance Z, blend weight wc, and infall progress pf
 const spinAt = t => 1.2 * ss((t - U.WARP0) / (U.STOP - U.WARP0)) + .45 * Math.max(0, tauAt(t) - U.STOP);
 const SO = [0, 0];
-const slideOff = t => { const x = Math.min(1, Math.max(0, (t - U.FALL0) / (U.FREEZE - U.FALL0))), m = ss(x / .3), ko = ss((t - U.STOP + .4) / .4);
+// Glide from the upper-left to the top middle of the shadow: starts as the disk swells in behind ✻ (where its gold got lost against the bright band)
+// and lands just after the fall begins, so it travels over pure black instead of jumping there in a quarter second
+const glideK = t => ss((t - U.APP1 + .45) / .65);
+const slideOff = t => { const m = glideK(t), ko = ss((t - U.STOP + .4) / .4);
   SO[0] = OX * (1 - m) * ko; SO[1] = (OY + (OYF - OY) * m) * ko; return SO; };
 export function starFrame(t, base, cam, F) {
   skyCenter(t, va); F.cs[0] = va.x; F.cs[1] = va.y; F.cs[2] = va.z;
@@ -184,7 +187,7 @@ export function starFrame(t, base, cam, F) {
   vc.set(0, 0, -1).applyQuaternion(cam.quat); F.ez[0] = vc.x; F.ez[1] = vc.y; F.ez[2] = vc.z;
   // Slide to upper-left near warp end to clear center frame for the black hole; on the fall it glides to the top middle of the shadow, in front of pure black
   const x = Math.min(1, Math.max(0, (t - U.FALL0) / (U.FREEZE - U.FALL0))), m = ss(x / .3);
-  const ko = ss((t - U.STOP + .4) / .4), ox = OX * (1 - m) * ko * tanH * lay.asp * Z, oy = (OY + (OYF - OY) * m) * ko * tanH * Z;
+  const mg = glideK(t), ko = ss((t - U.STOP + .4) / .4), ox = OX * (1 - mg) * ko * tanH * lay.asp * Z, oy = (OY + (OYF - OY) * mg) * ko * tanH * Z;
   // Petal tips trail the slide across the screen: offset against the last 0.08 s of the heart's screen motion, growing toward the tips
   {
     const o = slideOff(t), x0 = o[0], y0 = o[1], o1 = slideOff(t - .08), lx = -1 * (x0 - o1[0]) * tanH * lay.asp * Z, ly = -1 * (y0 - o1[1]) * tanH * Z;
