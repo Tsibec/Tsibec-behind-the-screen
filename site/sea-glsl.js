@@ -36,8 +36,9 @@ vec3 beamVol(vec3 ro, vec3 rd){
   vec3 pr = ro + rd * t, ax = pr - uBeamP.xyz - L * s;
   float dist = length(ax), R = uBeamD.w, sn = max(sqrt(den), .25), q = dist / R;
   float lat = dot(ax, normalize(cross(L, rd))) / R, T = uSeaT;
-  float thr = texture2D(uNoise, vec2(lat * .19 + .03 * sin(T * .7 + s * .004), s / 4200. + T * .004)).b;
-  thr = .55 + .9 * smoothstep(.35, .8, thr) + .25 * sin(lat * 7. + T * 1.3 + s * .006);
+  // Threads are fine and many: a broad band or a single sine across the width shaded the shaft like a polished metal pole
+  float thr = texture2D(uNoise, vec2(lat * .55 + .03 * sin(T * .7 + s * .004), s / 4200. + T * .004)).b;
+  thr = .6 + .8 * smoothstep(.35, .8, thr) + .12 * sin(lat * 23. + T * 1.3 + s * .006);
   float flick = .85 + .15 * sin(T * 2.3 + lat * 2.1) * sin(T * 1.7 - s * .01);
   float sp = texture2D(uNoise, vec2(lat * .9 + .37, s / 260. + T * .02)).r;
   sp = pow(smoothstep(.72, 1., sp), 3.) * 3.5 * exp(-q * q * 1.5);
