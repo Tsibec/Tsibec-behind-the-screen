@@ -462,7 +462,12 @@ void main(){
     float rimB = vEF.y < 1.5 ? exp(-e * .7) : 0., rimD = vEF.y < 1.5 ? smoothstep(.8, 2.5, e) * (1. - smoothstep(3., 9., e)) : 0.;
     vec3 up = waterCol(vW, vec3(0., 1., 0.));
     vec3 g;
-    if (vEF.y > 1.5) g = tr * vec3(.36, .82, .76) + envg * .5 + up * .7 + glg * 1.2;
+    if (vEF.y > 1.5) {
+      // Cut edge of the pane: a flat bright cyan band read as painted plastic. Now a darker green core you see into, a mirror
+      // sheen that comes and goes with the angle, and a hairline of light along both rims where it meets the faces
+      float u = clamp(vEF.x, 0., 1.), eb = min(u, 1. - u) / max(fwidth(u), 1e-4), hl = exp(-eb * .8);
+      g = tr * vec3(.14, .4, .38) + envg * (.08 + 1.2 * Fg) + up * .1 + glg * 1.4 + (up * 1.5 + Lc * .6) * hl;
+    }
     else {
       // Smoked glass (shards are the dark screen they came from, fish a lighter smoke) keeps contrast against the water;
       // reflections flash when a face turns to the sun
@@ -929,8 +934,9 @@ function rebuildGeometry() {
       const sx = ey / el, sy = -ex / el;
       ex = B[k2][0] - B[k][0]; ey = B[k2][1] - B[k][1]; el = Math.hypot(ex, ey) || 1;
       const dx = ey / el, dy = -ex / el;
-      put(k, -TH, 2, 0, sx, sy, 0, dx, dy, 0); put(k2, -TH, 2, 0, sx, sy, 0, dx, dy, 0); put(k2, 0, 2, 0, sx, sy, 0, dx, dy, 0);
-      put(k, -TH, 2, 0, sx, sy, 0, dx, dy, 0); put(k2, 0, 2, 0, sx, sy, 0, dx, dy, 0); put(k, 0, 2, 0, sx, sy, 0, dx, dy, 0);
+      // Side faces carry their depth across the pane (0 front, 1 back) in the edge slot, for the glass-edge lines
+      put(k, -TH, 2, 1, sx, sy, 0, dx, dy, 0); put(k2, -TH, 2, 1, sx, sy, 0, dx, dy, 0); put(k2, 0, 2, 0, sx, sy, 0, dx, dy, 0);
+      put(k, -TH, 2, 1, sx, sy, 0, dx, dy, 0); put(k2, 0, 2, 0, sx, sy, 0, dx, dy, 0); put(k, 0, 2, 0, sx, sy, 0, dx, dy, 0);
     }
   }
   const g = new THREE.BufferGeometry();
