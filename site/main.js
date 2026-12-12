@@ -1097,6 +1097,8 @@ function updateDrops(t) {
   const cx = camP.pos.x, cy = camP.pos.y, cz = camP.pos.z, bx = SW.x - cx, by = SW.y - cy, bz = SW.z - cz, bd = Math.hypot(bx, by, bz);
   const cosS = t >= SPU.STOP ? Math.cos(shadowAng(bd / BH.m)) : 2;
   const bl = t >= SPU.FREEZE && !knock3 && freezeAt < 0 ? (cursorOn() ? 1 : .08) : 1;
+  // The blinking heart grows as ✻ comes to a halt, so the wait has one clear point to knock on
+  const wk = smooth01((t - SPU.FREEZE + .25) / .25);
   // Pull direction: from ✻'s heart toward the hole, flattened onto the screen plane
   const fall = sparkOn && t > SPU.FALL0, tk = fall ? tidalK(tau) : 0, rk = fall ? redK(t) : 0, bk = fall ? beatK(t) : 0;
   if (fall) {
@@ -1111,10 +1113,12 @@ function updateDrops(t) {
     let size = 0, heat = 0, glow = 0, sm = 1;
     if (t < T_BANG) {
       sparkPt(d.sk, t, SF, sp3);
+      // ...and its few sparks draw together into one dot at ✻'s heart
+      if (d.core && d.keep && wk > 0) for (let k = 0; k < 3; k++) sp3[k] += (SF.cc[k] - sp3[k]) * .9 * wk;
       glow = smooth01((t - d.tig + .06) / .14);
       if (fall) {
         // Heart: a few overlapping sparks become the red dot that blinks with the cursor; the rest of the heart stays lit and beats once
-        if (d.core) { glow *= d.keep ? (1 + .5 * SF.pf + 1.2 * bk) * bl : (1 - .4 * rk) * (1 + .8 * bk); heat = d.keep ? rk : .5 * rk; sm = d.keep ? 1 + .4 * SF.pf : 1; }
+        if (d.core) { glow *= d.keep ? (1 + .5 * SF.pf + 1.2 * bk) * bl : (1 - .4 * rk) * (1 + .8 * bk); heat = d.keep ? rk : .5 * rk; sm = d.keep ? (1 + .4 * SF.pf) * (1 + .5 * wk) : 1; }
         else {
           const rx = sp3[0] - SF.cc[0], ry = sp3[1] - SF.cc[1], rz = sp3[2] - SF.cc[2], rl = Math.hypot(rx, ry, rz) || 1;
           const sr = rx * rh[0] + ry * rh[1] + rz * rh[2], c = sr / rl, lag = .5 + d.jr / .18;
