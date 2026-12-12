@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>How the opening was made · Tsibec</title>
+<meta name="description" content="The tsibec.com opening is about 33 seconds of real-time WebGL, built by directing an AI through about 90 review rounds. Here is the prompt, the rules and three of the rounds.">
+<meta name="theme-color" content="#0b0b0d">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<style>
+  :root { color-scheme: dark; --fg: #ece8e1; --dim: #9d978d; --line: #2a2826; --gold: #e2b96f; }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: #0b0b0d; color: var(--fg); font: 17px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 56px 20px 96px; }
+  a { color: var(--gold); }
+  h1 { font-size: 34px; line-height: 1.2; margin: 0 0 12px; letter-spacing: -.01em; }
+  h2 { font-size: 22px; margin: 56px 0 10px; }
+  h3 { font-size: 18px; margin: 36px 0 6px; }
+  .lede { color: var(--dim); font-size: 19px; margin: 0 0 28px; }
+  .back { display: inline-block; font-size: 15px; margin-bottom: 36px; text-decoration: none; }
+  pre { white-space: pre-wrap; background: #141416; border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; font: 14.5px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #d9d4cb; }
+  ul { padding-left: 20px; }
+  li { margin: 6px 0; }
+  figure { margin: 18px -20px 8px; }
+  figure img { display: block; width: 100%; height: auto; background: #000; }
+  figcaption { color: var(--dim); font-size: 14px; padding: 8px 20px 0; }
+  .time { color: var(--dim); font-size: 15px; font-variant-numeric: tabular-nums; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 28px 0; }
+  .stats div { border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  .stats b { display: block; font-size: 24px; color: var(--gold); }
+  .stats span { color: var(--dim); font-size: 14px; }
+  footer { margin-top: 64px; color: var(--dim); font-size: 15px; border-top: 1px solid var(--line); padding-top: 20px; }
+  @media (min-width: 800px) { figure { margin-left: 0; margin-right: 0; } figure img { border-radius: 10px; } figcaption { padding-left: 0; } }
+</style>
+</head>
+<body>
+<main>
+<a class="back" href="/">&larr; tsibec.com</a>
+<h1>How the opening was made</h1>
+<p class="lede">The opening on tsibec.com is about 33 seconds of glass, sea, sky and a black hole. There is no video file in it. Every frame is drawn live in your browser with WebGL, and the sound is synthesized in code. I directed it; an AI wrote and reviewed the code, one round at a time.</p>
+
+<div class="stats">
+  <div><b>~90</b><span>review rounds</span></div>
+  <div><b>0</b><span>video or 3D model files</span></div>
+  <div><b>1</b><span>prompt, reused every round</span></div>
+</div>
+
+<h2>The loop</h2>
+<p>The opening is split into two halves, and each half had its own AI session running the same loop:</p>
+<ul>
+  <li>Render the whole sequence frame by frame at a phone's portrait size, and actually look at the frames.</li>
+  <li>Read the revision log, so nothing already done or already rejected comes back.</li>
+  <li>Name the single weakest moment, down to the second, and propose one big change for it.</li>
+  <li>I say yes or no. On yes, it changes the code, renders a before/after strip, and adds one line to the log.</li>
+</ul>
+<p>Later I let both sessions run rounds back to back without waiting for me, and only stop for anything that deletes something or breaks a fixed rule.</p>
+
+<h2>The prompt</h2>
+<p>This is the review prompt, translated from Chinese. It was pasted unchanged at the start of every round.</p>
+<pre>First render the whole opening frame by frame at a phone's portrait aspect ratio, and look at it before you say anything. Then read the revision log; don't bring up anything that's already been changed or that I've rejected.
+
+Assume you have unlimited time, and review this opening at the level of a top creative-coding studio. No checklists, no small fixes. Answer only two things:
+
+1. What is the single most damaging weakness standing between this and "goosebumps, I want to watch it again right now"? Name the exact second and frame, and explain why the viewer's feeling drops at that moment.
+
+2. If you could make only one ace-level visual or pacing change that transforms it, what would it be? Walk through it on the timeline: what is on screen each second, how the camera moves, where it pauses, where it bursts, and why that beats what's there now.
+
+Limits: the approved order of segments and the ending stay as they are; it has to run smoothly on a phone.
+
+Every new element or changed segment must also follow these rules: a change of scene travels a real distance and never cuts in one frame. A group never slides or switches as one block; its members move out of step, some first, some later. Individuals of the same kind differ in speed, size of motion and direction; nothing marches in lockstep. They bank when they turn, lift their heads when they climb, dip their heads when they dive. Anything the viewer should see stays on a phone screen for at least 0.5 seconds. After a change, capture a frame every 0.05 seconds and check that no single frame jumps.
+
+Propose the plan first and don't touch anything. Once the plan is approved, record this round in the revision log.</pre>
+
+<h2>What stayed fixed</h2>
+<ul>
+  <li>The one principle: <em>the goal is to stun. Make every frame detailed, and never make it longer just to be longer.</em></li>
+  <li>The order: two knocks on the screen, the glass shatters in slow motion, the sea, the sky, space, a third knock, then it bursts into the nine tiles.</li>
+  <li>The two opening knocks and the ending stay as they are.</li>
+</ul>
+
+<h2>Three rounds</h2>
+
+<h3>Round 5 · Sea: the breach <span class="time">10.0 to 11.9 s</span></h3>
+<p><b>Weakness it found:</b> the school breaks the surface as one frozen spray, and the moment the fish turn into birds is lost in the crowd.</p>
+<p><b>Change:</b> a slow-motion close-up of the lead fish breaking the water right at the lens. It opens its fins into wings, then the whole school follows it out of the sea as one rising column.</p>
+<figure><img src="breach.jpg" width="1200" height="897" loading="lazy" alt="Before and after frames of the fish breaking the sea surface: before, a flat spray of fish; after, one fish leaps close to the camera, turns into a bird, and the school rises behind it as a column."><figcaption>Top: before. Bottom: after.</figcaption></figure>
+
+<h3>Round 10 · Sky: tearing out of the cloud <span class="time">12.65 to 13.05 s</span></h3>
+<p><b>Weakness it found:</b> inside the cloud the screen is a flat grey for most of a second, so the climb has nothing to aim at.</p>
+<p><b>Change:</b> the flock flies toward a light inside the cloud, and the cloud top tears open from the sun outward with a burning gold edge.</p>
+<figure><img src="cloud.jpg" width="1200" height="906" loading="lazy" alt="Before and after frames inside the cloud: before, flat grey fog; after, a bright sun grows ahead and the cloud tears open around it with a gold edge."><figcaption>Top: before. Bottom: after.</figcaption></figure>
+
+<h3>Round 12 · Space: the black hole opens like an eye <span class="time">18.2 to 19.2 s</span></h3>
+<p><b>Weakness it found:</b> the black hole first appears as a striped band sliding up the screen, which reads more like a wooden table than a black hole.</p>
+<p><b>Change:</b> the bright ring closes in from the edges of the screen like an iris, so the first full view is the black hole staring straight back at you.</p>
+<figure><img src="iris.jpg" width="1200" height="926" loading="lazy" alt="Before and after frames of the black hole: before, a tan striped band rises from the bottom; after, a bright ring closes in from the screen edges and frames the black hole like an eye."><figcaption>Top: before. Bottom: after.</figcaption></figure>
+
+<footer>
+  <p>The code is open: <a href="https://github.com/czynk5tcn2-afk/Tsibec-behind-the-screen">Tsibec-behind-the-screen</a>.</p>
+  <p><a href="/">&larr; Back to tsibec.com</a></p>
+</footer>
+</main>
+</body>
+</html>

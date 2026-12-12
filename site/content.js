@@ -78,28 +78,28 @@ const GH = 'https://github.com/czynk5tcn2-afk/Tsibec-';
 const TILES = {
   en: [
     ['Fluid Lab', 'Charge qi in a WebGL golden fluid, parry palms, live synth audio', 'https://fluid.tsibec.com/'],
-    ['Dopamine Schedule', 'Timetable & spaced-repetition study app with WebGL showcase', GH + 'dopamine-schedule'],
-    ['Desktop Companion', 'Swift macOS desk pet that watches AI quota limits, ready to download', GH + 'desk-pet'],
-    ['Drop', 'Cross-device clipboard & file relay on Cloudflare Workers + R2', GH + 'drop'],
+    ['How the opening was made', 'The prompt, the rules and three before/after rounds behind this opening', 'https://tsibec.com/making-of/'],
+    ['AI Group Chat', 'Claude, ChatGPT & Gemini in one group chat, live demo (UI in Chinese)', 'https://chat.tsibec.com/'],
     ['AI Chat Export', 'Mac apps that save Claude & ChatGPT chats as clean Markdown, ready to download', GH + 'chat-export'],
-    ['QuickBall', 'Zero-permission Android floating shortcut ball, APK ready to install', GH + 'quickball'],
-    ['AI Group Chat', 'Claude, ChatGPT & Gemini in one group chat, live demo (Chinese UI)', 'https://chat.tsibec.com/'],
-    ['Kacha', 'Android notepad with a jelly button that copies & clears, APK ready to install', GH + 'kacha'],
+    ['Desktop Companion', 'Swift macOS desk pet that watches AI quota limits, ready to download', GH + 'desk-pet'],
+    ['Quota Tools', 'Start Claude & Codex usage windows on your own schedule, plus a usage log', GH + 'quota-tools'],
+    ['My AI Setup', 'The rules, hooks and skills I give Claude Code, ready to copy', GH + 'ai-setup'],
+    ['Dopamine Schedule', 'Timetable & spaced-repetition study app with WebGL showcase', GH + 'dopamine-schedule'],
     ['Make your own', 'Fork it on GitHub and put your nine links here', GH + 'behind-the-screen'],
   ],
   zh: [
     ['流体实验室', 'WebGL 金色流体蓄气、接掌练功，声音现场合成，点开就能玩', 'https://fluid.tsibec.com/'],
-    ['多巴胺课程表', '课程表＋间隔复习刷题，点开就是在线演示', 'https://schedule.tsibec.com/'],
-    ['薰子桌宠', 'Swift 写的无边框 Mac 桌宠，顺便盯着 AI 额度，下载就能用', GH + 'desk-pet'],
-    ['随手传', '手机电脑互传文字、图片和文件，跑在 Cloudflare 上', GH + 'drop'],
-    ['AI 对话导出', 'Mac 小应用，把 Claude 和 ChatGPT 的对话干净导出成 Markdown，下载就能用', GH + 'chat-export'],
-    ['快捷球', '纯 Java 写的安卓悬浮球，一个权限都不要，APK 下载就能装', GH + 'quickball'],
+    ['开场怎么做的', '这段开场背后的提示词、规矩和三轮前后对比（英文页）', 'https://tsibec.com/making-of/'],
     ['多 AI 群聊', '把 Claude、ChatGPT、Gemini 拉进一个群一起讨论，点开就是在线演示', 'https://chat.tsibec.com/'],
-    ['打哈', '安卓随手记：按一下果冻就复制并清空，APK 下载就能装', GH + 'kacha'],
+    ['AI 对话导出', 'Mac 小应用，把 Claude 和 ChatGPT 的对话干净导出成 Markdown，下载就能用', GH + 'chat-export'],
+    ['薰子桌宠', 'Swift 写的无边框 Mac 桌宠，顺便盯着 AI 额度，下载就能用', GH + 'desk-pet'],
+    ['额度工具', '管好你的 AI 额度：按你定的时间预热 Claude 和 Codex，外加额度记录', GH + 'quota-tools'],
+    ['我的 AI 设置', '我给 Claude Code 定的规矩、钩子和技能，拿去改成你的', GH + 'ai-setup'],
+    ['多巴胺课程表', '课程表＋间隔复习刷题，点开就是在线演示', 'https://schedule.tsibec.com/'],
     ['做一个你自己的', '去 GitHub 拷一份，换上你自己的九个链接', GH + 'behind-the-screen'],
   ],
 };
-const FLOOD = ['#140b24', '#0d1b3e', '#fff3f6', '#0b192c', '#1e1b18', '#10251c', '#231f20', '#1a2436', '#1f1e1c'];
+const FLOOD = ['#140b24', '#0a0a0c', '#231f20', '#1e1b18', '#fff3f6', '#0f1a15', '#15171c', '#0d1b3e', '#1f1e1c'];
 // [name, line, flood color, url]
 export const SITES = TILES[LANG].map(([name, line, url], i) => [name, line, FLOOD[i], url]);
 
@@ -180,96 +180,47 @@ export const POSTERS = [
     c.fillText('WebGL · Procedural Synth', 256, 444);
     c.restore();
   },
-  // 2 Dopamine Schedule: glowing timetable cards + dark showcase pill
+  // 2 Making of: three film frames (sea, sky, space) from the review rounds
   (c, x, y, S) => {
     c.save(); c.translate(x, y);
-    const bg = c.createLinearGradient(0, 0, 0, S);
-    bg.addColorStop(0, '#0c1836'); bg.addColorStop(1, '#182b5c');
-    c.fillStyle = bg; c.fillRect(0, 0, S, S);
-    const cols = ['#4F7DFF', '#12B76A', '#F59E0B', '#EC4899'];
-    const labels = ['08:00 Calc', '10:00 Eng', '14:00 Lab', '16:00 Review'];
-    for (let i = 0; i < 4; i++) {
-      const bx = 54 + (i % 2) * 208, by = 112 + ((i / 2) | 0) * 84;
-      rr(c, bx, by, 192, 68, 14); c.fillStyle = 'rgba(255,255,255,.09)'; c.fill();
-      rr(c, bx, by, 10, 68, 5); c.fillStyle = cols[i]; c.fill();
-      c.fillStyle = '#f3f6ff'; c.font = `600 20px ${SANS}`; c.fillText(labels[i], bx + 22, by + 41);
-    }
-    rr(c, 54, 296, 404, 54, 27); c.fillStyle = 'rgba(79,125,255,.22)'; c.fill();
-    c.strokeStyle = '#6ea0ff'; c.lineWidth = 2; c.stroke();
-    c.fillStyle = '#dbe8ff'; c.font = `600 20px ${MONO}`; c.textAlign = 'center';
-    c.fillText('FSRS Study · WebGL Warp', 256, 330);
-    c.textAlign = 'left'; c.fillStyle = '#ffffff'; c.font = `700 50px ${SANS}`;
-    c.fillText('Dopamine', 54, 424); c.fillText('Schedule', 54, 476);
-    c.restore();
-  },
-  // 3 Desktop Companion: soft pastel card with speech bubble & quota meter
-  (c, x, y, S) => {
-    c.save(); c.translate(x, y);
-    c.fillStyle = '#fff3f6'; c.fillRect(0, 0, S, S);
-    rr(c, 130, 82, 296, 84, 22); c.fillStyle = '#ffffff'; c.fill();
-    c.strokeStyle = '#f4b6c8'; c.lineWidth = 3; c.stroke();
-    c.fillStyle = '#5c2d3d'; c.font = `600 24px ${SANS}`;
-    c.fillText('5h Quota: 24% · Keep going!', 154, 132);
-    c.beginPath(); c.arc(256, 266, 70, 0, TAU); c.fillStyle = '#ffd9e4'; c.fill();
-    c.fillStyle = '#d94873'; c.font = `700 54px ${THIN}`; c.textAlign = 'center';
-    c.fillText('✿', 256, 285);
-    c.fillStyle = '#3d1c27'; c.font = `700 44px ${SERIF}`; c.fillText('Desktop Pet', 256, 412);
-    c.fillStyle = '#8b5163'; c.font = `500 20px ${MONO}`; c.fillText('Swift · CoreAnimation · macOS', 256, 456);
-    c.restore();
-  },
-  // 4 Drop: crisp relay arrow & 6-digit pickup code
-  (c, x, y, S) => {
-    c.save(); c.translate(x, y);
-    c.fillStyle = '#0b192c'; c.fillRect(0, 0, S, S);
-    c.strokeStyle = 'rgba(110,180,255,.15)'; c.lineWidth = 1.5;
-    for (let g = 80; g < S; g += 44) { c.beginPath(); c.moveTo(0, g); c.lineTo(S, g); c.stroke(); }
-    rr(c, 92, 118, 328, 112, 18); c.fillStyle = '#132b4a'; c.fill();
-    c.strokeStyle = '#3b9eff'; c.lineWidth = 2.5; c.stroke();
-    c.textAlign = 'center'; c.fillStyle = '#7cd4ff'; c.font = `700 54px ${MONO}`;
-    c.fillText('4 8 2 - 9 1 0', 256, 192);
-    c.fillStyle = '#ffffff'; c.font = `700 72px ${SANS}`; c.fillText('Drop', 256, 368);
-    c.fillStyle = '#8fb6db'; c.font = `500 21px ${MONO}`; c.fillText('Workers · D1 · R2 Relay', 256, 420);
-    c.restore();
-  },
-  // 5 AI Chat Export: two app tiles turning chats into Markdown
-  (c, x, y, S) => {
-    c.save(); c.translate(x, y);
-    c.fillStyle = '#1e1b18'; c.fillRect(0, 0, S, S);
-    const cards = [
-      ['Claude Export', 'Claude Code / desktop', '#d9825b', '#2a2621', 96],
-      ['ChatGPT Export', 'ChatGPT desktop app', '#5fb08f', '#212824', 214],
+    c.fillStyle = '#0a0a0c'; c.fillRect(0, 0, S, S);
+    c.fillStyle = '#17171a'; c.fillRect(0, 96, S, 196);
+    c.fillStyle = '#0a0a0c';
+    for (let k = 0; k < 15; k++) { rr(c, 14 + k * 34, 106, 18, 12, 3); c.fill(); rr(c, 14 + k * 34, 270, 18, 12, 3); c.fill(); }
+    const frames = [
+      [['#9fd8e6', '#2f8a95', '#0d3b45']],
+      [['#f6c48a', '#e08a5a', '#5a3d6e']],
+      [['#000000', '#000000', '#000000']],
     ];
-    cards.forEach(([t, sub, col, bg, cy]) => {
-      rr(c, 58, cy, 396, 96, 14); c.fillStyle = bg; c.fill();
-      c.strokeStyle = col; c.lineWidth = 2; c.stroke();
-      c.fillStyle = col; c.font = `700 23px ${MONO}`; c.fillText(t, 84, cy + 40);
-      c.fillStyle = '#e8e2d8'; c.font = `400 19px ${MONO}`; c.fillText(sub + '  ->  .md', 84, cy + 74);
+    frames.forEach(([cols], i) => {
+      const fx = 34 + i * 152, fy = 128, fw = 140, fh = 132;
+      const g = c.createLinearGradient(0, fy, 0, fy + fh);
+      g.addColorStop(0, cols[0]); g.addColorStop(.55, cols[1]); g.addColorStop(1, cols[2]);
+      c.save(); rr(c, fx, fy, fw, fh, 6); c.clip(); c.fillStyle = g; c.fillRect(fx, fy, fw, fh);
+      if (i === 0) {
+        c.fillStyle = 'rgba(255,255,255,.75)';
+        for (let f = 0; f < 6; f++) { c.beginPath(); c.ellipse(fx + 26 + f * 18, fy + 92 - (f % 2) * 14, 9, 3.5, -.4, 0, TAU); c.fill(); }
+      } else if (i === 1) {
+        const sun = c.createRadialGradient(fx + 70, fy + 70, 2, fx + 70, fy + 70, 46);
+        sun.addColorStop(0, '#fff6e0'); sun.addColorStop(1, 'rgba(255,220,170,0)');
+        c.fillStyle = sun; c.fillRect(fx, fy, fw, fh);
+        c.strokeStyle = '#fff2d8'; c.lineWidth = 2;
+        for (let k = 0; k < 8; k++) { const t = k * TAU / 8; c.beginPath(); c.moveTo(fx + 70, fy + 70); c.lineTo(fx + 70 + Math.cos(t) * 12, fy + 70 + Math.sin(t) * 12); c.stroke(); }
+      } else {
+        const disk = c.createLinearGradient(fx, 0, fx + fw, 0);
+        disk.addColorStop(0, '#5a3a14'); disk.addColorStop(.5, '#f2c46d'); disk.addColorStop(1, '#5a3a14');
+        c.strokeStyle = disk; c.lineWidth = 10; c.beginPath(); c.ellipse(fx + 70, fy + 70, 62, 16, 0, 0, TAU); c.stroke();
+        c.beginPath(); c.arc(fx + 70, fy + 66, 32, 0, TAU); c.fillStyle = '#000'; c.fill();
+        c.strokeStyle = '#ffe9b8'; c.lineWidth = 3; c.stroke();
+      }
+      c.restore();
     });
-    c.fillStyle = '#f5f0e8'; c.font = `700 52px ${SANS}`; c.fillText('AI Chat Export', 58, 404);
-    c.fillStyle = '#a89f94'; c.font = `500 21px ${MONO}`; c.fillText('macOS · Swift + Python', 58, 448);
+    c.fillStyle = '#f2eee6'; c.font = `700 54px ${SANS}`; c.fillText('Making of', 40, 384);
+    c.fillStyle = '#e2b96f'; c.font = `500 21px ${MONO}`; c.fillText('~90 AI review rounds', 40, 428);
+    c.fillStyle = '#8f8a82'; c.fillText('prompt · rules · before/after', 40, 462);
     c.restore();
   },
-  // 6 QuickBall: floating emerald orb + radial shortcut ring
-  (c, x, y, S) => {
-    c.save(); c.translate(x, y);
-    c.fillStyle = '#10251c'; c.fillRect(0, 0, S, S);
-    c.strokeStyle = 'rgba(74,222,128,.25)'; c.lineWidth = 3;
-    c.beginPath(); c.arc(256, 214, 118, 0, TAU); c.stroke();
-    for (let k = 0; k < 5; k++) {
-      const a = -Math.PI / 2 + k * TAU / 5;
-      c.beginPath(); c.arc(256 + Math.cos(a) * 118, 214 + Math.sin(a) * 118, 18, 0, TAU);
-      c.fillStyle = '#22c55e'; c.fill();
-    }
-    const orb = c.createRadialGradient(244, 200, 8, 256, 214, 52);
-    orb.addColorStop(0, '#a7f3d0'); orb.addColorStop(1, '#16a34a');
-    c.beginPath(); c.arc(256, 214, 48, 0, TAU); c.fillStyle = orb; c.fill();
-    c.textAlign = 'center'; c.fillStyle = '#ecfdf5'; c.font = `700 58px ${SANS}`;
-    c.fillText('QuickBall', 256, 412);
-    c.fillStyle = '#86efac'; c.font = `500 20px ${MONO}`;
-    c.fillText('Pure Java · Zero Permissions', 256, 456);
-    c.restore();
-  },
-  // 7 AI Group Chat: colored avatars talking in one thread
+  // 3 AI Group Chat: colored avatars talking in one thread
   (c, x, y, S) => {
     c.save(); c.translate(x, y);
     c.fillStyle = '#231f20'; c.fillRect(0, 0, S, S);
@@ -292,27 +243,94 @@ export const POSTERS = [
     c.fillStyle = '#d6d3d1'; c.font = `500 21px ${MONO}`; c.fillText('@Claude @ChatGPT @Gemini', 50, 448);
     c.restore();
   },
-  // 8 Kacha: a mint jelly with a face sitting on night hills
+  // 4 AI Chat Export: two app tiles turning chats into Markdown
   (c, x, y, S) => {
     c.save(); c.translate(x, y);
-    c.beginPath(); c.rect(0, 0, S, S); c.clip();
-    const sky = c.createLinearGradient(0, 0, 0, S);
-    sky.addColorStop(0, '#16233a'); sky.addColorStop(1, '#1f3a4a');
-    c.fillStyle = sky; c.fillRect(0, 0, S, S);
-    c.fillStyle = '#fff8d6';
-    [[70, 70], [150, 46], [380, 64], [450, 112], [300, 40], [220, 92]].forEach(([sx, sy]) => { c.beginPath(); c.arc(sx, sy, 3, 0, TAU); c.fill(); });
-    c.fillStyle = '#2c5a52'; c.beginPath(); c.ellipse(110, 350, 240, 80, 0, 0, TAU); c.fill();
-    c.fillStyle = '#367064'; c.beginPath(); c.ellipse(420, 360, 220, 70, 0, 0, TAU); c.fill();
-    c.fillStyle = '#3f8574'; c.beginPath(); c.ellipse(256, 330, 200, 46, 0, 0, TAU); c.fill();
-    const jg = c.createRadialGradient(236, 200, 10, 256, 240, 110);
-    jg.addColorStop(0, '#d8fff0'); jg.addColorStop(1, '#5fd3b0');
-    c.beginPath(); c.moveTo(166, 300); c.bezierCurveTo(156, 150, 356, 150, 346, 300); c.quadraticCurveTo(256, 312, 166, 300); c.closePath();
-    c.fillStyle = jg; c.fill();
-    c.fillStyle = '#1d3b34';
-    c.beginPath(); c.arc(226, 240, 8, 0, TAU); c.fill(); c.beginPath(); c.arc(286, 240, 8, 0, TAU); c.fill();
-    c.strokeStyle = '#1d3b34'; c.lineWidth = 4; c.beginPath(); c.arc(256, 256, 14, 0.15 * Math.PI, 0.85 * Math.PI); c.stroke();
-    c.fillStyle = '#ffffff'; c.font = `700 62px ${SANS}`; c.fillText('Kacha', 50, 420);
-    c.fillStyle = '#a7f3d0'; c.font = `500 20px ${MONO}`; c.fillText('Pure Java · Android · tap to copy', 50, 464);
+    c.fillStyle = '#1e1b18'; c.fillRect(0, 0, S, S);
+    const cards = [
+      ['Claude Export', 'Claude Code / desktop', '#d9825b', '#2a2621', 96],
+      ['ChatGPT Export', 'ChatGPT desktop app', '#5fb08f', '#212824', 214],
+    ];
+    cards.forEach(([t, sub, col, bg, cy]) => {
+      rr(c, 58, cy, 396, 96, 14); c.fillStyle = bg; c.fill();
+      c.strokeStyle = col; c.lineWidth = 2; c.stroke();
+      c.fillStyle = col; c.font = `700 23px ${MONO}`; c.fillText(t, 84, cy + 40);
+      c.fillStyle = '#e8e2d8'; c.font = `400 19px ${MONO}`; c.fillText(sub + '  ->  .md', 84, cy + 74);
+    });
+    c.fillStyle = '#f5f0e8'; c.font = `700 52px ${SANS}`; c.fillText('AI Chat Export', 58, 404);
+    c.fillStyle = '#a89f94'; c.font = `500 21px ${MONO}`; c.fillText('macOS · Swift + Python', 58, 448);
+    c.restore();
+  },
+  // 5 Desktop Companion: soft pastel card with speech bubble & quota meter
+  (c, x, y, S) => {
+    c.save(); c.translate(x, y);
+    c.fillStyle = '#fff3f6'; c.fillRect(0, 0, S, S);
+    rr(c, 130, 82, 296, 84, 22); c.fillStyle = '#ffffff'; c.fill();
+    c.strokeStyle = '#f4b6c8'; c.lineWidth = 3; c.stroke();
+    c.fillStyle = '#5c2d3d'; c.font = `600 24px ${SANS}`;
+    c.fillText('5h Quota: 24% · Keep going!', 154, 132);
+    c.beginPath(); c.arc(256, 266, 70, 0, TAU); c.fillStyle = '#ffd9e4'; c.fill();
+    c.fillStyle = '#d94873'; c.font = `700 54px ${THIN}`; c.textAlign = 'center';
+    c.fillText('✿', 256, 285);
+    c.fillStyle = '#3d1c27'; c.font = `700 44px ${SERIF}`; c.fillText('Desktop Pet', 256, 412);
+    c.fillStyle = '#8b5163'; c.font = `500 20px ${MONO}`; c.fillText('Swift · CoreAnimation · macOS', 256, 456);
+    c.restore();
+  },
+  // 6 Quota Tools: two usage meters and the warmup schedule
+  (c, x, y, S) => {
+    c.save(); c.translate(x, y);
+    c.fillStyle = '#0f1a15'; c.fillRect(0, 0, S, S);
+    const bars = [['Claude 5h', .24, '#d9825b'], ['Codex 5h', .61, '#5fb08f']];
+    bars.forEach(([t, v, col], i) => {
+      const by = 104 + i * 84;
+      c.fillStyle = '#dfeee6'; c.font = `600 21px ${MONO}`; c.fillText(t, 52, by);
+      c.textAlign = 'right'; c.fillText(Math.round(v * 100) + '%', 460, by); c.textAlign = 'left';
+      rr(c, 52, by + 14, 408, 20, 10); c.fillStyle = 'rgba(255,255,255,.08)'; c.fill();
+      rr(c, 52, by + 14, 408 * v, 20, 10); c.fillStyle = col; c.fill();
+    });
+    c.fillStyle = '#7fb89e'; c.font = `500 19px ${MONO}`;
+    ['06:00', '11:10', '16:20', '21:30'].forEach((t, k) => {
+      rr(c, 52 + k * 104, 278, 92, 36, 18); c.strokeStyle = 'rgba(127,184,158,.6)'; c.lineWidth = 2; c.stroke();
+      c.textAlign = 'center'; c.fillText(t, 98 + k * 104, 302); c.textAlign = 'left';
+    });
+    c.fillStyle = '#f2f7f4'; c.font = `700 56px ${SANS}`; c.fillText('Quota Tools', 50, 404);
+    c.fillStyle = '#9cc4b2'; c.font = `500 21px ${MONO}`; c.fillText('launchd warmup · usage log', 50, 448);
+    c.restore();
+  },
+  // 7 My AI Setup: the files that shape how the agent works
+  (c, x, y, S) => {
+    c.save(); c.translate(x, y);
+    c.fillStyle = '#15171c'; c.fillRect(0, 0, S, S);
+    rr(c, 40, 92, S - 80, 210, 12); c.fillStyle = '#1d2027'; c.fill();
+    c.strokeStyle = '#3a4150'; c.lineWidth = 2; c.stroke();
+    c.font = `21px ${MONO}`; c.textBaseline = 'middle';
+    const rows = [['~/.claude/', '#9DB8D9'], ['  CLAUDE.md', '#F2F0E8'], ['  hooks/', '#e2b96f'], ['  skills/', '#e2b96f'], ['  settings.json', '#A39F94']];
+    rows.forEach(([t, col], i) => { c.fillStyle = col; c.fillText(t, 64, 128 + i * 36); });
+    c.textBaseline = 'alphabetic';
+    c.fillStyle = '#f3f4f7'; c.font = `700 56px ${SANS}`; c.fillText('My AI Setup', 44, 404);
+    c.fillStyle = '#a3a9b6'; c.font = `500 21px ${MONO}`; c.fillText('rules · hooks · skills', 44, 448);
+    c.restore();
+  },
+  // 8 Dopamine Schedule: glowing timetable cards + dark showcase pill
+  (c, x, y, S) => {
+    c.save(); c.translate(x, y);
+    const bg = c.createLinearGradient(0, 0, 0, S);
+    bg.addColorStop(0, '#0c1836'); bg.addColorStop(1, '#182b5c');
+    c.fillStyle = bg; c.fillRect(0, 0, S, S);
+    const cols = ['#4F7DFF', '#12B76A', '#F59E0B', '#EC4899'];
+    const labels = ['08:00 Calc', '10:00 Eng', '14:00 Lab', '16:00 Review'];
+    for (let i = 0; i < 4; i++) {
+      const bx = 54 + (i % 2) * 208, by = 112 + ((i / 2) | 0) * 84;
+      rr(c, bx, by, 192, 68, 14); c.fillStyle = 'rgba(255,255,255,.09)'; c.fill();
+      rr(c, bx, by, 10, 68, 5); c.fillStyle = cols[i]; c.fill();
+      c.fillStyle = '#f3f6ff'; c.font = `600 20px ${SANS}`; c.fillText(labels[i], bx + 22, by + 41);
+    }
+    rr(c, 54, 296, 404, 54, 27); c.fillStyle = 'rgba(79,125,255,.22)'; c.fill();
+    c.strokeStyle = '#6ea0ff'; c.lineWidth = 2; c.stroke();
+    c.fillStyle = '#dbe8ff'; c.font = `600 20px ${MONO}`; c.textAlign = 'center';
+    c.fillText('FSRS Study · WebGL Warp', 256, 330);
+    c.textAlign = 'left'; c.fillStyle = '#ffffff'; c.font = `700 50px ${SANS}`;
+    c.fillText('Dopamine', 54, 424); c.fillText('Schedule', 54, 476);
     c.restore();
   },
   // 9 Make your own: the page's own terminal, pointing at the source
