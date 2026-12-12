@@ -63,6 +63,11 @@ export function createSound(ac, out, real = (a, d) => d) {
     g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(v, t0 + Math.min(.012, dur * .2)); g.gain.exponentialRampToValueAtTime(.0001, t0 + dur);
     s.connect(b).connect(g).connect(p).connect(osb); s.start(t0, Math.random() * 1.5); s.stop(t0 + dur + .05);
   };
+  // Dense flurries (dozens of wingbeats) are queued and only built ~.12 s before each sounds, a few per frame,
+  // instead of a hundred-odd audio nodes created in the one frame that starts them
+  const queue = [];
+  const at = (t0, f) => { if (t0 <= ac.currentTime + .12) f(); else queue.push([t0, f]); };
+  const flush = n => { for (let i = queue.length - 1; i >= 0; i--) if (queue[i][0] <= n + .12) { const f = queue[i][1]; queue.splice(i, 1); f(); } };
   const blip = (t0, f, v) => {
     const o = ac.createOscillator(), g = gain(0); o.frequency.setValueAtTime(f, t0); o.frequency.exponentialRampToValueAtTime(f * 1.9, t0 + .07);
     g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(v, t0 + .008); g.gain.exponentialRampToValueAtTime(.0001, t0 + .09);
@@ -130,7 +135,7 @@ export function createSound(ac, out, real = (a, d) => d) {
     ...BREATH.map((b, j) => [b.t0, (n, w) => {
       thump(n, 48 + 8 * j, .32 * b.a, .8);
       burst(n, b.d + .35, 'lowpass', 700 + 500 * j, .6, .22 * b.a);
-      for (let i = 0; i < 40; i++) { const u = i / 39, d = b.d * Math.pow(u, .9); burst(w(d + .015 * Math.random()), .05 + .03 * Math.random(), 'bandpass', 600 + 700 * Math.random() + 500 * j, 1.2, .14 * b.a * (1 - .5 * u), (Math.random() * 2 - 1) * (.15 + .8 * u)); }
+      for (let i = 0; i < 40; i++) { const u = i / 39, d = b.d * Math.pow(u, .9), t0 = w(d + .015 * Math.random()); at(t0, () => burst(t0, .05 + .03 * Math.random(), 'bandpass', 600 + 700 * Math.random() + 500 * j, 1.2, .14 * b.a * (1 - .5 * u), (Math.random() * 2 - 1) * (.15 + .8 * u))); }
     }]),
     // The cloud tears open around the sun: a bright tearing whoosh sweeping upward
     [TEAR[0], n => {
@@ -147,7 +152,7 @@ export function createSound(ac, out, real = (a, d) => d) {
     // Flock bursts out of the cloud top ahead of the camera: a rush and a thick flurry of wingbeats, thinning toward the sun
     [SK.OUT - .14, (n, w) => {
       burst(n, .6, 'highpass', 1100, .7, .32);
-      for (let i = 0; i < 26; i++) { const d = .5 * Math.pow(i / 26, 1.3); burst(w(.03 + d), .05 + .03 * Math.random(), 'bandpass', 800 + 1000 * Math.random(), 1.3, .17 * (1 - d / .7), Math.random() * 1.4 - .7); }
+      for (let i = 0; i < 26; i++) { const d = .5 * Math.pow(i / 26, 1.3), t0 = w(.03 + d); at(t0, () => burst(t0, .05 + .03 * Math.random(), 'bandpass', 800 + 1000 * Math.random(), 1.3, .17 * (1 - d / .7), Math.random() * 1.4 - .7)); }
     }],
     // Sun breaks over Earth's limb: a bright airy shimmer on top of the thin tone
     [SPU.SUNUP, (n, w) => { burst(n, 1.1, 'bandpass', 3400, 1.1, .16, -.2); burst(w(.03), 1.0, 'bandpass', 5200, 1.4, .1, .25); }],
@@ -161,6 +166,7 @@ export function createSound(ac, out, real = (a, d) => d) {
       const n = ac.currentTime;
       if (last < 0 || t < last - .3) last = t;
       for (const [te, f] of ONE) if (last < te && t >= te) f(n, d => n + real(te, d));
+      flush(n);
       // Underwater bubbles: individual blips rising
       if (t > ST.SPLASH && t < ST.BREACH && (t < ST.HANG0 - .1 || t > ST.HANG1 + .05) && Math.random() < dt * (t < ST.FISH1 ? 9 : 4)) blip(n + Math.random() * .03, 380 + Math.random() * 900, .035 + .03 * Math.random());
       last = t;
@@ -217,6 +223,7 @@ export function createSound(ac, out, real = (a, d) => d) {
     // hard (intro skipped): the burst's tail and one-shots already scheduled stop too, at once
     stop(hard = false) {
       const n = ac.currentTime, gs = [wG, aG, pG, rG, nG, sG, rgG, thG, prG, irG, cuG, holeG, lvG, nwG];
+      queue.length = 0;
       if (hard) gs.push(res);
       gs.forEach(g => { g.gain.cancelScheduledValues(n); g.gain.setTargetAtTime(0, n, hard ? .015 : .06); });
       if (hard) { const o = osb; o.gain.setTargetAtTime(0, n, .015); setTimeout(() => o.disconnect(), 200); osb = gain(1); osb.connect(comp); }
