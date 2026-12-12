@@ -1262,6 +1262,12 @@ function fishPos(s, t, out) {
   return out;
 }
 function fishAt(s, t, out, q) {
+  // Once fully in the school (blend 1 at both samples) position and heading are the school's alone: skip the shard and dart paths
+  if (t >= ST.DART + 1.2) {
+    pieceAt(s, t, po); po.j = 1;
+    out[0] = po.x; out[1] = po.y; out[2] = po.z; q[0] = po.q[0]; q[1] = po.q[1]; q[2] = po.q[2]; q[3] = po.q[3];
+    return out;
+  }
   fishPos(s, t + .02, fp1); fishPos(s, t, out);
   const j = po.j, qo = po.q;
   // While hovering, fish lie across the cluster (circling it); from the dart they follow their own velocity
@@ -1636,7 +1642,7 @@ function updateShards(t) {
     } else {
       m = smooth01((t - s.ft) / (s.gq ? .32 : .6));
       fishAt(s, t + brD(s, t), hp, hq);
-      q = qSlerp(shardAt(s, Math.min(t, s.ft + .6), v3s), hq, m);
+      q = m < 1 ? qSlerp(shardAt(s, Math.min(t, s.ft + .6), v3s), hq, m) : hq.slice();
       glow = 2.3 * (1 - smooth01((t - s.ft - .2) / .35));
     }
     const eye = m > 0 ? smooth01((t - s.ft - .48) / .06) * (1 - smooth01((t - s.ft - .58) / .22)) : 0;
