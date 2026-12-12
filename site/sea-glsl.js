@@ -5,14 +5,16 @@ export const SEA_BASE = `
 uniform float uYs; uniform float uWall; uniform vec3 uSunW; uniform vec3 uSunA; uniform float uSeaT; uniform float uGlow;
 uniform sampler2D uNoise; uniform sampler2D uShaft; uniform vec2 uRes; uniform mat4 uInvProj; uniform mat4 uCamMat;
 uniform vec2 uLens; uniform float uStarAng; uniform float uSunK; uniform float uHaze;
-uniform vec4 uBeamP; uniform vec4 uBeamD; uniform float uBeamF;
+uniform vec4 uBeamP; uniform vec4 uBeamD; uniform float uBeamF; uniform vec4 uDome; uniform float uWet;
 const vec3 SIG = vec3(2.1, .62, .42) * 1e-3;
 const vec3 SUNC = vec3(1., .8, .56);
 float waveH(vec2 p){
   float t = uSeaT;
   return sin(dot(p, vec2(.0061, .0023)) + t * 1.3) * 4. + sin(dot(p, vec2(-.0037, .0071)) + t * 1.05) * 3.
     + (texture2D(uNoise, p / 900. + vec2(t * .011, t * .006)).g - .5) * 24.
-    + (texture2D(uNoise, p / 300. - vec2(t * .019, -t * .015)).a - .5) * 9.;
+    + (texture2D(uNoise, p / 300. - vec2(t * .019, -t * .015)).a - .5) * 9.
+    // The lead fish pushing the surface up into a dome just before it breaks through (xz, height, radius)
+    + uDome.z * exp(-dot(p - uDome.xy, p - uDome.xy) / (uDome.w * uDome.w));
 }
 vec3 waveN(vec2 p){
   float hx = waveH(p + vec2(5., 0.)) - waveH(p - vec2(5., 0.));
@@ -48,7 +50,12 @@ float lensWave(vec2 p){
   return sin(dot(p, vec2(.0061, .0023)) + t * 1.3) * 3. + sin(dot(p, vec2(-.0037, .0071)) + t * 1.05) * 2.
     + (texture2D(uNoise, p / 900. + vec2(t * .011, t * .006)).g - .5) * 7.;
 }
-float lensDl(vec2 ndc){ vec3 lp = lensP(ndc); return lp.y - uYs - lensWave(lp.xz); }
+// Water on the lens itself runs in bulges and tongues, so the waterline across the frame is never a ruled line
+float lensDl(vec2 ndc){
+  vec3 lp = lensP(ndc); float lx = ndc.x * uLens.x, t = uSeaT;
+  float wob = (1. + 1.2 * uWet) * (.9 * sin(lx * .17 + t * 2.1) + .35 * sin(lx * .43 - t * 3.3 + 1.7) + .12 * sin(lx * 1.1 + t * 4.4));
+  return lp.y - uYs - lensWave(lp.xz) - wob;
+}
 // Water body color: near-black downward, teal-blue horizontally, brighter upward with a glow toward the sun
 vec3 waterCol(vec3 ro, vec3 rd){
   vec3 Ta = exp(-SIG * max(uYs - ro.y, 0.) * .8);
@@ -242,8 +249,16 @@ void main(){
     if (abs(cameraPosition.y - uYs) < 160.) {
       // Draining: the band turns into a bright lip, and a wet sheet with drips trails just above it
       col *= 1. - .55 * (1. - .7 * dr) * exp(-dl * dl / 3.);
+      // The water film catches the sun: a bright lip along the top of the meniscus, a paler one under it, and a warm glare
+      // over the dry part just above, strongest toward the sun, so breaking through gets brighter instead of darker
+      // (uWet: the moments the lens goes through, 9.86–10.06 and 10.48–10.7)
+      float film = 1. - smoothstep(12., 70., abs(cameraPosition.y - uYs)), sa = pow(max(dot(rd, uSunA), 0.), 3.);
+      vec3 wl = vec3(1., .8, .58) * uGlow * uSunK;
+      col += film * (wl * ((.2 + .35 * uWet) * exp(-(dl - 1.1) * (dl - 1.1) / .14) + uWet * (.22 + .45 * sa) * exp(-max(dl, 0.) / 7.) * step(0., dl))
+        + vec3(.75, .95, 1.) * uGlow * (.1 + .2 * uWet) * exp(-(dl + 1.1) * (dl + 1.1) / .25));
       if (dr > 0. && dl > 0.) {
-        float len = 2. + 16. * smoothstep(.45, .85, n1) + 5. * n2, drip = exp(-dl / len) * smoothstep(.35, .65, n2 + .25 * n1);
+        // Short drips only: long ones smeared the sea behind into vertical stripes
+        float len = 1.5 + 4.5 * smoothstep(.45, .85, n1) + 2. * n2, drip = exp(-dl / len) * smoothstep(.35, .65, n2 + .25 * n1);
         float sheet = exp(-dl / 2.2);
         vec3 warm = vec3(1., .78, .55) * uGlow * uSunK;
         col = mix(col, col * vec3(.82, .92, .96) + warm * .04, dr * max(sheet, .3 * drip));

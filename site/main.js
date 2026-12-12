@@ -273,6 +273,8 @@ function fracture(P, rng) {
   }
   const out = [];
   for (const c of cells) { const p = clipScreen(c); if (p.length >= 3 && areaC(p)[0] > 8) out.push(p); }
+  // The crack's own lines (each spoke as a polyline out from the impact, and the ring radii), for growing the cracks in order
+  out.spk = ang.map((a, k) => [[P[0], P[1]], ...V.map(row => row[k])]); out.radii = radii;
   return out;
 }
 // Split each tile into 9 Voronoi pieces so golden seams glow when reassembled
@@ -333,7 +335,7 @@ void main(){
 }`;
 
 const SHARD_VS = `
-attribute vec3 aDstL; attribute vec3 aBirdL; attribute vec3 aNS; attribute vec3 aND; attribute vec2 aUvS; attribute vec2 aUvD; attribute vec2 aEF; attribute float aId;
+attribute vec3 aDstL; attribute vec3 aBirdL; attribute vec3 aNS; attribute vec3 aND; attribute vec2 aUvS; attribute vec2 aUvD; attribute vec2 aEF; attribute float aId; attribute vec3 aCK; varying vec3 vCK;
 uniform highp sampler2D uState; uniform float uWing;
 varying vec3 vN; varying vec3 vW; varying vec2 vUvS; varying vec2 vUvD; varying vec2 vEF; varying vec4 vFx; varying vec2 vHeat; varying float vFish;
 varying vec2 vLoc; varying vec3 vAx; varying vec3 vAy;
@@ -367,14 +369,14 @@ void main(){
   n = vec3(n.xy - n.z * g, n.z);
   vec3 wp = s0.xyz + qrot(q, lp);
   vN = qrot(q, n);
-  vW = wp; vUvS = aUvS; vUvD = aUvD; vEF = aEF; vHeat = s3.yz; vFish = s0.w;
+  vW = wp; vUvS = aUvS; vUvD = aUvD; vEF = aEF; vHeat = s3.yz; vFish = s0.w; vCK = aCK;
   vLoc = vec2(xn, yn); vAx = qrot(q, vec3(1., 0., 0.)); vAy = qrot(q, vec3(0., 1., 0.));
   gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.);
 }`;
 
 const SHARD_FS = SEA_COMMON + CLOUD_BASE + CLOUD_FOG + `
 uniform sampler2D uTerm; uniform sampler2D uAtlas; uniform vec3 uStarW; uniform float uIgnite; uniform float uSeaOn; uniform sampler2D uRefr;
-varying vec3 vN; varying vec3 vW; varying vec2 vUvS; varying vec2 vUvD; varying vec2 vEF; varying vec4 vFx; varying vec2 vHeat; varying float vFish;
+varying vec3 vN; varying vec3 vW; varying vec2 vUvS; varying vec2 vUvD; varying vec2 vEF; varying vec4 vFx; varying vec2 vHeat; varying float vFish; varying vec3 vCK; uniform vec2 uCk;
 varying vec2 vLoc; varying vec3 vAx; varying vec3 vAy;
 vec3 lin(vec3 c){ return pow(c, vec3(2.2)); }
 float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -419,8 +421,11 @@ void main(){
     vec3 base = mix(texture2D(uTerm, vUvS).rgb, texture2D(uAtlas, vUvD).rgb * .93, vFx.x);
     base *= mix(.22, 1., smoothstep(.12, .96, ndv));
     col = base + env * F + glint;
+    // First knock (uCk.y = 1): each edge lights when its crack reaches it, at its own brightness and width
+    float cg = mix(1., smoothstep(vCK.x, vCK.x + .035, uCk.x) * vCK.y, uCk.y), cw = mix(1., vCK.z, uCk.y);
     float e = max(vEF.x, 0.) / max(fwidth(vEF.x), 1e-5);
-    float line = 1. - smoothstep(.3, 1.25, e), glow = exp(-e * .9);
+    float ec = e / cw, line = 1. - smoothstep(.3, 1.25, ec), glow = exp(-ec * .9) * cg;
+    line *= cg;
     col += (line * 1.9 + glow * .3) * vFx.y * (sea ? vec3(.2, .74, 1.) : lin(vec3(1., .72, .5)));
     if (!sea) col += (line * 1.7 + glow * .55) * vFx.z * lin(vec3(.93, .6, .34)) * 1.5;
   } else if (vEF.y < 1.5) {
@@ -653,6 +658,37 @@ const FOV = 40;
 let D = 1;
 const camDist = () => (H / 2) / Math.tan(THREE.MathUtils.degToRad(FOV / 2));
 const RES = 12, TH = 6;
+let crackInfo = null, leadS = null;
+const domeO = {};
+// First knock: when the crack reaches one edge of a shard, how bright and how wide its line is. Three main cracks race out first,
+// the other spokes follow, then the rings in two beats; lines are thick and bright at the impact and fade to hairlines far out.
+// Screen-border edges are not cracks. Returns [time, brightness, width]
+function crackEdge(mx, my, ex, ey) {
+  const C = crackInfo, P = C.P, r = Math.hypot(mx - P[0], my - P[1]), rn = Math.min(1, r / C.R);
+  if (Math.abs(mx) > W / 2 - 1.5 || Math.abs(my) > H / 2 - 1.5) {
+    const el = Math.hypot(ex, ey) || 1;
+    if ((Math.abs(Math.abs(mx) - W / 2) < 1.5 && Math.abs(ex) / el < .05) || (Math.abs(Math.abs(my) - H / 2) < 1.5 && Math.abs(ey) / el < .05)) return [9, 0, 1];
+  }
+  if (r < 4) return [0, 1.6, 2.6];
+  let best = 1e9, bk = -1;
+  C.spk.forEach((pl, k) => {
+    for (let j = 0; j < pl.length - 1; j++) {
+      const a = pl[j], b = pl[j + 1], dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1;
+      const u = Math.max(0, Math.min(1, ((mx - a[0]) * dx + (my - a[1]) * dy) / l2)), d = Math.hypot(mx - a[0] - dx * u, my - a[1] - dy * u);
+      if (d < best) { best = d; bk = k; }
+    }
+  });
+  const el = Math.hypot(ex, ey) || 1, rad = Math.abs((mx - P[0]) * ex + (my - P[1]) * ey) / (r * el), near = Math.exp(-r / 260);
+  if (best < 7 && rad > .6) {
+    if (C.main.includes(bk)) return [.14 * rn, 1.5 * (.35 + .65 * Math.exp(-r / 600)), 1.4 + 1.6 * Math.exp(-r / 400)];
+    return [.045 + .2 * rn, .3 + .9 * near, .7 + 1.1 * near];
+  }
+  // Rings: dense round the impact, only broken arcs far out (some sectors of the outer rings stay uncracked)
+  let j = 0; C.radii.forEach((R, i) => { if (Math.abs(R - r) < Math.abs(C.radii[j] - r)) j = i; });
+  const sec = Math.floor(((Math.atan2(my - P[1], mx - P[0]) + TAU) % TAU) / TAU * C.spk.length), hs = Math.abs(Math.sin(j * 127.1 + sec * 311.7) * 43758.5) % 1;
+  const skip = rn > .45 && hs < .2 + .5 * rn ? .1 : 1;
+  return [Math.max((j % 2 ? .15 : .09) + .13 * rn, .065 + .2 * rn), (.05 + 1.1 * Math.exp(-r / 110)) * skip, .45 + .9 * near];
+}
 // Timeline (seconds since first knock): crack & hold for second knock → slow-mo burst → bullet time side orbit → dive into sea → sky → space (in sea.js, sky.js, space.js)
 // → time freezes before the black hole, waiting for the third knock → the void cracks and shatters like glass → burst, molten gold splashes into the 9 tiles to cast the 3x3 grid
 const T_HOLD = .36, T_BURST = .4, T_ORB0 = .78, T_ORB1 = ST.DIVE;
@@ -734,7 +770,7 @@ if (renderer) {
   const blank = new THREE.DataTexture(new Uint8Array([38, 38, 36, 255]), 1, 1); blank.needsUpdate = true;
   stateTex = new THREE.DataTexture(new Float32Array(20), 1, 5, THREE.RGBAFormat, THREE.FloatType); stateTex.needsUpdate = true;
   shardMat = new THREE.ShaderMaterial({
-    uniforms: { ...sea.U, uState: { value: stateTex }, uTerm: { value: blank }, uAtlas: { value: atlasTex }, uStarW: { value: new THREE.Vector3(0, 0, -380) }, uIgnite: { value: 0 }, uSeaOn: { value: 0 }, uWing: { value: 0 } },
+    uniforms: { ...sea.U, uCk: { value: new THREE.Vector2(0, 0) }, uState: { value: stateTex }, uTerm: { value: blank }, uAtlas: { value: atlasTex }, uStarW: { value: new THREE.Vector3(0, 0, -380) }, uIgnite: { value: 0 }, uSeaOn: { value: 0 }, uWing: { value: 0 } },
     vertexShader: SHARD_VS, fragmentShader: SHARD_FS, side: THREE.DoubleSide,
   });
   shardMesh = new THREE.Mesh(new THREE.BufferGeometry(), shardMat); shardMesh.frustumCulled = false; scene.add(shardMesh);
@@ -840,7 +876,8 @@ function rebuildGeometry() {
   N = shards.length;
   const n = N * RES * 12;
   const pos = new Float32Array(n * 3), dst = new Float32Array(n * 3), brd = new Float32Array(n * 3), ns = new Float32Array(n * 3), nd = new Float32Array(n * 3);
-  const uvs = new Float32Array(n * 2), uvd = new Float32Array(n * 2), ef = new Float32Array(n * 2), ids = new Float32Array(n);
+  const uvs = new Float32Array(n * 2), uvd = new Float32Array(n * 2), ef = new Float32Array(n * 2), ids = new Float32Array(n), ckA = new Float32Array(n * 3);
+  let ck = [0, 1, 1];
   let o = 0;
   for (let id = 0; id < N; id++) {
     const s = shards[id], A = s.srcR, B = s.dstR, C = s.birdR || B, T = s.tile >= 0 ? tiles[s.tile] : null;
@@ -857,10 +894,12 @@ function rebuildGeometry() {
         const u = (s.dx + bx - T.x0) / T.s, v = (s.dy + by - T.y0) / T.s, col = T.i % 3, row = (T.i / 3) | 0;
         uvd[o2] = (col + .006 + u * .988) / 3; uvd[o2 + 1] = (2 - row + .006 + v * .988) / 3;
       }
-      ef[o2] = edge; ef[o2 + 1] = face; ids[o] = id; o++;
+      ef[o2] = edge; ef[o2 + 1] = face; ids[o] = id; ckA.set(ck, o * 3); o++;
     };
     for (let k = 0; k < RES; k++) {
       const k2 = (k + 1) % RES;
+      ck = s.crack && crackInfo ? crackEdge(s.cx + (A[k][0] + A[k2][0]) / 2, s.cy + (A[k][1] + A[k2][1]) / 2, A[k2][0] - A[k][0], A[k2][1] - A[k][1]) : [0, 1, 1];
+      if (s.crack && crackInfo) s.cd = k ? Math.min(s.cd, ck[0]) : ck[0];
       put(-1, 0, 0, 1, 0, 0, 1, 0, 0, 1); put(k, 0, 0, 0, 0, 0, 1, 0, 0, 1); put(k2, 0, 0, 0, 0, 0, 1, 0, 0, 1);
       put(-1, -TH, 1, 1, 0, 0, -1, 0, 0, -1); put(k2, -TH, 1, 0, 0, 0, -1, 0, 0, -1); put(k, -TH, 1, 0, 0, 0, -1, 0, 0, -1);
       let ex = A[k2][0] - A[k][0], ey = A[k2][1] - A[k][1], el = Math.hypot(ex, ey) || 1;
@@ -881,6 +920,7 @@ function rebuildGeometry() {
   g.setAttribute('aUvD', new THREE.BufferAttribute(uvd, 2));
   g.setAttribute('aEF', new THREE.BufferAttribute(ef, 2));
   g.setAttribute('aId', new THREE.BufferAttribute(ids, 1));
+  g.setAttribute('aCK', new THREE.BufferAttribute(ckA, 3));
   shardMesh.geometry.dispose(); shardMesh.geometry = g;
   stateArr = new Float32Array(Math.max(N, 1) * 20);
   stateTex.dispose();
@@ -901,11 +941,13 @@ const randAxis = rng => { const u = rng() * 2 - 1, th = rng() * TAU, s = Math.sq
 
 function buildIntro(P) {
   const rng = mulberry32(qs.has('seed') ? +qs.get('seed') : (Math.random() * 1e9) | 0);
-  shards = fracture(P, rng).map(poly => {
+  const fr = fracture(P, rng);
+  crackInfo = { P, spk: fr.spk, radii: fr.radii, main: [1, 7, 12], R: Math.max(...[[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => Math.hypot(a * W / 2 - P[0], b * H / 2 - P[1]))) };
+  shards = fr.map(poly => {
     const [a, cx, cy] = areaC(poly), ax = randAxis(rng), srcR = resample(poly, cx, cy, RES);
     const dist = Math.hypot(cx - P[0], cy - P[1]), near = Math.exp(-dist / 240);
     return {
-      cx, cy, area: Math.abs(a), srcR, dstR: srcR, tile: -1, dx: cx, dy: cy, cd: dist / 3200, cl: .4 + .6 * Math.exp(-dist / 360),
+      cx, cy, area: Math.abs(a), srcR, dstR: srcR, tile: -1, dx: cx, dy: cy, cd: 0, crack: true, cl: .4 + .6 * Math.exp(-dist / 360),
       jx: (rng() - .5) * 4 * (.3 + near), jy: (rng() - .5) * 4 * (.3 + near), jz: -rng() * 5 * near, tilt: (rng() - .5) * .07,
       ax: ax[0], ay: ax[1], az: ax[2], r1: rng(), r2: rng(), r3: rng(), r4: rng(),
       vx: 0, vy: 0, vz: 0, w: 0, bs: 9,
@@ -917,6 +959,7 @@ function buildIntro(P) {
   shards.forEach(s => { s.dstR = outl(FISH, s.hl); s.birdR = outl(BIRD, s.hl * 1.2); s.dcx = FISH_CX * s.hl; });
   school.forEach(s => { s.srcR = s.dstR = outl(FISH, s.hl); s.birdR = outl(BIRD, s.hl * 1.2); s.scx = s.dcx = FISH_CX * s.hl; s.dx = s.cx; s.dy = s.cy; });
   shards = shards.concat(school);
+  leadS = shards.find(s => s.lead) || null;
   aimBurst(P);
   planSky(shards, mulberry32(5), SK.S0 - simAt(SK.S0));
   planSkim(mulberry32(9));
@@ -1581,6 +1624,11 @@ function updateIntro(live) {
     U.uBeamF.value = 40 + 560 * smooth01((t - 3.45) / .35);
   }
   U.uBeamP.value.w = bk;
+  // The lead fish domes the surface above it as it nears, and the dome falls away as its body comes through
+  const ld = leadS && t > 9.3 && t < 10.3 ? pieceAt(leadS, t, domeO) : null, yr = ld ? ld.y - YS : -1e3;
+  const bmp4 = (a, b, c, d) => smooth01((t - a) / (b - a)) * (1 - smooth01((t - c) / (d - c)));
+  U.uWet.value = Math.max(bmp4(9.86, 9.91, 9.97, 10.06), bmp4(10.48, 10.53, 10.6, 10.7));
+  U.uDome.value.set(ld ? ld.x : 0, ld ? ld.z : 0, 30 * smooth01((yr + 190) / 150) * (1 - smooth01((yr + 40) / 70)), 58);
   U.uWall.value = t < ST.SPLASH ? 1 : 0;
   // Atmospheric haze: distant birds fade into sunrise haze near the sea; above the clouds air clears so the ✻ flock silhouettes crisply
   U.uHaze.value = 9000 + 41000 * smooth01((t - SK.S0) / 1.6);
@@ -1945,6 +1993,7 @@ function renderFrame() {
   shardMesh.visible = (sOn && tIntro < SPU.IGN1 + .2) || castOn || mode !== 'intro';
   sparkPts.visible = mode === 'intro' && sparkOn;
   shardMat.uniforms.uSeaOn.value = sOn ? 1 : 0;
+  shardMat.uniforms.uCk.value.set(tIntro, mode === 'intro' ? 1 - smooth01((tIntro - .55) / .4) : 0);
   shardMat.uniforms.uWing.value = sOn && mode === 'intro' ? 1 - smooth01((tIntro - 12.0) / .35) : 0;
   camera.updateMatrixWorld();
   space.frame(camera, renderer, tIntro, sOn);

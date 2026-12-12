@@ -298,8 +298,18 @@ function leadPos(s, tf, out) {
   }
   return out;
 }
+// The lead fish's own clock: it lingers rising into the light under the surface, then punches through just as the lens
+// reaches the waterline (head out at ~9.91, tail clear by ~9.99) instead of leaving the water unseen at 9.8.
+// Same clock from 10.08 (fish time) on, so the hang, the wings and the flight are untouched
+export const LEAD_TV = 9.95;
+const LT = [[LEAD_B, LEAD_B, 1], [LEAD_TV, LEAD_T, 1.3], [10.08, 10.08, 1]];
+function leadTau(tf) {
+  if (tf <= LT[0][0] || tf >= LT[2][0]) return tf;
+  const [a, b] = tf < LT[1][0] ? [LT[0], LT[1]] : [LT[1], LT[2]], h = b[0] - a[0], u = (tf - a[0]) / h, u2 = u * u, u3 = u2 * u;
+  return (2 * u3 - 3 * u2 + 1) * a[1] + (u3 - 2 * u2 + u) * h * a[2] + (3 * u2 - 2 * u3) * b[1] + (u3 - u2) * h * b[2];
+}
 function leadAt(s, t, o) {
-  const tf = fishW(t);
+  const tf = leadTau(fishW(t));
   leadPos(s, tf, P0); leadPos(s, tf + .02, P1);
   o.x = P0[0]; o.y = P0[1]; o.z = P0[2];
   let dir = [P1[0] - P0[0], P1[1] - P0[1], P1[2] - P0[2]];
@@ -411,7 +421,7 @@ export function buildBubbles(shards, P, simAt, rng, fish, trail = []) {
   const t2 = T.DIVE + .5, s2 = simAt(t2), F = [];
   fish.forEach(s => {
     if (s.stay) return;
-    const lt = s.tr + s.dr, st = s2 + (s.ltv ?? lt) - t2;
+    const lt = s.tr + s.dr, st = s2 + (s.lead ? LEAD_TV : s.ltv ?? lt) - t2;
     if (s.lead) {
       // Lead fish, right by the lens: a big crown of backlit drops and a tall column; they hang in the air with it while time slows
       const vb = lv3(...LEAD_V);
@@ -458,6 +468,7 @@ export function createSea(renderer, scene, W, H, DPR) {
     uStarAng: { value: .085 }, uSunK: { value: 1 }, uHaze: { value: 9000 },
     // One hard shaft of light through the hovering shards (3.4–4.6): axis point + strength, axis direction + radius, falloff below the point
     uBeamP: { value: new THREE.Vector4(0, 0, 0, 0) }, uBeamD: { value: new THREE.Vector4(0, 1, 0, 50) }, uBeamF: { value: 700 },
+    uDome: { value: new THREE.Vector4(0, 0, 0, 60) }, uWet: { value: 0 },
   };
   const tri = () => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)); return g; };
   const bg = new THREE.Mesh(tri(), new THREE.ShaderMaterial({ uniforms: U, vertexShader: FULL_VS, fragmentShader: SEA_BG_FS, depthTest: false, depthWrite: false }));
