@@ -421,7 +421,8 @@ varying float vAge; varying float vEl; varying float vRnd;
 void main(){
   float age = uSimT - aF.z;
   vAge = age; vRnd = fract(aF.x * .0137 + aF.y * .0291);
-  if (age < 0. || age > 2.4) { gl_Position = vec4(2., 2., 2., 1.); gl_PointSize = 0.; return; }
+  // A ring is fully faded by 1.6 s (life below): drop it from then on rather than draw a hundred invisible quads
+  if (age < 0. || age > 1.6 || uGlow * uSunK < 1e-4) { gl_Position = vec4(2., 2., 2., 1.); gl_PointSize = 0.; return; }
   vec3 p = vec3(aF.x, uYs + 1.5, aF.y);
   vec4 mv = viewMatrix * vec4(p, 1.);
   gl_Position = projectionMatrix * mv;
@@ -432,11 +433,12 @@ void main(){
 export const FOAM_FS = SEA_COMMON + `
 varying float vAge; varying float vEl; varying float vRnd;
 void main(){
-  if (!pixAbove()) discard;
+  // Cheap ellipse test first; the waterline test (pixAbove) only for pixels that could show
   vec2 q = gl_PointCoord * 2. - 1.;
   q.y /= vEl;
   float r = length(q);
   if (r > 1.) discard;
+  if (!pixAbove()) discard;
   float a = atan(q.y, q.x), life = 1. - smoothstep(.3, 1.6, vAge);
   // Broken white-water ring (lumpy along its length) plus the churned patch in the middle that fades first
   float lump = .55 + .45 * sin(a * 7. + vRnd * 40.) * sin(a * 3. - vRnd * 17.);
