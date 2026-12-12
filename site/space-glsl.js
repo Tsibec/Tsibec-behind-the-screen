@@ -3,6 +3,8 @@
 export const SPACE_FS = `
 uniform mat4 uInvProj; uniform mat4 uCamMat; uniform vec2 uRes;
 uniform float uK, uTilt, uThin, uTw, uTwK, uAlt, uA0, uPix, uStars, uSunI, uMWk, uWarp, uWS, uBHon, uTau, uSpin, uHole, uCool, uSparse, uRing, uRingX, uE, uSw, uDh, uFl, uG, uNeb, uNZ, uGal, uGS, uGY, uNF, uNO;
+uniform vec3 uLz;
+float gThin = 0.;   // set only round the hush's bent stars, for a sparse scatter there
 uniform vec3 uSun, uMW, uBHc; uniform mat3 uBHm; uniform vec4 uMoon, uSt[3];
 vec3 rayDir(vec2 ndc){ vec4 v = uInvProj * vec4(ndc, 1., 1.); return normalize(mat3(uCamMat) * (v.xyz / v.w)); }
 float h13(vec3 p){ p = fract(p * vec3(.1031, .1030, .0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
@@ -38,7 +40,7 @@ vec3 stars(vec3 d){
       float sg = uPix * (.6 + .9 * b);
       vec3 tint = mix(vec3(.62, .76, 1.), vec3(1., .8, .58), h13(vec3(c.yx, 3.3 + float(L))));
       // Thin: drop the dense fine layer and the faintest stars, leaving a sparse scatter
-      float keep = mix(1., L == 0 ? smoothstep(.004, .04, b) : 0., max(uThin, uSparse));
+      float keep = mix(1., L == 0 ? smoothstep(.004, .04, b) : 0., max(max(uThin, uSparse), gThin));
       col += tint * (.06 + 3.2 * b) * exp(-ang * ang / (2. * sg * sg)) * smoothstep(1.15, .9, cd) * keep;
     }
   }
@@ -249,6 +251,18 @@ void main(){
     col += rc * tr; acc += rc * .5 * uRingX;
   }
   col = acc + col * tr;
+  // The hush (uLz: strength, Einstein angle, pupil angle): before the ring shows, starlight fades in bent round something unseen. Stars slide out
+  // and stretch into arcs round a black pupil that swells toward the frame edges, where the photon ring then lights and closes in.
+  // Art, drawn over the shadow (the camera is inside it); gone by the time the ring is in frame
+  if (uLz.x > 0.) {
+    vec3 lc = -normalize(uBHc), ld = normalize(uBHm * rd);
+    float lct = clamp(dot(ld, lc), -1., 1.), lth = acos(lct);
+    vec3 lp = ld - lc * lct; float lpl = length(lp); lp = lpl > 1e-5 ? lp / lpl : vec3(0.);
+    float lbe = lth - uLz.y * uLz.y / max(lth, 1e-3);
+    gThin = 1.;
+    col += stars(normalize((lc * cos(lbe) + lp * sin(lbe)) * uBHm)) * uLz.x * smoothstep(uLz.z, uLz.z + .05, lth);
+    gThin = 0.;
+  }
   // Warp: blue-white core glow dead ahead with radial streaks rushing outward
   if (uWarp > 0.) {
     vec2 q = (gl_FragCoord.xy - .5 * uRes) / uRes.y;

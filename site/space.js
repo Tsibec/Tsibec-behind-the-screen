@@ -249,7 +249,7 @@ export function createSpace(scene, W, DPR) {
   const Un = {
     uInvProj: { value: new THREE.Matrix4() }, uCamMat: { value: new THREE.Matrix4() }, uRes: { value: new THREE.Vector2(1, 1) },
     uK: { value: 0 }, uTilt: { value: 0 }, uThin: { value: 0 }, uTw: { value: 1 }, uTwK: { value: 0 }, uAlt: { value: A0 }, uA0: { value: A0 }, uPix: { value: .001 }, uStars: { value: 1 }, uSunI: { value: 1 }, uMWk: { value: 1 },
-    uWarp: { value: 0 }, uWS: { value: 0 }, uBHon: { value: 0 }, uTau: { value: 0 }, uSpin: { value: 1 }, uHole: { value: 0 }, uCool: { value: 0 }, uSparse: { value: 0 }, uRing: { value: 0 }, uRingX: { value: 0 }, uE: { value: 0 }, uSw: { value: -1.6 }, uDh: { value: .1 }, uFl: { value: 0 }, uG: { value: 0 }, uMoon: { value: new THREE.Vector4(0, 0, 0, 0) },
+    uWarp: { value: 0 }, uWS: { value: 0 }, uBHon: { value: 0 }, uTau: { value: 0 }, uSpin: { value: 1 }, uHole: { value: 0 }, uCool: { value: 0 }, uSparse: { value: 0 }, uRing: { value: 0 }, uRingX: { value: 0 }, uLz: { value: new THREE.Vector3() }, uE: { value: 0 }, uSw: { value: -1.6 }, uDh: { value: .1 }, uFl: { value: 0 }, uG: { value: 0 }, uMoon: { value: new THREE.Vector4(0, 0, 0, 0) },
     uNeb: { value: 0 }, uNZ: { value: 0 }, uSt: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] }, uGal: { value: 0 }, uGS: { value: 1 }, uGY: { value: 0 }, uNF: { value: 0 }, uNO: { value: 0 },
     uSun: { value: SUNA.clone() }, uMW: { value: new THREE.Vector3(.42, .78, -.46).normalize() },
     uBHc: { value: new THREE.Vector3(0, 0, 100) }, uBHm: { value: BH.mat },
@@ -326,6 +326,8 @@ export function createSpace(scene, W, DPR) {
       // The sky around the hole thins to sparse sharp stars on black as the camera pulls back; the disk cools with ✻ as time stops
       Un.uSparse.value = t >= U.STOP ? ss((t - U.APP0) / .6) : 0;
       Un.uRing.value = t >= U.STOP ? Math.max(ss((t - U.APP0) / .6), ss((t - U.APP0 - .05) / .25)) : 0;
+      // The hush: starlight bent round the unseen hole (fades in .2 s after the stop, out as the ring reaches the frame edges); the pupil swells with the bend
+      { const le = .06 + .44 * ss((t - U.STOP - .2) / .7); Un.uLz.value.set(t > U.STOP ? .55 * ss((t - U.STOP - .2) / .3) * (1 - ss((t - U.APP0 - .12) / .2)) : 0, le, .75 * le); }
       Un.uRingX.value = ss((t - U.APP0 - .05) / .15) * (1 - ss((t - U.APP0 - .75) / .4));
       // Inside the warp: the nebula (gas walls rushing past, three young stars flashing by close) and then the galaxy, its core where the hole will open
       // In: from NEB0-.1 over .6 s the gas comes from far ahead to the edges (uNF); out: from NEB1-.22 over .55 s it opens around the galaxy core (uNO)
