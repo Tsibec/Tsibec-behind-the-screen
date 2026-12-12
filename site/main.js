@@ -1061,6 +1061,8 @@ function aimBurst(P) {
   orbit.yaw = (P[0] > 0 ? -1 : 1) * .82;
   orbit.ax = (P[0] + SW.x) / 2; orbit.ay = (P[1] + SW.y) / 2; orbit.az = -170;
   // Hero piece: the biggest shard on the assistant's last line, parked 300 ahead of where the orbit is at 1.35 s, a little to the side
+  // Planned again on release (the line is typed by then): drop the mark left by the first plan, so only one piece is the hero
+  shards.forEach(s => { if (s.hero) s.hero = null; });
   const L = term.reL || [16, W * .6, 150], ly = H / 2 - L[2], cand = shards.filter(s => !s.school && Math.abs(s.cy - ly) < 45 && s.cx > L[0] - W / 2 - 20 && s.cx < L[1] - W / 2 + 20);
   const hero = cand.reduce((b, s) => (!b || s.area > b.area ? s : b), null);
   if (hero) {
@@ -1882,7 +1884,7 @@ function crack(sx, sy) {
   stopTyping();
   setScale(probeTier().s);
   const frozen = freezeAt >= 0;
-  Object.assign(term, { typed: Q.length, think: -1, rt: RT.length, re: frozen ? RE.length : 0, cursor: true });
+  Object.assign(term, { typed: Q.length, think: -1, rt: RT.length, re: frozen ? RE.length : 0, cursor: true, reL: null });
   drawTerm();
   layout();
   if (termTex) termTex.dispose();
