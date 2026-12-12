@@ -487,7 +487,7 @@ void main(){
       g += bk * (vec3(1., .82, .52) * fl * (.55 + 1.6 * cau) * 2.8 + rb * rimB * 4.);
     }
     // Light catching the glass as it sinks (whole face flashes; vFx.z is only a seam in the cast)
-    // On fish (the school's turning flash at ~7.2) the flash is a mirror catching the surface light facet by facet: a flat wash of
+    // On fish (the new school's first flash at ~5.45 and its turning flash at ~7.2) the flash is a mirror catching the surface light facet by facet: a flat wash of
     // the same colour over the whole body turned the school into pale paper cut-outs
     float fv = mix(1., .45 + 1.5 * pow(clamp(Rg.y * .5 + .5, 0., 1.), 5.) * (.6 + .8 * hash(floor(vLoc * vec2(3.2, 3.4)))), ff);
     g += vFx.z * (up * 1.5 + Lc * .9) * (vEF.y < 1.5 ? 1. : .4) * fv;
@@ -1476,7 +1476,22 @@ function gustPass(t) {
     // Each fish swings round at its own moment, rippling out from the middle instead of the whole school snapping together
     const wqi = wq * smooth01((t - GUST[0] - g.tw) / .12);
     if (Math.hypot(...dir) > 1e-3 && wqi > 0) {
-      const q0 = [a[o], a[o + 1], a[o + 2], a[o + 3]], q = qSlerp(q0, headQ(dir, [0, 1, 0], 0), wqi);
+      // Pouring in at the lens and wheeling off, most fish swim near the line of sight with their flank edge-on to it, and the
+      // stream read as a tangle of glass splinters rather than fish (5.6–6.1). Each rolls toward showing its flank to the lens,
+      // the way a school flashes as it turns
+      let up = [0, 1, 0];
+      const rk = .75 * smooth01((t - 5.56) / .12);
+      if (rk > 0) {
+        const X = nrm3(dir), V = nrm3([gA[0] - cp.x, gA[1] - cp.y, gA[2] - cp.z]), xv = X[0] * V[0] + X[1] * V[1] + X[2] * V[2];
+        const Vp = [V[0] - X[0] * xv, V[1] - X[1] * xv, V[2] - X[2] * xv], m = Math.hypot(...Vp);
+        if (m > .15) {
+          let Y = [Vp[1] * X[2] - Vp[2] * X[1], Vp[2] * X[0] - Vp[0] * X[2], Vp[0] * X[1] - Vp[1] * X[0]];
+          if (Y[1] < 0) Y = Y.map(v => -v);
+          const k = rk * smooth01((m - .15) / .2);
+          up = nrm3([Y[0] * k, 1 - k + Y[1] * k, Y[2] * k]);
+        }
+      }
+      const q0 = [a[o], a[o + 1], a[o + 2], a[o + 3]], q = qSlerp(q0, headQ(dir, up, 0), wqi);
       a[o] = q[0]; a[o + 1] = q[1]; a[o + 2] = q[2]; a[o + 3] = q[3];
     }
     // Silver flash running out from the middle as they bank (two rings), and the near ones kick hard as they pass
