@@ -1682,7 +1682,7 @@ function updateIntro(live) {
   const ld = leadS && t > 9.3 && t < 10.3 ? pieceAt(leadS, t, domeO) : null, yr = ld ? ld.y - YS : -1e3;
   const bmp4 = (a, b, c, d) => smooth01((t - a) / (b - a)) * (1 - smooth01((t - c) / (d - c)));
   U.uWet.value = Math.max(bmp4(9.86, 9.91, 9.97, 10.06), bmp4(10.48, 10.53, 10.6, 10.7));
-  U.uDome.value.set(ld ? ld.x : 0, ld ? ld.z : 0, 30 * smooth01((yr + 190) / 150) * (1 - smooth01((yr + 40) / 70)), 58);
+  U.uDome.value.set(ld ? ld.x : 0, ld ? ld.z : 0, ld ? Math.max(.02, 30 * smooth01((yr + 190) / 150) * (1 - smooth01((yr + 40) / 70))) : 0, 58);
   U.uWall.value = t < ST.SPLASH ? 1 : 0;
   // Atmospheric haze: distant birds fade into sunrise haze near the sea; above the clouds air clears so the ✻ flock silhouettes crisply
   U.uHaze.value = 9000 + 41000 * smooth01((t - SK.S0) / 1.6);
