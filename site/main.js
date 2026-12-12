@@ -427,7 +427,14 @@ void main(){
     float e = max(vEF.x, 0.) / max(fwidth(vEF.x), 1e-5);
     float ec = e / cw, line = 1. - smoothstep(.3, 1.25, ec), glow = exp(-ec * .9) * cg;
     line *= cg;
-    col += (line * 1.9 + glow * .3) * vFx.y * (sea ? vec3(.2, .74, 1.) : lin(vec3(1., .72, .5)));
+    // The rim light that runs through the panes as they fold into fish (from ~4.5 s; uCk.x is story time) is light caught inside
+    // the glass, not a flat neon outline: a thin white-hot edge that flickers along its length and bleeds inward through the pane
+    float rk = sea ? smoothstep(4.3, 4.5, uCk.x) : 0.;
+    col += (line * 1.9 + glow * .3) * vFx.y * (sea ? vec3(.2, .74, 1.) : lin(vec3(1., .72, .5))) * (1. - .7 * rk);
+    if (rk > 0. && vFx.y > 0.) {
+      float sp = .45 + 1.1 * vnoise(vW.xy * .05 + vW.z * .03);
+      col += vFx.y * rk * (vec3(.75, .96, 1.) * (1. - smoothstep(0., .9, e)) * 1.1 * sp + vec3(.2, .74, 1.) * (exp(-e * .2) * .3 + exp(-e * .05) * .05));
+    }
     if (!sea) col += (line * 1.7 + glow * .55) * vFx.z * lin(vec3(.93, .6, .34)) * 1.5;
   } else if (vEF.y < 1.5) {
     col = lin(vec3(.04, .045, .055)) + env * (.35 + F) + glint * .8;
