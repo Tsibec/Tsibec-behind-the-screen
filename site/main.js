@@ -399,6 +399,10 @@ void main(){
 
 const SHARD_FS = SEA_COMMON + CLOUD_BASE + CLOUD_FOG + `
 uniform sampler2D uTerm; uniform sampler2D uAtlas; uniform vec3 uStarW; uniform float uIgnite; uniform float uSeaOn; uniform sampler2D uRefr;
+// Edge widths are counted in full-resolution pixels (uPxK = DPR / render scale), so a weak device drawn at lower resolution keeps
+// the same hairlines and the same fish/shard detail instead of everything getting thicker
+uniform float uPxK;
+float pxW(float x){ return fwidth(x) / uPxK; }
 varying vec3 vN; varying vec3 vW; varying vec2 vUvS; varying vec2 vUvD; varying vec2 vEF; varying vec4 vFx; varying vec2 vHeat; varying float vFish; varying vec3 vCK; uniform vec2 uCk; uniform float uWing;
 varying vec2 vLoc; varying vec3 vAx; varying vec3 vAy;
 vec3 lin(vec3 c){ return pow(c, vec3(2.2)); }
@@ -447,7 +451,7 @@ void main(){
     // First knock (uCk.y = 1): each edge lights when its crack reaches it, at its own brightness (squared: the lines are added in
     // linear light, so a plain 0.2 still reads as nearly full on screen) and width
     float cg = mix(1., smoothstep(vCK.x, vCK.x + .035, uCk.x) * vCK.y * vCK.y, uCk.y), cw = mix(1., vCK.z, uCk.y);
-    float e = max(vEF.x, 0.) / max(fwidth(vEF.x), 1e-5);
+    float e = max(vEF.x, 0.) / max(pxW(vEF.x), 1e-5);
     float ec = e / cw, line = 1. - smoothstep(.3, 1.25, ec), glow = exp(-ec * .9) * cg;
     line *= cg;
     // The rim light that runs through the panes as they fold into fish (from ~4.5 s; uCk.x is story time) is light caught inside
@@ -481,14 +485,14 @@ void main(){
     vec2 suv = gl_FragCoord.xy / uRes, o = (mat3(viewMatrix) * Ng).xy * (vEF.y > 1.5 ? .025 : mix(.03, .06, ff));
     vec3 tr = vec3(texture2D(uRefr, suv - o).r, texture2D(uRefr, suv - o * 1.1).g, texture2D(uRefr, suv - o * 1.2).b);
     // Outline: a hairline of piped light on the very edge, then a darker band where the view bends off into the deep
-    float e = max(vEF.x, 0.) / max(fwidth(vEF.x), 1e-5);
+    float e = max(vEF.x, 0.) / max(pxW(vEF.x), 1e-5);
     float rimB = vEF.y < 1.5 ? exp(-e * .7) : 0., rimD = vEF.y < 1.5 ? smoothstep(.8, 2.5, e) * (1. - smoothstep(3., 9., e)) : 0.;
     vec3 up = waterCol(vW, vec3(0., 1., 0.));
     vec3 g;
     if (vEF.y > 1.5) {
       // Cut edge of the pane: a flat bright cyan band read as painted plastic. Now a darker green core you see into, a mirror
       // sheen that comes and goes with the angle, and a hairline of light along both rims where it meets the faces
-      float u = clamp(vEF.x, 0., 1.), eb = min(u, 1. - u) / max(fwidth(u), 1e-4), hl = exp(-eb * .8);
+      float u = clamp(vEF.x, 0., 1.), eb = min(u, 1. - u) / max(pxW(u), 1e-4), hl = exp(-eb * .8);
       g = tr * vec3(.14, .4, .38) + envg * (.08 + 1.2 * Fg) + up * .1 + glg * 1.4 + (up * 1.5 + Lc * .6) * hl;
     }
     else {
@@ -498,7 +502,7 @@ void main(){
       vec3 tint = mix(vec3(.5, .64, .68), vec3(.3, .42, .48), ff);
       // A piece passing right by the lens (radius past ~40 px) once the school has formed (from ~5 s; uCk.x is story time)
       // clears toward lit glass, so it reads as water bending the school behind it instead of a dark slab
-      float bigP = smoothstep(40., 110., 1. / max(fwidth(vEF.x), 1e-5)) * max(ff, smoothstep(4.9, 5.3, uCk.x));
+      float bigP = smoothstep(40., 110., 1. / max(pxW(vEF.x), 1e-5)) * max(ff, smoothstep(4.9, 5.3, uCk.x));
       tint = mix(tint, vec3(.82, .95, 1.), .75 * bigP); rimD *= 1. - .7 * bigP;
       g = tr * tint * (1. - Fr) * (1. - .55 * rimD) + envg * Fr * mix(1.5, 2.1, ff) + glg * mix(1.4, 2., ff) + (up * mix(1.4, 2.4, ff) + Lc * .3) * rimB;
       if (vEF.y < .5) g += col * mix(.5, .08, ff);
@@ -547,7 +551,7 @@ void main(){
         + SUNC * uGlow * pow(max(dot(-V, uSunA), 0.), 4.) * pow(1. - ndv, 6.) * 1.6 * sd) * (1. - .9 * uIn * (1. - min(uTear * 3., 1.)));
       // Backlit feather edges: light comes through the thin outline in gold when the bird is between camera and sun.
       // Only birds big enough on screen (radius > ~10 px) get it, so distant ones stay dark silhouettes
-      float px = 1. / max(fwidth(vEF.x), 1e-5), eR = vEF.y < 1.5 ? max(vEF.x, 0.) * px : 99.;
+      float px = 1. / max(pxW(vEF.x), 1e-5), eR = vEF.y < 1.5 ? max(vEF.x, 0.) * px : 99.;
       fc += SUNC * vec3(1., .6, .3) * uGlow * pow(max(dot(-V, uSunA), 0.), 3.) * (exp(-eR * .6) * 1.8 + exp(-eR * .18) * .2)
         * smoothstep(8., 18., px) * (1. - .9 * uIn * (1. - min(uTear * 3., 1.)));
       // Climbing at the light: birds go black against the glow
@@ -828,7 +832,7 @@ if (renderer) {
   const blank = new THREE.DataTexture(new Uint8Array([38, 38, 36, 255]), 1, 1); blank.needsUpdate = true;
   stateTex = new THREE.DataTexture(new Float32Array(20), 1, 5, THREE.RGBAFormat, THREE.FloatType); stateTex.needsUpdate = true;
   shardMat = new THREE.ShaderMaterial({
-    uniforms: { ...sea.U, uCk: { value: new THREE.Vector2(0, 0) }, uState: { value: stateTex }, uTerm: { value: blank }, uAtlas: { value: atlasTex }, uStarW: { value: new THREE.Vector3(0, 0, -380) }, uIgnite: { value: 0 }, uSeaOn: { value: 0 }, uWing: { value: 0 } },
+    uniforms: { ...sea.U, uCk: { value: new THREE.Vector2(0, 0) }, uState: { value: stateTex }, uTerm: { value: blank }, uAtlas: { value: atlasTex }, uStarW: { value: new THREE.Vector3(0, 0, -380) }, uIgnite: { value: 0 }, uSeaOn: { value: 0 }, uWing: { value: 0 }, uPxK: { value: DPR / RS } },
     vertexShader: SHARD_VS, fragmentShader: SHARD_FS, side: THREE.DoubleSide,
   });
   shardMesh = new THREE.Mesh(new THREE.BufferGeometry(), shardMat); shardMesh.frustumCulled = false; scene.add(shardMesh);
@@ -865,6 +869,7 @@ function sizeField() {
 // Resize every render target to the current window size and render scale RS
 function fitGL() {
   renderer.setPixelRatio(RS); renderer.setSize(W, H, false); composer.setPixelRatio(RS);
+  if (shardMat) shardMat.uniforms.uPxK.value = DPR / RS;
   bgMat.uniforms.uRes.value.set(W * RS, H * RS); bgMat.uniforms.uDpr.value = dustMat.uniforms.uDpr.value = RS;
   space.setDpr(RS); sizeField(); sea.resize(W, H, RS); sky.resize(W, H, RS);
 }
