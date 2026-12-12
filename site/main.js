@@ -461,8 +461,13 @@ void main(){
       // reflections flash when a face turns to the sun
       float Fr = mix(Fg, .1 + .9 * Fg, ff);
       vec3 tint = mix(vec3(.5, .64, .68), vec3(.3, .42, .48), ff);
+      // A piece passing right by the lens (radius past ~40 px) once the school has formed (from ~5 s; uCk.x is story time)
+      // clears toward lit glass, so it reads as water bending the school behind it instead of a dark slab
+      float bigP = smoothstep(40., 110., 1. / max(fwidth(vEF.x), 1e-5)) * max(ff, smoothstep(4.9, 5.3, uCk.x));
+      tint = mix(tint, vec3(.82, .95, 1.), .75 * bigP); rimD *= 1. - .7 * bigP;
       g = tr * tint * (1. - Fr) * (1. - .55 * rimD) + envg * Fr * mix(1.5, 2.1, ff) + glg * mix(1.4, 2., ff) + (up * mix(1.4, 2.4, ff) + Lc * .3) * rimB;
       if (vEF.y < .5) g += col * mix(.5, .08, ff);
+      g += bigP * (up * .8 + tr * .35 + envg * .25);
     }
     // Inside the hard light shaft (3.4–4.6) the panes flash white-gold, rippled by light from the surface, with a thin rainbow on the edge
     float bk = uBeamP.w > 0. ? beamIn(vW) : 0.;
