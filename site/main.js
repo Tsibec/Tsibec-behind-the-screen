@@ -421,8 +421,9 @@ void main(){
     vec3 base = mix(texture2D(uTerm, vUvS).rgb, texture2D(uAtlas, vUvD).rgb * .93, vFx.x);
     base *= mix(.22, 1., smoothstep(.12, .96, ndv));
     col = base + env * F + glint;
-    // First knock (uCk.y = 1): each edge lights when its crack reaches it, at its own brightness and width
-    float cg = mix(1., smoothstep(vCK.x, vCK.x + .035, uCk.x) * vCK.y, uCk.y), cw = mix(1., vCK.z, uCk.y);
+    // First knock (uCk.y = 1): each edge lights when its crack reaches it, at its own brightness (squared: the lines are added in
+    // linear light, so a plain 0.2 still reads as nearly full on screen) and width
+    float cg = mix(1., smoothstep(vCK.x, vCK.x + .035, uCk.x) * vCK.y * vCK.y, uCk.y), cw = mix(1., vCK.z, uCk.y);
     float e = max(vEF.x, 0.) / max(fwidth(vEF.x), 1e-5);
     float ec = e / cw, line = 1. - smoothstep(.3, 1.25, ec), glow = exp(-ec * .9) * cg;
     line *= cg;
@@ -681,13 +682,13 @@ function crackEdge(mx, my, ex, ey) {
   const el = Math.hypot(ex, ey) || 1, rad = Math.abs((mx - P[0]) * ex + (my - P[1]) * ey) / (r * el), near = Math.exp(-r / 260);
   if (best < 7 && rad > .6) {
     if (C.main.includes(bk)) return [.14 * rn, 1.5 * (.35 + .65 * Math.exp(-r / 600)), 1.4 + 1.6 * Math.exp(-r / 400)];
-    return [.045 + .2 * rn, .3 + .9 * near, .7 + 1.1 * near];
+    return [.045 + .2 * rn, .22 + .95 * near, .65 + 1.1 * near];
   }
   // Rings: dense round the impact, only broken arcs far out (some sectors of the outer rings stay uncracked)
   let j = 0; C.radii.forEach((R, i) => { if (Math.abs(R - r) < Math.abs(C.radii[j] - r)) j = i; });
   const sec = Math.floor(((Math.atan2(my - P[1], mx - P[0]) + TAU) % TAU) / TAU * C.spk.length), hs = Math.abs(Math.sin(j * 127.1 + sec * 311.7) * 43758.5) % 1;
-  const skip = rn > .45 && hs < .2 + .5 * rn ? .1 : 1;
-  return [Math.max((j % 2 ? .15 : .09) + .13 * rn, .065 + .2 * rn), (.05 + 1.1 * Math.exp(-r / 110)) * skip, .45 + .9 * near];
+  const skip = rn > .3 && hs < .35 + .5 * rn ? .06 : 1;
+  return [Math.max((j % 2 ? .15 : .09) + .13 * rn, .065 + .2 * rn), (.02 + 1.25 * Math.exp(-r / 75)) * skip, .4 + .9 * near];
 }
 // Timeline (seconds since first knock): crack & hold for second knock → slow-mo burst → bullet time side orbit → dive into sea → sky → space (in sea.js, sky.js, space.js)
 // → time freezes before the black hole, waiting for the third knock → the void cracks and shatters like glass → burst, molten gold splashes into the 9 tiles to cast the 3x3 grid
