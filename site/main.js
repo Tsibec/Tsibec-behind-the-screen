@@ -1647,6 +1647,8 @@ function buildSteady(reuse) {
   tiles.forEach(T => { T.doneAt = 0; });
   rebuildGeometry();
 }
+// Cooled gold seams: thin enough that the posters read through them (was .5, which drew over titles); hover lights them up
+const SEAM = .3;
 // Cast: 9 pieces per tile appear white-hot as molten gold lands, cooling inward to reveal the poster with golden seams
 function startCast() {
   castOn = true;
@@ -1658,7 +1660,7 @@ function updateCast(t, live) {
   for (let i = 0; i < N; i++) {
     const s = shards[i], a = t - castT[s.tile] - s.pd;
     if (a < 0) { writeState(i, s.dx, s.dy, 0, 1, Q0, 1, 0, 0, 0, 0, 0, 1); continue; }
-    writeState(i, s.dx, s.dy, -70 * Math.exp(-a / .12), 1, Q0, 1, 0, 1.5 * Math.exp(-a / .3) + .5 * smooth01(a / .4), 0,
+    writeState(i, s.dx, s.dy, -70 * Math.exp(-a / .12), 1, Q0, 1, 0, 1.5 * Math.exp(-a / .3) + SEAM * smooth01(a / .4), 0,
       1 - .42 * Math.exp(-a / .07), .75 * (1 - smooth01(a / .75)), 1);
   }
   stateTex.needsUpdate = true;
@@ -1774,7 +1776,7 @@ function updateSteady(dt) {
   for (let i = 0; i < N; i++) {
     const s = shards[i], T = tiles[s.tile], L = T.lift;
     const v = qRot(Qt, [s.dx + (s.dx - T.cx) * .04 * L - gridC.x, s.dy + (s.dy - T.cy) * .04 * L - gridC.y, 26 * L]);
-    writeState(i, gridC.x + v[0], gridC.y + v[1], v[2], 1, Qt, 1, 0, .5 + .75 * L, 0);
+    writeState(i, gridC.x + v[0], gridC.y + v[1], v[2], 1, Qt, 1, 0, SEAM + .6 * L, 0);
   }
   stateTex.needsUpdate = true;
   ignite = 1;
