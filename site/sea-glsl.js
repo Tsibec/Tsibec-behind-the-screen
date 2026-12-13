@@ -42,6 +42,7 @@ uniform float uYs; uniform float uWall; uniform vec3 uSunW; uniform vec3 uSunA; 
 uniform sampler2D uNoise; uniform sampler2D uShaft; uniform vec2 uRes; uniform mat4 uInvProj; uniform mat4 uCamMat;
 uniform vec2 uLens; uniform float uSunK; uniform float uHaze;
 uniform sampler2D uShade;
+uniform vec3 uBreak;
 uniform vec4 uBeamP; uniform vec4 uBeamD; uniform float uBeamF; uniform vec4 uDome; uniform float uWet;
 const vec3 SIG = vec3(2.1, .62, .42) * 1e-3;
 const vec3 SUNC = vec3(1., .8, .56);
@@ -77,20 +78,22 @@ vec3 beamVol(vec3 ro, vec3 rd){
   float swell = texture2D(uNoise,vec2(lat*.13-T*.053,s*.00064+T*.071)).g-.5;
   // A patch of moving surface casts a fan, with shorter caustic
   // streaks crossing its axis at slightly different inclinations.
-  float spread = clamp(1.+s*.00065,.55,1.4);
-  float ray = lat*spread+.49*swell+.14*sin(s*.008+1.3*T);
+  float spread = clamp(1.-s*.00067,.6,1.6);
+  float ray = lat*spread+.88*swell+.21*sin(s*.004+1.3*T);
   float broken = texture2D(uNoise,vec2(.23*lat-s*.00021+T*.05,s*.0015)).a;
   float caustic = texture2D(uNoise,vec2(ray*.33+T*.035,s/1540.+T*.035)).b;
-  float thr = (.39+.75*smoothstep(.17,.85,caustic))*(.52+1.1*broken);
+  float cloud = texture2D(uNoise,vec2(.092*lat+.016*T,s*.00084-.022*T)).g;
+  float thr = (.44+.67*smoothstep(.17,.85,caustic))*(.62+.89*broken)
+    *(.17+1.35*smoothstep(.24,.79,cloud));
   float flick = (.89+1.21*swell)*(1.-smoothstep(.02,.53,shadow)*.74);
-  q = abs(ray)*.78;
+  q = abs(ray)*.66;
   float sp = texture2D(uNoise, vec2(lat * .9 + .37, s / 260. + T * .02)).r;
   sp = pow(smoothstep(.72, 1., sp), 3.) * 3.5 * exp(-q * q * 1.5);
   float core = exp(-q * q * 2.45), body = exp(-q * q * .75), halo = exp(-q * q * .3) * .25;
   float fall = exp(-max(-s, 0.) / uBeamF) * (pr.y < uYs ? 1. : 0.) * (.55 + .45 * exp(-max(-s, 0.) / (uBeamF * .35)));
-  vec3 c = vec3(.74, .96, 1.) * (core * .79 * thr + sp) + vec3(.62, .9, 1.) * (body * .71 * thr + halo);
+  vec3 c = vec3(.74, .96, 1.) * (core * .52 * thr + sp) + vec3(.62, .9, 1.) * (body * .71 * thr + halo);
   c *= mix(vec3(.39,.77,.94),vec3(.93,1.,1.),smoothstep(-220.,460.,s));
-  return c * flick * fall * exp(-SIG.g * t * .5) * R * 2.2 / sn * uBeamP.w * 3.4e-3;
+  return c * flick * fall * exp(-SIG.g * t * .5) * R * 1.75 / sn * uBeamP.w * 3.4e-3;
 }
 vec3 rayDir(vec2 ndc){ vec4 v = uInvProj * vec4(ndc, 1., 1.); return normalize(mat3(uCamMat) * (v.xyz / v.w)); }
 bool above(vec3 p){ return p.y > uYs + waveH(p.xz); }
@@ -160,8 +163,21 @@ vec3 overSurf(vec3 P, vec3 rd, float dist){
     float wake = exp(-abs(r-uDome.w)*.041)*sin((r-uDome.w)*.45);
     n.xz += d/max(1.,r)*wake*.23;
   }
+  // Ripple fronts travel outwards after the school clears the surface.
+  // The broken reflection follows the disturbed patch in world space.
+  float age = uBreak.z, churn = 0.;
+  if (age>0. && age<1.9) {
+    vec2 off = q-uBreak.xy;
+    float distW = length(off), reach = distW-260.*age+76.*r1.y;
+    churn = smoothstep(0.,.22,age)*(1.-smoothstep(.49,1.9,age))
+      *(1.-smoothstep(108.,325.,abs(reach)));
+    float crest = sin(reach*.121+r1.x*5.)+.52*sin(reach*.28+4.*r2.x);
+    n.xz += (.2*crest*off/max(1.,distW)+.68*r2)*churn;
+  }
   float edge = 1.-smoothstep(3.,68.,abs(cameraPosition.y-uYs));
-  n = normalize(mix(n,vec3(0.,1.,0.),edge*.49));
+  vec2 fine = texture2D(uNoise,q/19.+vec2(.13,-.075)*t).ag-.5;
+  n.xz += .22*fine*(1.-smoothstep(180.,1350.,dist));
+  n = normalize(mix(n,vec3(0.,1.,0.),edge*.32));
   vec3 rr = reflect(rd, n); rr.y = abs(rr.y);
   float F = (.02 + .98 * pow(1. - clamp(-dot(rd, n), 0., 1.), 5.)) * .85;
   vec3 below = waterCol(vec3(P.x, uYs - 40., P.z), refract(rd, n, .75)) * .6;
@@ -173,6 +189,8 @@ vec3 overSurf(vec3 P, vec3 rd, float dist){
   c += SUNC*path*edge*(.045+.46*smoothstep(.25,.76,r1.x+2.*r2.x+.38));
   g *= 1.-edge*.004*(1.-path);
   c += vec3(1., .78, .52) * (pow(g, 1400.) * 14. + pow(g, 220.) * .5) * F * 4. * uSunK * (1. - smoothstep(3000., 14000., dist));
+  float froth = churn*smoothstep(.05,.51,r1.x+.84*r2.y+.7*fine.x+.08);
+  c = mix(c,vec3(.81,.64,.48)*(.73+1.4*abs(r2.x)),froth*.87);
   return mix(c, skyCol(vec3(rd.x, .01, rd.z)) * .9, smoothstep(5000., 30000., dist));
 }
 vec3 waterView(vec3 ro, vec3 rd){
@@ -370,10 +388,11 @@ export const FULL_VS = 'void main(){ gl_Position = vec4(position.xy, 0., 1.); }'
 // Bubbles (rising and wobbling underwater) and droplets (falling under gravity in air); driven by simT so bullet time slows them too
 export const BUBBLE_VS = `
 attribute vec4 aA; attribute vec4 aB; attribute vec4 aC;
+uniform float uSprayLead;
 uniform float uSimT; uniform float uPx; uniform float uMaxPt; uniform float uYs;
 varying float vA; varying float vK; varying vec3 vF;
 void main(){
-  float age = uSimT - aA.w;
+  float age = uSimT - aA.w + (aC.z>1.5 ? uSprayLead : 0.);
   vA = 0.; vK = aC.z; vF = vec3(0.);
   if (age < 0. || age > aC.x) { gl_Position = vec4(2., 2., 2., 1.); gl_PointSize = 0.; return; }
   float k = aC.w, f = (1. - exp(-k * age)) / k, sz = aB.w;
@@ -509,41 +528,51 @@ void main(){
 
 // The rim spreads faster than the foot. Each lobe follows a different arc.
 export const CROWN_VS = SEA_BASE + `
-uniform vec3 uExit;
+attribute vec4 aExit;
+uniform float uSimT, uSprayLead;
+varying float vTime;
 varying vec3 vPos;
 varying vec2 vSheet;
 void main() {
-  float angle = uv.x*6.283185, h = uv.y, age = uExit.z;
+  float age = uSimT-aExit.z + (aExit.w<0. ? uSprayLead : 0.);
+  if (age<=0. || age>.37) { gl_Position = vec4(2.,2.,2.,1.); return; }
+  vTime = age;
+  float angle = uv.x*6.283185, h = uv.y, scale = abs(aExit.w)/46.;
+  float seed = aExit.x*.17+aExit.y*.19;
   vec2 dir = vec2(cos(angle),sin(angle));
-  float lobe = .55+.18*sin(7.*angle)+.14*cos(17.*angle)+.12*sin(27.*angle);
-  float speed = 155.+295.*lobe;
-  float top = max(0.,age*(speed-890.*age));
-  float radius = 12.+age*(90.+h*h*(95.+90.*lobe))-7.*sin(h*3.);
-  vec2 xz = uExit.xy+dir*radius;
+  float lobe = .51+.17*sin(7.*angle+seed)+.16*cos(13.*angle-seed)+.15*sin(19.*angle+seed);
+  float speed = (255.+385.*lobe)*sqrt(scale)*(aExit.w<0. ? .76 : 1.);
+  float top = max(0.,age*(speed-1230.*age));
+  float radius = scale*(10.+age*(114.+h*h*(88.+74.*lobe))-5.*sin(h*3.));
+  vec2 xz = aExit.xy+dir*radius;
   float root = min(2.,waveH(xz));
   vPos = vec3(xz.x,uYs+mix(root-4.,top,h),xz.y);
   vSheet = vec2(angle,h);
   gl_Position = projectionMatrix*viewMatrix*vec4(vPos,1.);
 }`;
 export const CROWN_FS = SEA_COMMON + `
-uniform vec3 uExit;
+varying float vTime;
 uniform sampler2D uRefr;
 varying vec3 vPos;
 varying vec2 vSheet;
 void main() {
   vec3 normal = cross(dFdx(vPos),dFdy(vPos));
   normal /= max(.00001,length(normal));
-  float h = vSheet.y, age = uExit.z;
+  float h = vSheet.y, age = vTime;
   vec2 uv = vec2(cos(vSheet.x),sin(vSheet.x))*(.16+.09*h)+age*.27;
   vec4 foam = texture2D(uNoise,uv);
   float holes = texture2D(uNoise,uv*4.3).a*.55+texture2D(uNoise,uv*10.3).g*.45;
-  float mask = smoothstep(.26,.43,holes-.31*h*h-1.45*max(0.,age-.048));
+  float mist = texture2D(uNoise,uv*23.+vPos.y*.004).g;
+  holes += .25*(mist-.5);
+  float mask = smoothstep(.215,.35,holes-.29*h*h-1.67*max(0.,age-.079));
   if (!pixAbove() || mask<.005) discard;
   vec2 screen = gl_FragCoord.xy/uRes;
   vec2 bend = (mat3(viewMatrix)*normal).xy*.047 + (foam.ga-.5)*.1;
   vec3 behind = texture2D(uRefr,screen+bend).rgb;
   float glint = smoothstep(.53,.94,foam.r*.56+.45*holes);
-  vec3 sheet = behind*vec3(.38,.55,.64) + vec3(1.,.81,.59)*(.09+glint*2.);
-  float life = smoothstep(0.,.045,age)*(1.-smoothstep(.08,.26,age));
+  float rim = smoothstep(.55,.85,h)*smoothstep(.33,.61,holes);
+  vec3 sheet = behind*vec3(.31,.44,.51) + vec3(1.,.8,.63)*(.055+glint*2.+rim*.63
+    +.85*smoothstep(.53,.74,mist));
+  float life = smoothstep(0.,.045,age)*(1.-smoothstep(.13,.365,age));
   gl_FragColor = vec4(sheet,life*mask*(.63+.35*glint)*smoothstep(0.,.18,h));
 }`;

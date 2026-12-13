@@ -180,7 +180,7 @@ export function starFrame(t, base, cam, F) {
   F.retreat = 1 - .33 * ss((t - U.IGN1) / .88) * (1 - ss((t - U.WARP0) / .63));
   F.wc = ss((t - U.WARP0 + .12) / .3); F.pf = 0; F.sig = F.sigH = F.retreat;
   if (F.wc <= 0) return F;
-  const kw = ss((t - U.WARP0) / (U.STOP - U.WARP0)), kz = zoomK(t), tanH = Math.tan(cam.fov * Math.PI / 360);
+  const kz = zoomK(t), tanH = Math.tan(cam.fov * Math.PI / 360);
   // Distance from camera: sky distance → hover distance (tracks FOV narrowing to hold screen size); surges far ahead at warp onset
   // Close to the hole the hover distance shrinks with the camera distance so ✻ stays in front of the shadow (sizes scale with it, screen size unchanged)
   const zk = Math.min(1, .45 * cam.pos.distanceTo(SW) / lay.Zf);
@@ -202,7 +202,22 @@ export function starFrame(t, base, cam, F) {
   F.cc[0] = cam.pos.x + F.ez[0] * Z + F.ex[0] * ox + F.ey[0] * oy;
   F.cc[1] = cam.pos.y + F.ez[1] * Z + F.ex[1] * ox + F.ey[1] * oy;
   F.cc[2] = cam.pos.z + F.ez[2] * Z + F.ex[2] * ox + F.ey[2] * oy;
-  F.sig = F.sigH = F.retreat * (1 + (SZ * zl * tanH / (.95 * STAR.RS) - 1) * kz);
+  // Bank the actual formation through the turn. As the camera overtakes
+  // one side, the nearer tips sweep past first and the far side recedes.
+  const bank = ss((t-U.WARP0+.11)/.56)*(1-ss((t-U.CUT+.28)/.55));
+  if (bank>0) {
+    const u = t-U.WARP0;
+    const yaw = bank*.74*Math.cos(2.17*u-.45), pitch = bank*.63*Math.sin(2.17*u-.45);
+    const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+    for (let i=0; i<3; i++) {
+      const x = F.ex[i], y = F.ey[i], z = F.ez[i];
+      F.cc[i] += Z*tanH*bank*(.105*y*Math.sin(2.1*u)-.094*x*lay.asp*Math.sin(3.2*u));
+      F.ex[i] = cy*x+sy*z;
+      F.ey[i] = cp*y+sp*(cy*z-sy*x);
+      F.ez[i] = cp*(cy*z-sy*x)-sp*y;
+    }
+  }
+  F.sig = F.sigH = F.retreat * (1 + (SZ * zl * tanH / (.95 * STAR.RS) - 1) * kz) * (1-.105*bank);
   // Infall: ✻ never shrinks away. It settles a little smaller at the top of the shadow; the tidal stretch, slowdown and redshift (main.js) carry the fall, then time freezes it there
   if (x > 0) {
     F.pf = (1 - Math.pow(1 - x, 3)) * m;

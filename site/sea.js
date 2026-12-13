@@ -288,7 +288,7 @@ function leapV(s, leapT) {
 }
 // ———— Lead fish ————
 // Swims up out of the vortex to just ahead of the lens (8.6–9.5), breaches nearly vertically at 9.8 a little left of the sun line,
-// hangs at the top of its leap in front of the sun while time slows, its fins opening into wings (real time 10.14–10.42),
+// hangs at the top of its leap in front of the sun while time slows, its fins opening into wings (story time 10.04–10.40),
 // then flies off toward the sun ahead of the flock on the first wingbeat
 const LEAD_T = 9.8, LEAD_A = 8.6, LEAD_B = 9.5, LEAD_F = fishW(T.SLOW1);
 const LEAD_P = at(-60, -430, 330), LEAD_V = [60, 360, 40];   // velocity at breach: lateral, up, forward
@@ -344,17 +344,25 @@ function leadAt(s, t, o) {
   const dl = Math.hypot(...dir) * -.6 * ss((tf - 8.8) / .15) * (1 - ss((tf - 9.28) / .2));
   dir = [dir[0] + LAT[0] * dl, dir[1], dir[2] + LAT[2] * dl];
   // Fins open into wings on real time, while the world around it hangs; body plane keeps facing the lens through the change
-  const bird = ss((t - T.SLOW0 + .01) / .27);
+  // The mesh already eases each span independently. Start opening as
+  // soon as the tail clears the spray, with no second pause at the apex.
+  const spread = c01((t-10.04)/(T.SLOW1-10.04));
+  const bird = .65*spread+.35*ss(spread);
   // Fish: back turns from up to sideways as it turns to climb (done before the climb steepens, or the roll is undefined
   // with heading and up both vertical and the body tumbles), so its flank faces the lens. Bird: same plane (wings along the side axis),
   // tipping flat only once it flies off. Both bases match at the morph, so the shape changes without the body turning
   const k = ss((tf - 8.5) / .4), fl = ss((tf - LEAD_F) / .4);
   const qf = headQ(dir, [LAT[0] * k, 1 - k, LAT[2] * k], 0), qb = headQ(dir, [HDIR.x * (1 - fl), fl, HDIR.z * (1 - fl)], 1);
   o.q = qSlerp(qf, qb, bird);
+  // Lean into the first turn while the tips finish opening.
+  const lean = .098*bird*(1-fl);
+  const [x,y,z,w] = o.q, c = Math.cos(lean), h = Math.sin(lean);
+  o.q = [x*c+w*h, y*c+z*h, z*c-y*h, w*c-x*h];
   o.bird = bird; o.swim = .5 * (1 - ss((tf - LEAD_T + .1) / .15));
-  // Wings held open while time hangs; the first full downstroke lands as time snaps back
+  // The wrist is already on its upstroke when the tips separate.
   o.flap = bird * (.55 + .4 * ss((t - T.SNAP + .1) / .12));
-  o.ph = t < T.SLOW0 ? 13 * tf + s.sw : Math.PI / 2 + 11 * Math.max(0, t - T.SLOW1 - .02) * ss((t - T.SLOW1) / .06);
+  o.ph = t < 10.04 ? 13*tf+s.sw : Math.PI/2 - .82*(1-bird)
+    + 11*Math.max(0,t-T.SLOW1-.02)*ss((t-T.SLOW1)/.06);
   return o;
 }
 // Single fish state at time t: position, orientation, fish→bird morph, wag/flap. Distant school fish swim in from the dark first
@@ -481,22 +489,22 @@ export function buildBubbles(shards, P, simAt, rng, fish, trail = []) {
   // Breaching fish: kick up backlit spray droplets (simT differs from real time by a constant after the dive)
   // Each breach throws a crown (a ring of droplets flung outward and up) plus a column dragged up behind the tail,
   // and leaves a foam ring spreading on the surface
-  const t2 = T.DIVE + .5, s2 = simAt(t2), F = [];
+  const t2 = T.DIVE + .5, s2 = simAt(t2), F = [], exits = [];
   fish.forEach(s => {
     if (s.stay) return;
     const lt = s.tr + s.dr, st = s2 + (s.lead ? LEAD_TV : s.ltv ?? lt) - t2;
     if (s.lead) {
-      // Lead fish, right by the lens: a big crown of backlit drops and a tall column; they hang in the air with it while time slows
+      // Kind 2 gives the lead drops the same clock as the first sheet (negative radius).
       const vb = lv3(...LEAD_V);
       for (let k = 0; k < 90; k++) {
         const a = (k + rng() * .7) / 90 * TAU, sp = 60 + 200 * rng(), up = 250 + 380 * rng();
         add(LEAD_Q[0] + Math.cos(a) * s.hl * .4, YS + 2, LEAD_Q[2] + Math.sin(a) * s.hl * .4, st - .02 + .05 * rng(),
-          vb[0] * .3 + Math.cos(a) * sp, up, vb[2] * .3 + Math.sin(a) * sp, 1.2 + 3.4 * rng() * rng(), .9 + .5 * rng(), 1.3, 1);
+          vb[0] * .3 + Math.cos(a) * sp, up, vb[2] * .3 + Math.sin(a) * sp, 1.2 + 3.4 * rng() * rng(), .9 + .5 * rng(), 1.3, 2);
       }
       for (let k = 0; k < 40; k++) {
         const a = rng() * TAU, sp = 10 + 40 * rng(), up = 380 + 300 * rng();
         add(LEAD_Q[0] + Math.cos(a) * s.hl * .15, YS + 2, LEAD_Q[2] + Math.sin(a) * s.hl * .15, st + .02 + .14 * rng(),
-          vb[0] * .7 + Math.cos(a) * sp, up, vb[2] * .7 + Math.sin(a) * sp, 1.5 + 3 * rng(), .9 + .5 * rng(), 1.3, 1);
+          vb[0] * .7 + Math.cos(a) * sp, up, vb[2] * .7 + Math.sin(a) * sp, 1.5 + 3 * rng(), .9 + .5 * rng(), 1.3, 2);
       }
       // Water peeling off the body as it pulls clear: a curtain of drops shed from the waterline over the whole exit, rising a little
       // slower than the fish so they trail under it like a torn sheet (own random stream, so every other draw keeps its number)
@@ -506,9 +514,10 @@ export function buildBubbles(shards, P, simAt, rng, fish, trail = []) {
         const a = r2() * TAU, rr = s.hl * (.08 + .3 * Math.sqrt(r2())), sp = 15 + 55 * r2(), u = r2();
         add(LEAD_Q[0] + Math.cos(a) * rr, YS + 2, LEAD_Q[2] + Math.sin(a) * rr, st - .02 + .16 * u,
           vb[0] * (.6 + .3 * r2()) + Math.cos(a) * sp, LEAD_V[1] * (.25 + .8 * r2()) * (1 - .4 * u), vb[2] * (.6 + .3 * r2()) + Math.sin(a) * sp,
-          2 + 4.5 * r2() * r2(), .7 + .5 * r2(), 1.3, 1);
+          2 + 4.5 * r2() * r2(), .7 + .5 * r2(), 1.3, 2);
       }
       F.push(LEAD_Q[0], LEAD_Q[2], st, s.hl * .9);
+      exits.push(LEAD_Q[0], LEAD_Q[2], st-.026, -46);
       return;
     }
     const [hx, hz] = leapV(s, lt), big = s.hl > 28, nc = big ? 22 : 12, nk = big ? 10 : 5;
@@ -523,12 +532,13 @@ export function buildBubbles(shards, P, simAt, rng, fish, trail = []) {
         hx * .5 + Math.cos(a) * sp, up, hz * .5 + Math.sin(a) * sp, 2.5 + 3.5 * rng(), .6 + .5 * rng(), 1.3, 1);
     }
     F.push(P0[0], P0[2], st, s.hl * (.8 + .4 * rng()));
+    if (big && F.length%12===0) exits.push(P0[0], P0[2], st, Math.min(40,s.hl));
   });
   const n = B.length, A = new Float32Array(n * 4), Bv = new Float32Array(n * 4), C = new Float32Array(n * 4);
   B.forEach((b, i) => {
     A.set([b[0], b[1], b[2], b[3]], i * 4); Bv.set([b[4], b[5], b[6], b[7]], i * 4); C.set([b[8], b[9], b[10], b[11]], i * 4);
   });
-  return { n, A, B: Bv, C, foam: new Float32Array(F) };
+  return { n, A, B: Bv, C, foam: new Float32Array(F), exits: new Float32Array(exits) };
 }
 
 // ———————— GL: sea backdrop, light shafts, marine snow, bubbles ————————
@@ -541,6 +551,7 @@ export function createSea(renderer, scene, W, H, DPR) {
     uSunK: { value: 1 }, uHaze: { value: 9000 },
     // One hard shaft of light through the hovering shards (3.4–4.6): axis point + strength, axis direction + radius, falloff below the point
     uBeamP: { value: new THREE.Vector4(0, 0, 0, 0) }, uBeamD: { value: new THREE.Vector4(0, 1, 0, 50) }, uBeamF: { value: 700 },
+    uBreak: { value: new THREE.Vector3(CB[0],CB[2],0) },
     uDome: { value: new THREE.Vector4(0, 0, 0, 60) }, uWet: { value: 0 },
   };
   // Project panes onto a narrow slice containing the beam. Each column
@@ -597,29 +608,31 @@ export function createSea(renderer, scene, W, H, DPR) {
   const snow = new THREE.Points(sg, new THREE.ShaderMaterial({ uniforms: snowU, vertexShader: SNOW_VS, fragmentShader: SNOW_FS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
   snow.frustumCulled = false; snow.renderOrder = 4; scene.add(snow);
 
-  const bubU = { uSimT: { value: 0 }, uPx: { value: 1 }, uMaxPt: { value: 120 }, uYs: { value: YS } };
+  // The lead splash keeps falling as the fish hangs at the apex.
+  const uSprayLead = { value: 0 };
+  const bubU = { uSprayLead, uSimT: { value: 0 }, uPx: { value: 1 }, uMaxPt: { value: 120 }, uYs: { value: YS } };
   const bubbles = new THREE.Points(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ uniforms: bubU, vertexShader: BUBBLE_VS, fragmentShader: BUBBLE_FS,
     transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
     blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.ZeroFactor }));
   bubbles.frustumCulled = false; bubbles.renderOrder = 6; scene.add(bubbles);
 
-  const foamU = { ...U, uSimT: bubU.uSimT, uPx: bubU.uPx };
+  const foamU = { ...U, uSprayLead, uSimT: bubU.uSimT, uPx: bubU.uPx };
   const foam = new THREE.Points(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ uniforms: foamU, vertexShader: FOAM_VS, fragmentShader: FOAM_FS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
   foam.frustumCulled = false; foam.renderOrder = 5; scene.add(foam);
 
-  // A torn, refracting sheet between the tail and the wave. The rings
-  // and droplets share the same origin and the same slow motion clock.
-  const crownU = { ...U, uExit: { value: new THREE.Vector3(LEAD_Q[0],LEAD_Q[2],0) } };
-  const crown = new THREE.Mesh(new THREE.PlaneGeometry(1,1,128,12), new THREE.ShaderMaterial({
-    uniforms: crownU, vertexShader: CROWN_VS, fragmentShader: CROWN_FS,
+  // The suspended sheet shares its impact point and clock with the drops.
+  const sheets = new THREE.InstancedBufferGeometry().copy(new THREE.PlaneGeometry(1,1,52,8));
+  const crown = new THREE.Mesh(sheets, new THREE.ShaderMaterial({
+    uniforms: foamU, vertexShader: CROWN_VS, fragmentShader: CROWN_FS,
     side: THREE.DoubleSide, transparent: true, depthWrite: false
   }));
   crown.frustumCulled = false; crown.visible = false; crown.renderOrder = 5; scene.add(crown);
   const sea = {
     setBreach(t) {
-      const age = fishW(t)-LEAD_TV+.026;
-      crown.visible = age>0 && age<.36;
-      crownU.uExit.value.z = age;
+      const tf = fishW(t);
+      uSprayLead.value = .42*(t-tf);
+      crown.visible = tf>LEAD_TV-.026 && tf<11.16;
+      U.uBreak.value.z = Math.max(0,tf-10.14);
     },
     U, bg, snow, bubbles, foam, castShadows,
     set on(v) { if (!v) crown.visible = false; bg.visible = snow.visible = bubbles.visible = foam.visible = v; },
@@ -640,6 +653,11 @@ export function createSea(renderer, scene, W, H, DPR) {
       f.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
       f.setAttribute('aF', new THREE.BufferAttribute(b.foam, 4));
       foam.geometry.dispose(); foam.geometry = f;
+      // Give the strongest impacts individual water sheets. The smaller
+      // splashes use the same point foam and ballistic drops as before.
+      sheets.dispose();
+      sheets.setAttribute('aExit', new THREE.InstancedBufferAttribute(b.exits,4));
+      sheets.instanceCount = b.exits.length/4;
     },
     // The water and seabed noise textures are built on the CPU (a tenth of a second or more): made while the prompt types, or at the latest on the first knock, never for the grid alone
     bake() { bakeTex(U.uNoise, makeSeaTex); bakeTex(U.uFloor, makeFloorTex); },

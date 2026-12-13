@@ -382,7 +382,13 @@ void main(){
   float amp = (.35 * s4.x / (.71 + s4.x)) * pow(clamp((.46 - xn) / 1.5, 0., 1.), 2.), wv = 3.35 * xn - s4.y;
   lp.z += amp * L * sin(wv);
   n.x -= n.z * amp * 3.35 * cos(wv);
-  if (uSeaOn > .5) lp *= 1. - smoothstep(.38, .96, s3.z);
+  // Fold the two faces onto the spine as the silver flank emerges.
+  if (uSeaOn > .5) {
+    float close = smoothstep(.06,.74,s3.z);
+    lp.y *= 1.-close;
+    lp.z = mix(lp.z,-3.*s3.x,close);
+    lp.x *= 1.-smoothstep(.53,.86,s3.z);
+  }
   vec3 wp = s0.xyz + qrot(q, lp);
   vN = qrot(q, n);
   vW = wp; vUvS = aUvS; vUvD = aUvD; vEF = aEF; vHeat = s3.yz; vFish = s0.w; vCK = aCK;
@@ -456,15 +462,11 @@ void main(){
     float e = max(vEF.x, 0.) / max(pxW(vEF.x), 1e-5);
     float ec = e / cw, line = 1. - smoothstep(.3, 1.25, ec), glow = exp(-ec * .9) * cg;
     line *= cg;
-    // The rim light that runs through the panes as they fold into fish (from ~4.5 s; uCk.x is story time) is light caught inside
-    // the glass, not a flat neon outline: a thin white-hot edge that flickers along its length and bleeds inward through the pane
-    float rk = sea ? smoothstep(4.3, 4.5, uCk.x) : 0.;
+    // The first crack runs across the dry screen. Once submerged, use
+    // the actual bevel reflection below, including during the fold.
+    float rk = sea ? smoothstep(.9,1.2,uCk.x) : 0.;
     float tx = uCk.y * max(txtBox(uTxtA), txtBox(uTxtB));
-    col += (line * 1.9 + glow * .3) * vFx.y * (sea ? vec3(.2, .74, 1.) : lin(vec3(1., .72, .5))) * (1. - .7 * rk) * (1. - .96 * tx);
-    if (rk > 0. && vFx.y > 0.) {
-      float sp = .17 + 1.24 * smoothstep(.36,.82,vnoise(vW.xy * .05 + vW.z * .03));
-      col += vFx.y * rk * (vec3(.75, .96, 1.) * (1. - smoothstep(0., .9, e)) * 1.1 * sp + vec3(.2, .74, 1.) * (exp(-e * .2) * .3 + exp(-e * .05) * .05));
-    }
+    col += (line * 1.9 + glow * .3) * vFx.y * (sea ? vec3(.2,.74,1.) : lin(vec3(1.,.72,.5))) * (1.-rk) * (1.-.96*tx);
     if (!sea) col += (line * 1.7 + glow * .55) * vFx.z * lin(vec3(.93, .6, .34)) * 1.5;
   } else if (vEF.y < 1.5) {
     col = lin(vec3(.04, .045, .055)) + env * (.35 + F) + glint * .8;
@@ -481,45 +483,65 @@ void main(){
       vec2 tl = vec2(hash(c) - .5, hash(c + 17.3) - .5) * .7 + vec2(0., sign(vLoc.y) * .38);
       Ng = normalize(N + (vAx * tl.x + vAy * tl.y) * ff);
     }
+    // Recover the normal of each bevel from the interpolated distance
+    // to its edge. One edge can catch the window while its neighbour
+    // faces the dark seabed, even within a single pane.
+    float de = max(pxW(vEF.x),1e-5), e = max(vEF.x,0.)/de;
+    vec2 grad = vec2(dFdx(vEF.x),dFdy(vEF.x));
+    vec3 inward = dFdx(vW)*grad.x + dFdy(vW)*grad.y;
+    inward -= Ng*dot(Ng,inward);
+    inward /= max(1e-7,length(inward));
+    float chip = texture2D(uNoise,vLoc*.34).a;
+    float bevel = vEF.y<1.5 ? 1.-smoothstep(.1,1.1+1.75*chip,e) : 0.;
+    Ng = normalize(Ng-inward*bevel*(.51+chip));
     vec3 Rg = reflect(-V, Ng);
     float Fg = .04 + .96 * pow(1. - clamp(dot(Ng, V), 0., 1.), 5.), rg = max(dot(Rg, uSunW), 0.);
     // Upward reflections mirror the real surface (Snell's window and its ripples), not just the water glow
     vec3 envg = (Rg.y > .03 ? waterView(vW, Rg) : waterCol(vW, Rg)) * 1.7, glg = Lc * (pow(rg, 140.) * 10. + pow(rg, 14.) * .4);
-    vec2 suv = gl_FragCoord.xy / uRes, o = (mat3(viewMatrix) * Ng).xy * (vEF.y > 1.5 ? .025 : mix(.03, .06, ff));
-    vec3 tr = vec3(texture2D(uRefr, suv - o).r, texture2D(uRefr, suv - o * 1.1).g, texture2D(uRefr, suv - o * 1.2).b);
-    // Outline: a hairline of piped light on the very edge, then a darker band where the view bends off into the deep
-    float e = max(vEF.x, 0.) / max(pxW(vEF.x), 1e-5);
-    float rimB = vEF.y < 1.5 ? exp(-e * .7) : 0., rimD = vEF.y < 1.5 ? smoothstep(.8, 2.5, e) * (1. - smoothstep(3., 9., e)) : 0.;
+    vec2 suv = gl_FragCoord.xy / uRes;
+    float grazing = 1.-clamp(dot(Ng,V),0.,1.);
+    vec2 o = (mat3(viewMatrix)*Ng).xy * (vEF.y>1.5 ? .017 : .007+.024*grazing+.024*ff+.019*bevel);
+    float dispersion = .012+.044*bevel;
+    vec3 tr = vec3(texture2D(uRefr,suv-o*(1.-dispersion)).r,texture2D(uRefr,suv-o).g,texture2D(uRefr,suv-o*(1.+dispersion)).b);
+    float rimB = bevel * smoothstep(.06,.95,Rg.y) * (.18+1.35*chip);
+    float rimD = vEF.y<1.5 ? .4*smoothstep(.75,1.5,e)*(1.-smoothstep(1.5,4.,e)) : 0.;
     vec3 up = waterCol(vW, vec3(0., 1., 0.));
     vec3 g;
     if (vEF.y > 1.5) {
       // Cut edge of the pane: a flat bright cyan band read as painted plastic. Now a darker green core you see into, a mirror
       // sheen that comes and goes with the angle, and a hairline of light along both rims where it meets the faces
       float u = clamp(vEF.x, 0., 1.), eb = min(u, 1. - u) / max(pxW(u), 1e-4), hl = exp(-eb * .8);
-      g = tr * vec3(.14, .4, .38) + envg * (.08 + 1.2 * Fg) + up * .1 + glg * 1.4 + (up * .72 + Lc * .26) * hl * (.08 + .92 * abs(Rg.y));
+      float streak = .36+.78*texture2D(uNoise, vec2(dot(vLoc,vec2(.52,.73)),u*.19)).g;
+      g = tr * vec3(.32,.53,.49)*streak + envg*(.045+.76*Fg) + glg*1.25
+        + (up*.51+Lc*.31)*hl*pow(max(Rg.y,0.),3.)*streak;
     }
     else {
       // Smoked glass (shards are the dark screen they came from, fish a lighter smoke) keeps contrast against the water;
       // reflections flash when a face turns to the sun
       float Fr = mix(Fg, .1 + .9 * Fg, ff);
-      vec3 tint = mix(vec3(.5, .64, .68), vec3(.3, .42, .48), ff);
+      vec3 tint = mix(vec3(.62, .77, .79), vec3(.32, .47, .52), ff);
       // A piece passing right by the lens (radius past ~40 px) once the school has formed (from ~5 s; uCk.x is story time)
       // clears toward lit glass, so it reads as water bending the school behind it instead of a dark slab
       float bigP = smoothstep(40., 110., 1. / max(pxW(vEF.x), 1e-5)) * max(ff, smoothstep(4.9, 5.3, uCk.x)) * .46;
       tint = mix(tint, vec3(.82, .95, 1.), .75 * bigP); rimD *= 1. - .7 * bigP;
       g = tr * tint * (1. - Fr) * (1. - .55 * rimD) + envg * Fr * mix(1.5, 2.1, ff) + glg * mix(1.4, 2., ff) + (up * .65 + Lc * .27) * rimB * (.06 + .94 * max(0., Rg.y));
-      if (vEF.y < .5) g += col * mix(.5, .08, ff);
+      if (vEF.y < .5) g += col * mix(.43, .08, ff);
+      // A silver caustic runs along the spine as the glass folds.
+      float spine = exp(-abs(vLoc.y-.08*sin(vLoc.x*5.))*7.);
+      float sweep = exp(-abs(vLoc.x+1.8*vFish-.86)*3.);
+      g += (up+Lc)*vFx.y*(rimB*(.38+2.6*rg*rg)
+        +smoothstep(.0,.31,vFish)*(.36+1.42*spine)*(.17+1.6*sweep));
       g += bigP * (up * .8 + tr * .35 + envg * .25);
     }
-    // Inside the hard light shaft (3.4–4.6) the panes flash white-gold, rippled by light from the surface, with a thin rainbow on the edge
+    // The sun only flares when a face or a chipped edge turns into it.
     float bk = uBeamP.w > 0. ? beamIn(vW) : 0.;
-    if (bk > 0.) {
+    if (bk>0.) {
       vec3 L = uBeamD.xyz;
-      float fl = pow(max(dot(Rg, L), 0.), 16.) * 7. + pow(abs(dot(Ng, L)), 1.5) * 1.1 + .35;
-      float c1 = texture2D(uNoise, vW.xz / 150. + vec2(uSeaT * .06, -uSeaT * .045)).r, c2 = texture2D(uNoise, vW.xz / 105. - vec2(uSeaT * .035, uSeaT * .07)).r;
-      float cau = smoothstep(.3, .62, min(c1, c2));
-      vec3 rb = .5 + .5 * cos(6.2832 * (vec3(0., .33, .67) + vLoc.x * .6 + vLoc.y * .35 + uSeaT * .4));
-      g += bk * (vec3(1., .82, .52) * fl * (.55 + 1.6 * cau) * 2.8 + rb * rimB * 4.);
+      float align = max(dot(Rg,L),0.);
+      float cau = texture2D(uNoise,vW.xz/123.+uSeaT*vec2(.05,-.042)).b;
+      float fl = 12.*pow(align,46.)+1.8*pow(align,7.)+.21*abs(dot(Ng,L));
+      float lens = smoothstep(.23,.83,cau+.36*chip);
+      g += bk*vec3(1.,.93,.81)*(.45+1.55*lens)*(fl*1.75+rimB*2.7+.25*lens);
     }
     // Light catching the glass as it sinks (whole face flashes; vFx.z is only a seam in the cast)
     // On fish (the new school's first flash at ~5.45 and its turning flash at ~7.2) the flash is a mirror catching the surface light facet by facet: a flat wash of
@@ -552,7 +574,11 @@ void main(){
   if (sea && vW.y > uYs) col = mix(col, skyCol(-V), (1. - exp(-length(cameraPosition - vW) / 40000.)) * (1. - uIn));
   // The pane's cut edges (where the bright crack lines are) also step back behind the second-knock line and the hint
   if (vEF.y > .5 && uCk.y > 0.) col *= 1. - .9 * uCk.y * max(txtBox(uTxtA), txtBox(uTxtB));
-  gl_FragColor = vec4(col, 1.);
+  // A near shard falls outside the focus plane. Reserve alpha > 1
+  // for its circle of confusion, separate from the bubble thickness.
+  float blur = sea ? smoothstep(1.82,2.67,uCk.x)*(1.-smoothstep(4.95,5.43,uCk.x))
+    *(1.-smoothstep(65.,192.,length(cameraPosition-vW))) : 0.;
+  gl_FragColor = vec4(col, 1.+blur);
 }`;
 
 const DUST_VS = `
@@ -637,6 +663,7 @@ void main(){
   vec4 frame = texture2D(tDiffuse,uv);
   vec3 col = frame.rgb + lin(vec3(1., .8, .6)) * ring * ring * .3;
   if (uOptics > 0.) {
+    blur += max(0.,frame.a-1.)*.006;
     float h = max(0.,1.-frame.a);
     vec2 grad = vec2(dFdx(h),dFdy(h));
     if (h>.001) {
@@ -781,10 +808,13 @@ const PACE2 = [[SK.IN - .12, SK.SW + .01, .5], [SK.SW + .01, SK.SW + .07, .3], [
 const PACE_E = .1, pace2 = t => PACE2.reduce((r, [a, b, k]) => r - (1 - k) * smooth01((t - a + PACE_E / 2) / PACE_E) * (1 - smooth01((t - b + PACE_E / 2) / PACE_E)), 1);
 // Pacing: story-time stretches played slower in real time so fast beats can be seen (all cue times stay in story time).
 // Rows are [start, end, rate]; the rate eases in over .16 s centred on start and back out over .16 s centred on end.
-// First half (to 12.35): the dive, shards turning into fish, the new fish rushing out, the lead fish breaking the surface, its fins opening into wings
-// (10.13–10.40, the morph itself: .54 s on screen instead of .27), the school bursting out as birds (the time the morph gained is taken back here, so
-// everything from 11.5 on plays at the same moment as before), the birds past the lens
-const PACE = [[2, 2.5, .5], [4.5, 5.42, .5], [5.42, 6.2, .6], [7.0, 7.4, .7], [9.6, 10.05, .4], [10.13, 10.40, .45], [10.5, 11.5, .589], [11.5, 12.1, .6]];
+// Give the fold, the turn past the camera and the first spread of
+// the wings time to read. Let the cut through the clouds keep its pace.
+const PACE = [
+  [2, 2.5, .5], [4.5, 5.42, .4], [5.42, 6.2, .48], [7.0, 7.4, .7],
+  [9.6, 10.05, .4], [10.05, 10.43, .32], [10.5, 11.38, .57],
+  [11.38, 11.86, .36], [11.86, 12.1, .6],
+];
 const PACE_R = .16;
 const paceAt = t => { let k = 1; for (const [a, b, r] of PACE) k *= 1 - (1 - r) * smooth01((t - a) / PACE_R + .5) * (1 - smooth01((t - b) / PACE_R + .5)); return k; };
 // Real seconds the intro takes to play story time a → a + d
@@ -1503,8 +1533,11 @@ function skimPass(t) {
       a[motion] = (skQ[0]-skM[0])*exposure;
       a[motion+1] = (skQ[1]-skM[1])*exposure;
       a[motion+3] = (skQ[2]-skM[2])*exposure;
-      // Beat hard on the rush and the pull-up
-      const f = (4 * N + k.i) * 4 + 2; a[f] = Math.max(a[f], .9 * wq * smooth01((t - 11.15) / .2) * (.4 + .6 * smooth01((t - k.tb + .3) / .15) * (1 - smooth01((t - k.tb - .1) / .3))));
+      // Some birds coast past on extended wings, others brake and pull up.
+      const f = (4*N+k.i)*4+2;
+      const brake = smooth01((t-k.tb+.19)/.16)*(1-smooth01((t-k.tb-.04)/.24));
+      const effort = smooth01((k.wa-16)/18);
+      a[f] += wq*brake*(.08+effort*.96-a[f]);
     }
   }
 }
@@ -1513,13 +1546,17 @@ function skimPass(t) {
 function wingPass(t) {
   if (t < ST.SNAP || t >= SKIM[1]) return;
   const a = stateArr, w = 1 - smooth01((t - 12.0) / .35), u = t - ST.SNAP;
+  const end = SKIM[1]-ST.SNAP, decayEnd = .54*(1-Math.exp(-end/.45)), decay = .54*(1-Math.exp(-u/.45));
   shards.forEach((s, i) => {
     if (s.lead) return;
     const bo = (3 * N + i) * 4 + 3, bd = a[bo];
     if (bd < .01) return;
     const f = (4 * N + i) * 4, r = (s.sw * 7.31) % 1, fr = 10 * (.8 + .4 * r);
     // Same phase as the old beat at the snap, then its own frequency (×2.2 at first, easing off)
-    const ph = s.sw + 10 * ST.SNAP + fr * (u + 1.2 * .45 * (1 - Math.exp(-u / .45)));
+    // Match the nearest full beat at the handoff. Interpolating the
+    // unwrapped phases can make a wing reverse for several revolutions.
+    const turns = Math.round(((fr-10)*end + fr*decayEnd)/TAU)*TAU;
+    const ph = s.sw + 10*ST.SNAP + fr*(u+decay) - turns;
     a[f + 1] += w * (ph - a[f + 1]);
     const burst = Math.pow(Math.max(0, Math.sin(1.9 * t + 6.28 * r)), 6);
     const amp = bd * (.34 + .58 * Math.exp(-u / .5) + .4 * burst);
@@ -1527,7 +1564,7 @@ function wingPass(t) {
   });
 }
 // New fish's first breath (5.42–6.2): right after the fold the whole cluster turns to the lens as one with a silver flash running out
-// from the middle; the 8 nearest fish swim across just in front of the lens left and right, and the rest pour after them as one tight stream that runs in
+// from the middle; the 8 nearest fish swim across the lens while the others follow in a widening stream that runs in
 // at the lens and curls up toward the bright surface. Paths meet the old ones in position and velocity at both ends,
 // so nothing before 5.42 or from 6.2 on moves
 const GUST = [5.42, 6.2];
@@ -1586,10 +1623,16 @@ function planGust(rng) {
       g.near = hermPath([t0, tA, tA + .3, t1], [r.p0, pA, pB, r.p1], r.v0, r.v1);
       g.near.ms[1] = [0, 1, 2].map(k => rA[k] * side * (375 + 285 * d) - fA[k] * (92 + 135 * c) + uA[k] * (h1-.5) * 210);
     } else {
-      g.lag = .34 * g.d0 + .05 * a; g.tw = Math.max(0, g.lag - .05 + .03 * (h2 - .5));
+      g.lag = .28 * g.d0 + .13 * a;
+      g.release = 5.69 + .48*g.lag + .058*h2;
+      g.duration = .49 + .11*h1; g.tw = Math.max(0, g.lag - .05 + .03 * (h2 - .5));
       g.rel = [0, 1, 2].map(k => r.p0[k] - S0[k]);
-      const th = TAU * b, ph = Math.acos(2 * c - 1), rr = 14 + 44 * Math.sqrt(d);
-      g.tight = [rr * Math.sin(ph) * Math.cos(th), rr * Math.sin(ph) * Math.sin(th) * .7, rr * Math.cos(ph)];
+      const th = TAU * b, ph = Math.acos(2 * c - 1), rr = 22 + 89 * Math.sqrt(d);
+      // Aim into the same quadrant as the eventual orbit. Close
+      // neighbours take parallel routes instead of crossing the centre.
+      g.tight = [rr*Math.sin(ph)*Math.cos(th),rr*Math.sin(ph)*Math.sin(th)*.7,rr*Math.cos(ph)];
+      g.exit = r.p1.map((x,i) => x-.17*r.v1[i]);
+      for (let i=0;i<3;i++) g.tight[i] = g.tight[i]*.51 + .27*(g.exit[i]-S2[i]);
     }
     gust.push(g);
   });
@@ -1597,10 +1640,16 @@ function planGust(rng) {
 const gS = [0, 0, 0];
 function gustPos(g, t, base, out) {
   if (g.near) return herm4(g.near, t, out);
-  const u = Math.min(1, Math.max(0, (t - GUST[0] - g.lag) / .52)), ue = u * u * (3 - 2 * u), k = smooth01(u / .4);
+  const u = Math.min(1, Math.max(0, (t - GUST[0] - g.lag) / g.duration)), ue = u * u * (3 - 2 * u), k = smooth01(u / .4);
   herm4(gStream, ue, gS);
-  const w = smooth01((t - GUST[0]) / .08) * (1 - smooth01((t - 5.86) / .34));
-  for (let c = 0; c < 3; c++) out[c] = base[c] + (gS[c] + g.rel[c] * (1 - k) + g.tight[c] * k - base[c]) * w;
+  const w = smooth01((t-GUST[0])/.08);
+  const turn = smooth01((t-g.release)/(GUST[1]-g.release));
+  const join = smooth01((t-5.94)/.26);
+  for (let c=0;c<3;c++) {
+    const path = gS[c]+g.rel[c]*(1-k)+g.tight[c]*k;
+    const target = g.exit[c]+(base[c]-g.exit[c])*join;
+    out[c] = base[c]+(path+(target-path)*turn-base[c])*w;
+  }
   return out;
 }
 // Breach order (10.3–10.87): the school leaves the water from the middle of the column outward instead of in one random burst.
@@ -1649,12 +1698,19 @@ function gustPass(t) {
     if (tl > 0 && !g.near) dir = [dir[0] + (cp.x + g.aim[0] - gA[0]) * .02 * tl, dir[1] + (cp.y + g.aim[1] - gA[1]) * .02 * tl, dir[2] + (cp.z + g.aim[2] - gA[2]) * .02 * tl];
     // Each fish swings round at its own moment, rippling out from the middle instead of the whole school snapping together
     const wqi = wq * smooth01((t - GUST[0] - g.tw) / .12);
+    if (!g.near) {
+      // The spine of the school turns before the tail catches up.
+      const sweep = smooth01((t-5.67-g.lag*.52)/.13)*(1-smooth01((t-5.96)/.19));
+      const speed = Math.hypot(...dir)*sweep;
+      dir[0] -= speed*.94;
+      dir[1] = dir[1]*(1-.56*sweep)+speed*.26;
+    }
     if (Math.hypot(...dir) > 1e-3 && wqi > 0) {
       // Pouring in at the lens and wheeling off, most fish swim near the line of sight with their flank edge-on to it, and the
       // stream read as a tangle of glass splinters rather than fish (5.6–6.1). Each rolls toward showing its flank to the lens,
       // the way a school flashes as it turns
       let up = [0, 1, 0];
-      const rk = .75 * smooth01((t - 5.56) / .12);
+      const rk = .64 * smooth01((t - 5.56) / .12);
       if (rk > 0) {
         const X = nrm3(dir), V = nrm3([gA[0] - cp.x, gA[1] - cp.y, gA[2] - cp.z]), xv = X[0] * V[0] + X[1] * V[1] + X[2] * V[2];
         const Vp = [V[0] - X[0] * xv, V[1] - X[1] * xv, V[2] - X[2] * xv], m = Math.hypot(...Vp);
@@ -1671,7 +1727,9 @@ function gustPass(t) {
     // Silver flash running out from the middle as they bank (two rings), and the near ones kick hard as they pass
     const fl = 1.7 * Math.exp(-Math.pow((t - 5.42 - .22 * g.d0) / .05, 2)) + .8 * Math.exp(-Math.pow((t - 5.56 - .22 * g.d0) / .05, 2));
     const f = (2 * N + g.i) * 4 + 2; a[f] = Math.max(a[f], fl * wq * g.fa);
-    if (g.near) { const x = (4 * N + g.i) * 4; a[x] = Math.max(a[x], 1.6 * wq); }
+    const x = (4*N+g.i)*4;
+    const kick = g.near ? 1.6 : 1.48*Math.exp(-(((t-g.release+.04)/.095)**2));
+    a[x] = Math.max(a[x],kick*wq);
   }
 }
 function updateShards(t) {

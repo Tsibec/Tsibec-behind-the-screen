@@ -62,13 +62,23 @@ vec4 disk(vec3 p, float r, vec3 k){
   float az = atan(p.z,p.x), elapsed = uTau - 20.;
   float speed = uSpin * 9. * pow(r,-1.5);
   vec2 q = vec2(cos(az-speed*elapsed),sin(az-speed*elapsed));
+  // A lensed image samples nearly one azimuth along a long arc. Trace
+  // the ray a short way through the hot atmosphere above the midplane.
+  // Parallax separates neighbouring filaments on the upper and lower arcs.
+  float los = dot(vec3(-p.z,0.,p.x)/r,k);
+  float azH = az-.69*speed*elapsed + .24*los/(abs(k.y)+.26);
+  vec2 halo = vec2(cos(azH),sin(azH));
+  float shell = vn(vec3(halo*8.8,log(r)*6.8+elapsed*.3));
+  float clump = vn(vec3(halo*24.+shell*3.,r*1.58+shell*2.));
+  float skin = vn(vec3(halo*49.+clump,r*4.+shell*3.7));
   float bulk = vn(vec3(q*3.7,r*.79)+1.7);
   float arc = vn(vec3(q*6.2,r*1.73+bulk*1.9)+5.4);
   // Edge-on, the far arc is compressed into a handful of pixels. Give
   // hot knots a longer lifetime and a slower shear than the fine gas.
   vec2 drift = vec2(cos(az-.43*speed*elapsed),sin(az-.43*speed*elapsed));
   float cell = vn(vec3(drift*14.,r*1.32+3.*bulk));
-  float lane = r + .72*(bulk-.5) + .36*(arc-.5) + .47*(cell-.5);
+  float lane = r+.72*(bulk-.5)+.36*(arc-.5)+.47*(cell-.5)
+    +1.4*(shell-.5)+.43*(clump-.5)+.11*(skin-.5);
   float n1 = vn(vec3(q*2.2,lane*1.55));
   lane += .22*(vn(vec3(q*17.,r*2.+bulk))-.5);
   float n2 = vn(vec3(q*5.3,lane*4.7+arc)+4.1);
@@ -77,8 +87,11 @@ vec4 disk(vec3 p, float r, vec3 k){
   float knots = smoothstep(.48,.9,.48*arc+.32*n2+.2*wisps);
   float churn = vn(vec3(q*29.,lane*4.1+arc*1.3)+13.);
   float tex = (.16+1.15*n1*n2+.68*arc*arc+knots*.95)*(.37+1.27*wisps)*(.38+1.29*churn);
-  tex *= .54+1.12*smoothstep(.24,.8,cell);
-  float edge = smoothstep(RIN,RIN+1.1,lane)*(1.-smoothstep(ROUT*.48,ROUT,lane));
+  float gas = .32*shell+.45*clump+.23*skin;
+  tex *= (.58+1.07*smoothstep(.24,.8,cell))*(.21+1.52*smoothstep(.25,.71,gas));
+  tex += 1.32*smoothstep(.62,.89,gas)*(.42+skin);
+  float edge = smoothstep(RIN,RIN+1.1,mix(r,lane,.38))*(1.-smoothstep(ROUT*.48,ROUT,lane));
+  edge *= smoothstep(RIN*.92,RIN*1.06,r)*(1.-smoothstep(ROUT*.86,ROUT,r));
   float beta = inversesqrt(max(r - 2., .4));
   float g = sqrt(max(1. - beta * beta, .05)) / (1. - beta * uSpin * dot(vec3(-p.z, 0., p.x) / r, k)) * sqrt(1. - 2. / r);
   // Burning: white-gold at the inner edge → orange → deep red → dark at the rim; the approaching side beams far brighter and whiter, the receding side is embers.
@@ -86,12 +99,13 @@ vec4 disk(vec3 p, float r, vec3 k){
   // Art direction: drop the transverse (time-dilation) redshift so the near disk, seen side-on up close, burns instead of going dull; keep only the beaming
   float gn = g / max(sqrt(max(1. - beta * beta, .05)) * sqrt(1. - 2. / r), .05);
   float T = pow(RIN / r, .95) * pow(gn, .8) * (1. - .55 * uCool * (1. - .3 * smoothstep(1.3, 2.2, gn)));
+  T *= .76+.44*gas+.095*skin;
   vec3 col = mix(vec3(.34, .04, .012), vec3(.9, .2, .04), smoothstep(.12, .38, T));
   col = mix(col, vec3(1., .5, .12), smoothstep(.36, .62, T));
   col = mix(col, vec3(1., .74, .34), smoothstep(.68, 1.02, T));
   col = mix(col, vec3(1., .95, .84), smoothstep(1.15, 1.6, T));
   // Approaching side bright, receding side dim, with soft highlight compression so disk texture never clips to flat white
-  vec3 x = col * pow(gn, 2.2) * pow(RIN / r, 1.8) * .72 * tex * (1. - .4 * uCool);
+  vec3 x = col * pow(gn, 2.2) * pow(RIN / r, 1.8) * .69 * tex * (1. - .4 * uCool);
   return vec4(1.6 * (1. - exp(-x / 1.6)), clamp(edge * (.5 + .5 * n2 + .3 * n1), 0., .96));
 }
 // Black hole: trace rays backward from camera. Geodesics stay in the camera-BH-ray plane, integrating Schwarzschild u'' = 3u² − u (u = 1/r) over deflection angle φ;
@@ -296,7 +310,7 @@ void main(){
     float cz = dot(d, e1), b = length(O) * sqrt(max(1. - cz * cz, 0.));
     // Behind the disk only where the disk is (nearly) clear, so it doesn't draw a line through the near side
     // uRingX (reveal only, 0 from 19.25 s on): the ring is also laid over the lensed disk image, so it reads as a white line closing in like an iris
-    vec3 rc = cz < 0. ? vec3(1., .9, .74) * exp(-pow((b - 5.25) / ((.035 + .004 * length(O))), 2.)) * 1.3 * uRing * (1. - .45 * uCool) : vec3(0.);
+    vec3 rc = cz < 0. ? vec3(1., .9, .74) * exp(-pow(abs(b - 5.25) / ((.035 + .004 * length(O))), 2.)) * 1.3 * uRing * (1. - .45 * uCool) : vec3(0.);
     col += rc * tr; acc += rc * .5 * uRingX;
   }
   col = acc + col * tr;
@@ -365,8 +379,12 @@ void main(){
     float E = uHole, re = max(r - E, 0.);
     col += vec3(.42, .58, 1.) * uWarp * (exp(-re * 16.) * .3 + exp(-re * 3.5) * .06 + smoothstep(.8, .97, n) * .1 * smoothstep(.04, .5, re));
     if (E > 0.) {
-      col *= smoothstep(E * .96, E, r);
-      col += vec3(1., .8, .56) * exp(-pow(abs(r - E * 1.015) / (.0025 + .008 * E), 2.)) * (.55 + .2 * smoothstep(.02, .1, E));
+      float d = abs(r-E);
+      col *= smoothstep(.76*E,1.16*E,r);
+      col += vec3(1.,.78,.53)*(.18*exp(-d/(.002+.13*E))
+        +.23*exp(-d/(.0008+.008*E)))*smoothstep(0.,.018,E);
+      // The halo must clear the corners before the jump to the dark sky.
+      col *= 1.-smoothstep(.61,1.,2.*E*uRes.y/length(uRes));
     }
   }
   gl_FragColor = vec4(col, uK);
@@ -430,7 +448,7 @@ void main(){
   vR = aHeat;
   float s = uSz * uSig * max(aSize, 1.) * uPx / max(1., -mv.z);
   // Warp boost only enlarges sparks that would shrink to specks; near ones keep their size so the close ✻ doesn't bloat into a white blob
-  s *= 1. + uBoost * smoothstep(11., 3., s);
+  s *= 1. + uBoost * (1.-smoothstep(3.,11.,s));
   // As ✻ is stretched into threads its sparks pile onto one spot below the 2.5 px floor: dim those so the head glows instead of burning to a white ball
   vG *= mix(1., .3 + .7 * smoothstep(.6, 2.5, s), uSub);
   s = clamp(s, 2.5, 48.);

@@ -45,17 +45,29 @@ function anatomy() {
       [0,0,0],[2,u,v]];
   });
   for (const side of [-1,1]) {
-    // Span, leading edge, trailing edge, dihedral. Unequal primary lengths
-    // separate at the tip, with a curved wrist and cambered inner wing.
-    const wing = [[.035,.16,-.19,0],[.17,.133,-.228,.028],[.32,.123,-.23,.068],
-      [.49,.146,-.197,.117],[.61,.155,-.151,.132],[.73,.091,-.146,.116],
-      [.82,.026,-.175,.087],[.865,-.009,-.216,.07],[.889,-.03,-.179,.059],
-      [.942,-.084,-.245,.04],[.958,-.106,-.207,.03],[1.014,-.168,-.272,.012],
-      [1.029,-.184,-.25,.005],[1.101,-.254,-.32,-.025],[1.116,-.274,-.313,-.03],[1.21,-.397,-.403,-.074]];
-    patch(wing.length-1, 3, (u,v,i) => {
-      const [y,front,back,z] = wing[i], f = y/1.21;
+    // An arched forearm with a rounded wrist. The hand carries overlapping
+    // vanes, each with its own rachis, taper, sweep and tip deflection.
+    const wing = [[.035,.157,-.18,0],[.12,.141,-.209,.018],[.21,.128,-.222,.046],
+      [.32,.133,-.222,.083],[.43,.154,-.212,.113],[.52,.172,-.19,.13],
+      [.59,.175,-.167,.134],[.65,.16,-.148,.13],[.72,.117,-.133,.116],
+      [.79,.049,-.12,.09],[.85,-.03,-.108,.062],[.89,-.10,-.102,.044]];
+    patch(wing.length-1, 4, (u,v,i) => {
+      const [y,front,back,z] = wing[i], f = y/.89;
       return [[.42-.49*f-.16*(1-f)*v,-.025-.14*f,side*(.095+.17*f)],
-        [front+(back-front)*v,side*y,z+.045*(1-f)*Math.sin(Math.PI*v)],[3,f,v]];
+        [front+(back-front)*v,side*y,z+.043*(1.-.66*f)*Math.sin(Math.PI*v)],[3,y/1.23,v]];
+    });
+    const tips = [[1.22,-.282],[1.204,-.324],[1.158,-.349],[1.086,-.352],
+      [1.01,-.33],[.914,-.295],[.802,-.249],[.702,-.208]];
+    tips.forEach(([endY,endX],i) => {
+      const startY = .757-i*.027, startX = .062-.021*i;
+      const dx = endX-startX, dy = endY-startY, len = Math.hypot(dx,dy);
+      patch(5,2,(u,v,j) => {
+        const w = [.024,.047,.056,.06,.048,.011][j]*(2*v-1);
+        const x = startX+dx*u+.044*Math.sin(Math.PI*u)+w*dy/len;
+        const y = startY+dy*u-w*dx/len;
+        const z = .136-.30*(y-.60)+.011*Math.sin(Math.PI*v)-.002*i;
+        return [[-.07,-.165,side*.265],[x,side*y,z],[4+i,u,v]];
+      });
     });
   }
   const geo = new THREE.InstancedBufferGeometry();
@@ -84,7 +96,9 @@ void main() {
   vec4 fx = texelFetch(uState,ivec2(id,2),0);
   vLife = vec4(life,b,fx.z,s.y);
   vPart = aPart; vBody = position;
-  float span = abs(aBird.y), f = smoothstep(0.,1.,b*(1.32-.32*min(1.,span)));
+  float span = abs(aBird.y), side = sign(aBird.y);
+  float f = smoothstep(0.,1.,b*(1.32-.32*min(1.,span)));
+  if (aPart.x>3.5 && b<.001) { gl_Position = vec4(2.,2.,2.,1.); return; }
   vec3 p = mix(position,aBird,f);
   p.y *= mix(.88,1.09,vSeed);
   float wave = 3.35*p.x-move.y;
@@ -114,22 +128,30 @@ void main() {
     p.y *= 1.+bank*(.9*vSeed-.34)*aPart.z;
   }
   if (aPart.x > 2.5) {
-    float wrist = smoothstep(.32+.24*vSeed,1.17,span);
+    float wrist = smoothstep(.35+.15*vSeed,1.23,span);
     float tuck = .5+.5*cos(phase+.3);
-    float flex = f*span*(flap + wrist*(.34*(individual-.5)-.19*tuck));
-    p.y *= 1.-f*wrist*(.14*tuck+.08*(individual-.5));
-    p.x -= f*wrist*(.15*tuck+.07*(vSeed-.5));
-    float elbow = bank*sin(phase+6.28*individual)*sin(span*2.6);
-    p.z += flex+.15*elbow;
-    p.x += .12*elbow - .18*bank*wrist*(1.-vSeed);
-    p.y *= 1.-.19*bank*wrist*individual;
-    p.y *= 1.-.29*f*flap*flap;
-    p.x -= .07*flex*flex;
+    float roll = side*(.11*sin(move.y+vSeed*6.28)+.055*(individual-.5));
+    float elbow = sin(span*2.55)*(.08*bank*sin(phase+6.28*individual)+.08*(vSeed-.5));
+    // Fold the hand on the recovery stroke. Keep its arc smooth where
+    // the flight feathers overlap the coverts and let the tips trail.
+    float lift = flap+roll+wrist*(.46*(individual-.5)-.17*tuck);
+    p.z += f*(span*lift+elbow);
+    p.y *= 1.-f*(wrist*(.13*tuck+.07*bank*individual)+.32*lift*lift);
+    p.x += f*(.58*elbow+wrist*(.21*(individual-.5)-.15*tuck-.11*bank*(1.-vSeed)+.08*side*roll));
+    if (aPart.x>3.5) {
+      float vane = (aPart.x-4.)/7., tip = aPart.y*aPart.y*f;
+      float spread = .5+.5*sin(phase+.5*side+individual*4.);
+      p.y += side*tip*(.5-vane)*(.015+.071*spread);
+      p.x -= tip*(.012+.026*spread)*vane;
+      p.z += tip*(.028*sin(phase+aPart.x*.9)+.033*(aPart.z-.5));
+    }
   }
   vec3 n = vec3((position.x-.12)*.38,aPart.y,aPart.z*1.48);
   n.x -= slope*n.z;
   vN = rot(q,n);
-  vW = center + rot(q,p*(move.w*s.x*life) - vec3(0.,0.,3.*s.x));
+  p.x *= smoothstep(0.,.24,life);
+  p.yz *= smoothstep(0.,.75,life);
+  vW = center + rot(q,p*(move.w*s.x) - vec3(0.,0.,3.*s.x));
   gl_Position = projectionMatrix * viewMatrix * vec4(vW,1.);
   vMotion = vec2(0.);
   if (life>=1. && gl_Position.w>10. && dot(fx.xyw,fx.xyw)>.001) {
@@ -164,17 +186,30 @@ void main() {
     float back = smoothstep(-.46+.21*tint,.65,vPart.y);
     float scale = texture2D(uNoise,p*vec2(.26,.41)+vSeed).g-.5;
     float speckle = texture2D(uNoise,p*vec2(.093,.157)+vSeed).r-.5;
-    vec3 R = reflect(-V,n);
+    // Each scale has a slightly different surface slope. Let a wide
+    // reflection replace the narrow highlight on sub-pixel fish.
+    vec3 micro = texture2D(uNoise,p*vec2(.65,.71)+vSeed).gba-.5;
+    vec3 R = reflect(-V,normalize(n+micro*(.15*detail)));
     float sky = smoothstep(-.28,.86,R.y+scale*.13*detail);
     float beam = max(dot(R,uSunW),0.);
     float ripples = texture2D(uNoise, R.xz*.26 + vW.xz*.0009 + uSeaT*.018).b;
-    float silver = (.15+.85*sky)*(.69+1.05*ripples)*(.68+.38*vSeed+(.52*scale+.43*speckle)*detail);
+    // Broken specular highlights on rows of overlapping scales.
+    vec2 tile = (p+vec2(.045*p.y,.021*sin(5.*p.x)))*vec2(27.,35.);
+    tile.x += .5*mod(floor(tile.y),2.);
+    vec2 sc = fract(tile)-.5;
+    float plate = texture2D(uNoise,(floor(tile)+.5)/37.+vSeed).a;
+    float edge = exp(-abs(sc.x-.25+sc.y*sc.y*1.7)*10.);
+    float fleck = (plate-.5+.34*edge)*smoothstep(.002,.022,.024-footprint)
+      *(1.-smoothstep(.39,.6,p.x))*smoothstep(-.8,-.2,vPart.y);
+    float silver = (.15+.85*sky)*(.69+1.05*ripples)*max(.08,.68+.38*vSeed+(.76*scale+.64*speckle+1.24*fleck)*detail);
+    float glitter = mix(.21*pow(beam,14.),1.85*pow(beam,69.),detail*detail);
+    glitter *= .11+1.55*smoothstep(.19,.87,ripples+.22*scale+.6*fleck);
     vec3 light = exp(-SIG*max(uYs-vW.y,0.)*.62)*uGlow;
     vec3 skin = mix(vec3(.77,.86,.85),mix(vec3(.016,.046,.065),vec3(.069,.143,.102),tint),back);
     float stripe = exp(-abs(vPart.y-.06)*22.)*detail;
     float band = exp(-abs(vPart.y+.12)*4.)*(.3+.7*sky);
-    col = light*(skin*(.145+silver*.79)+band*vec3(.14,.24,.26)+vec3(.17,.28,.33)*stripe*sky
-      + SUNC*(pow(beam,105.)*4.+pow(beam,13.)*.25+vLife.z*sky*1.4));
+    col = light*(skin*(.166+silver*.88)+band*vec3(.14,.24,.26)+vec3(.17,.28,.33)*stripe*sky
+      + SUNC*(glitter+pow(beam,13.)*.15+vLife.z*sky*(.32+1.72*pow(beam,5.))));
     col *= 1.+causticAt(vW)*1.5;
     if (uBeamP.w > 0.) col += light*beamIn(vW)*vec3(.63,.74,.81);
     if (fin>.5) {
@@ -185,7 +220,7 @@ void main() {
       float gill = abs(p.x-.548-.06*cos(p.y*15.));
       float mouth = abs(p.y+.031+.17*(p.x-.91));
       float bars = smoothstep(.18,.85,vPart.y)*smoothstep(.48,.78,.5+.5*cos((40.+18.*tint)*p.x+6.*vPart.y+speckle*7.));
-      col *= 1.-detail*(.58*exp(-gill*130.)+(.11+.16*tint)*bars*(1.-smoothstep(.25,.56,p.x))
+      col *= 1.-detail*(.58*exp(-gill*130.)+(.26+.32*tint)*bars*(1.-smoothstep(.25,.56,p.x))
         + .86*exp(-mouth*162.)*smoothstep(.81,.91,p.x));
       col += light*vec3(.31,.34,.31)*detail*exp(-gill*47.)*sky;
       float aa = max(.006,footprint*.43);
@@ -196,13 +231,18 @@ void main() {
   }
   if (wet<1.) {
     float sun = max(dot(-V,uSunA),0.), feather = step(2.5,vPart.x);
-    float tips = feather*smoothstep(.63,.95,vPart.y);
+    float primary = step(3.5,vPart.x);
+    float tips = mix(feather*smoothstep(.53,.81,vPart.y),.15+.85*vPart.y,primary);
     float barb = .53+.27*cos((87.+19.*vSeed)*vPart.y + 3.*vPart.z + vSeed*6.)+.2*sin(41.*vPart.y);
-    float thin = feather*smoothstep(.35,1.,vPart.z)*(.4+.6*barb);
+    float vane = abs(2.*vPart.z-1.);
+    float thin = mix(feather*smoothstep(.4,1.,vPart.z)*(.4+.6*barb),
+      smoothstep(.25,1.,vPart.y)*(.15+.65*vane),primary);
     float lit = max(dot(n,uSunA),0.);
-    vec3 featherCol = mix(vec3(.045,.051,.06),vec3(.006,.008,.011),tips);
-    vec3 air = featherCol*(.29+.84*max(n.y,0.)+lit*1.3)*(.72+.42*vSeed);
-    air += SUNC*vec3(1.,.68,.39)*pow(sun,12.)*(.105*thin+.053*pow(1.-clamp(dot(n,V),0.,1.),4.));
+    vec3 featherCol = mix(vec3(.11,.105,.098),vec3(.015,.016,.019),tips);
+    float rachis = primary*exp(-vane*16.)*smoothstep(.12,.74,vPart.y);
+    featherCol *= 1.+.33*rachis+.26*feather*(barb-.5);
+    vec3 air = featherCol*(.37+.92*max(n.y,0.)+lit*1.3)*(.65+.55*vSeed);
+    air += SUNC*vec3(1.,.65,.36)*pow(sun,10.)*(.19*thin+.024*pow(1.-clamp(dot(n,V),0.,1.),4.));
     // Wet scales retain a streak of skylight as the fish clears the wave.
     air += (1.-b)*vec3(.085,.078,.073)*pow(max(reflect(-V,n).y,0.),5.);
     air *= 1.-.88*uIn;
