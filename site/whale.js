@@ -113,7 +113,7 @@ function suspension(uniforms) {
 
 function partSchool(shards,state,eye,time) {
   const current=ease(14.2,17.7,time)*(1-ease(23.3,26.6,time));
-  const wake=ease(22.8,25.1,time)*(1-ease(25.1,28.8,time));
+  const wake=ease(21.75,24.3,time)*(1-ease(25.6,29.4,time));
   if(!current&&!wake) return;
   const slope=.38+.31*(1-ease(17,20,time));
   for(let i=0;i<shards.length;i++) {
@@ -124,14 +124,22 @@ function partSchool(shards,state,eye,time) {
     const side=Math.tanh(d/69);
     const part=current*(.88+.12*Math.sin(s.bs+time*1.57))*ease(0,265,depth);
     const push=side*(115+.54*depth)*part*(1-ease(.25,1.1,Math.abs(d)/(depth+150)));
-    const lift=wake*(s.lead ? .18 : 1);
+    // The flukes move along (.866, .5). A wave of pressure reaches
+    // shallow shoals first, then spills around the two trailing cores.
+    const along=.866*x+.5*(z+2155);
+    const crossFlow=.866*(z+2155)-.5*x;
+    const lag=time-23.16-along/640+.00062*(y+570)+.21*Math.sin(s.bth);
+    const lift=wake*(s.lead ? .12 : 1);
+    const fan=lift*ease(-.86,.19,lag)*(1-ease(.36,2.44,lag));
+    const deflect=fan*Math.tanh((crossFlow-356)/80)*(204+72*Math.cos(s.bph*4));
+    const rebound=lift*ease(.18,1.26,lag)*(1-ease(1.55,3.35,lag));
     const twist=lift*(.49+.29*Math.sin(5*s.bph+.4*time)), sn=Math.sin(twist),cs=Math.cos(twist);
-    state[j]=x*cs-(z+1700)*sn-.48*push;
-    state[j+1]+=lift*(45+56*Math.sin(.9*time+s.bth));
-    state[j+2]=(z+1700)*cs+x*sn-1700+.84*push;
+    state[j]=x*cs-(z+1700)*sn-.48*push-.5*deflect+fan*84;
+    state[j+1]+=lift*(45+56*Math.sin(.9*time+s.bth))-fan*(85+52*Math.sin(s.bs))+rebound*68;
+    state[j+2]=(z+1700)*cs+x*sn-1700+.84*push+.866*deflect+fan*48;
     if(wake) {
       // Rotate the heading with the streamline, including its bank.
-      const o=4*shards.length+j,h=Math.sin(-.5*twist),k=Math.cos(-.5*twist);
+      const o=4*shards.length+j,yaw=-.5*twist-.0011*deflect,h=Math.sin(yaw),k=Math.cos(yaw);
       const a=state[o],b=state[o+1],c=state[o+2],w=state[o+3];
       state[o]=k*a+h*c; state[o+1]=k*b+h*w;
       state[o+2]=k*c-h*a; state[o+3]=k*w-h*b;

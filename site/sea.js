@@ -239,9 +239,15 @@ function vortex(s, t, out) {
   const stream = .5+.5*Math.sin(s.bth*3+s.bph*2+.47*t);
   const drift = .21*Math.sin(2*a+.47*t)+.107*Math.sin(5*a-s.bph);
   const cut = stream**4 * (.39+.29*Math.cos(s.bs))*(1-ss((t-7.55)/.6));
-  const rr = (221+203*q)*(1-.62*k*hf)*(1+drift-cut);
+  // Break the circular rim into crossing ribbons as the wake decays.
+  const eddy=ss((t-7.32)/.65)*(1-ss((t-8.57)/.61));
+  const braid=.31*Math.sin(2*a+5*hf-t)+.24*Math.sin(3*a-7*hf+1.6*t);
+  const rr = (221+203*q)*(1-.62*k*hf)*(1+drift-cut)*(1+eddy*braid);
   let dy = k * (hf * 900 - 100) + (1 - k) * (hf - .5) * 287 + 41 * Math.sin(2.1 * t + s.bs) + 83*Math.sin(2*a-s.bth*.5);
   let X = CB[0] + rr * Math.cos(a), Z = CB[2] + rr * Math.sin(a);
+  X+=eddy*(105*Math.sin(4*hf+t)+43*Math.sin(4*a-2*t));
+  Z+=eddy*89*Math.sin(3*hf-1.25*t);
+  dy+=eddy*107*Math.cos(2*a+hf*3);
   const tl = k * Math.max(0, dy);
   X += TILT[0] * tl; Z += TILT[1] * tl;
   // Dip below the axis before pulling up, carrying a little momentum past it.
