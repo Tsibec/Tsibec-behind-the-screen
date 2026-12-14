@@ -91,6 +91,15 @@ export function createSound(ac, out, real = (a, d) => d) {
     ...voices.map((f,i)=>[storyAt(4.05+i*.64),n=>ping(n,f*2,.046,(i-1)*.55)]),
     [storyAt(15.7),n=>{
       thump(n,42,.23,3.4);
+      // The low sweep crosses behind the listener before the flukes pass.
+      const voice=osc('sine',88), g=gain(0), pan=ac.createStereoPanner();
+      voice.frequency.setValueAtTime(88,n); g.gain.setValueAtTime(0,n);
+      voice.frequency.exponentialRampToValueAtTime(129,n+2.45);
+      voice.frequency.exponentialRampToValueAtTime(67,n+6.55);
+      pan.pan.setValueAtTime(-.56,n); pan.pan.linearRampToValueAtTime(.56,n+6.55);
+      g.gain.linearRampToValueAtTime(.042,n+2.6);
+      g.gain.exponentialRampToValueAtTime(.0001,n+6.55);
+      voice.connect(g).connect(pan).connect(osb); voice.stop(n+6.6);
       for(let i=0;i<9;i++) {
         const t=n+i*.73;
         at(t,()=>burst(t,2.6,'lowpass',87+31*Math.sin(i*.55),.9,.32,-.7+i*.17));
@@ -138,12 +147,12 @@ export function createSound(ac, out, real = (a, d) => d) {
     // Diving under the school as it closes into a ring: a slow low rush
     [6.05, (n, w) => { burst(n, 1.2, 'lowpass', 420, .6, .3, -.2); thump(w(.1), 48, .14, 1.1); }],
     // The whole ring turns head-up at once: one hush of thousands of fins, then a ring of glass shimmer running round
-    [7.0, (n, w) => {
+    [7.54, (n, w) => {
       burst(n, .32, 'bandpass', 1100, .8, .22);
       for (let i = 0; i < 10; i++) { const u = i / 9; ping(w(.04 + .26 * u), 2600 + 900 * Math.sin(u * 5.3), .045 * (1 - .4 * u), Math.cos(u * Math.PI) * .8); }
     }],
     // The ring lifts into a funnel: a rising swirl of water, swinging left to right
-    [7.42, (n, w) => { burst(n, 1.5, 'bandpass', 340, .5, .26, -.4); burst(w(.35), 1.2, 'bandpass', 560, .6, .2, .45); }],
+    [7.77, (n, w) => { burst(n, 1.5, 'bandpass', 340, .5, .26, -.4); burst(w(.35), 1.2, 'bandpass', 560, .6, .2, .45); }],
     // Lead fish breaks the surface above us: a muffled splash heard from under water, on the frame its head comes out
     // (its own clock, LEAD_TV; it used to fire at ST.LEAD, about .35 s before anything showed)
     [LEAD_TV - .04, n => burst(n, .5, 'lowpass', 900, .8, .3)],
@@ -199,7 +208,7 @@ export function createSound(ac, out, real = (a, d) => d) {
       for (const [te, f] of ONE) if (last < te && t >= te) f(n, d => n + real(te, d));
       flush(n);
       // Underwater bubbles: individual blips rising
-      if (t > ST.SPLASH && t < ST.BREACH && (t < ST.HANG0 - .1 || t > ST.HANG1 + .05) && Math.random() < dt * (t < ST.FISH1 ? 9 : 4)) blip(n + Math.random() * .03, 380 + Math.random() * 900, .035 + .03 * Math.random());
+      if (t > ST.SPLASH && t < ST.BREACH && (t < ST.HANG0 - .1 || t > ST.HANG1 + .05) && Math.random() < dt * (t < ST.FISH1 ? 9 : 4)) blip(n + Math.random() * .03, 380 + Math.random() * 900, (.035 + .03 * Math.random())*(1-.93*bump(t,5.7,6.32,7.53,8.3)));
       last = t;
       const live = t < SPU.STOP, sec=elapsed(t);
       const hush = 1-.988*bump(sec,79.6,83.5,85.7,87.4);

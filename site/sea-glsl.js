@@ -296,7 +296,7 @@ float whaleShadow(vec3 p){
   vec2 q = p.xz+rise*uSunW.xz/uSunW.y-uWhale.xz;
   q = mat2(.866,-.5,.5,.866)*q;
   float d = length((q+vec2(1320.,0.))*vec2(.24,1.));
-  return 1.-smoothstep(220.,470.+rise*.25,d);
+  return uWhale.w*(1.-smoothstep(180.,392.+rise*.19,d));
 }
 
 // Light shafts are marched at quarter res with per-pixel jitter; a 4-tap tent hides the jitter's cross-hatch when upsampling
@@ -480,7 +480,13 @@ void main(){
   if (wet) {
     col += shaftAt();
     if (uBeamP.w > 0.) col += beamVol(cameraPosition, rd);
-    if (uWhale.w>0.) col *= 1.-.5*whaleShadow(ro+rd*440.)-.21*whaleShadow(ro);
+    if (uWhale.w>0.) {
+      float shadow=whaleShadow(ro+rd*440.);
+      float openSky=smoothstep(.52,.96,rd.y);
+      col*=1.-.39*shadow-.16*whaleShadow(ro);
+      // Scattered light around the moving shadow, strongest toward open water.
+      col+=vec3(.009,.106,.19)*uWhale.w*openSky*(1.-.74*shadow);
+    }
   }
   gl_FragColor = vec4(col, 1.);
 }`;

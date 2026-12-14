@@ -3,16 +3,16 @@ attribute vec3 feature;
 uniform float uAge;
 varying vec3 vPoint,vN,vF,vWorld;
 vec3 bend(vec3 p){
-  float t=uAge*1.63;
+  float t=1.38*(uAge-23.)+37.49+.24*sin(uAge*1.12);
   if(feature.x==1.){
     float stroke=sin(.63*t-1.14*feature.y+.39*sign(p.z));
-    p.y+=feature.y*204.*stroke;
+    p.y+=feature.y*(158.*stroke+43.*sin(t-.95*feature.y));
     p.z*=1.-.043*stroke*stroke;
   }
   float aft=max(0.,(-p.x-1050.)/1850.);
   aft-=.66*max(0.,aft-.86)*smoothstep(.86,1.17,aft);
   float wave=t-4.3*aft;
-  float roll=.18*sin(.59*t-.8*aft)+.18+.19*aft*cos(wave);
+  float roll=.18*sin(.59*t-.8*aft)+.18+.115*aft*cos(wave);
   p.yz=mat2(cos(roll),sin(roll),-sin(roll),cos(roll))*p.yz;
   // Turn each section with the tangent to the swimming stroke.
   float slope=aft*(2.*sin(wave)-4.3*aft*cos(wave))*.143;
@@ -63,27 +63,30 @@ void main(){
     float a=atan(vPoint.z,20.-vPoint.y);
     float throat=(1.-smoothstep(1220.,1730.,x+180.*(1.-vF.z)+178.*wash.x))*
        smoothstep(.08,.39,vF.z)*smoothstep(24.,170.,x);
-    float fold=a*(61.+3.4*sin(.004*x))+1.78*sin(13.*a+.002*x)+1.14*sin(.005*x+9.*a)+.48*cloud.r;
-    fold+=.42*sin(27.*a-.002*x);
-    float aa=1.-smoothstep(1.4,4.2,fwidth(fold));
-    float groove=pow(.5+.5*cos(fold),6.);
-    relief-=throat*aa*(.37*groove+.087*sin(fold))*(.09+.91*cloud.x);
-    relief*=1.-.86*(1.-smoothstep(.005,.047,abs(vF.z-.08)))*(1.-smoothstep(635.,815.,x));
-    float belly=smoothstep(.24,.43,vF.z*.38+f*.57-.13);
-    float taper=smoothstep(1500.,2150.,x+184.*(cloud.x-.5));
-    float tendon=smoothstep(.0,.89,vF.z)*(.63+.37*cos(6.*a+.32*grain.x));
-    float stock=.12+.55*tendon+.16*smoothstep(.31,.64,f);
-    white=mix(belly,stock,taper)*(.4+.6*pearl);
-    white+=.28*smoothstep(.56,.69,f);
-    relief*=1.+.19*taper*sin(8.*a+sin(.006*x)+.36*grain.x);
-    relief*=1.+.26*taper*(scars-.5);
+    float fold=a*(77.+2.3*sin(.003*x))+1.1*sin(9.*a+.002*x)+.6*sin(.005*x+6.*a)+.26*cloud.r;
+    float aa=1.-smoothstep(1.1,3.9,fwidth(fold));
+    float groove=pow(max(0.,.5+.5*cos(fold)),4.);
+    relief-=throat*aa*(.48*groove+.12*sin(fold))*(.59+.41*cloud.x);
+    relief*=1.-.83*(1.-smoothstep(.005,.047,abs(vF.z-.08)))*(1.-smoothstep(635.,815.,x));
+    // The pale ventral field follows the paired tendons, breaking up at
+    // its margins. Keep the grain much finer than the throat grooves.
+    float taper=smoothstep(1270.,2140.,x+132.*cloud.x);
+    float boundary=.58+.22*taper+.08*sin(.006*x+2.*a)+.13*sin(.003*x-4.*a);
+    float belly=smoothstep(-.15,.17,vF.z-boundary+.37*(wash.y-.5)+.33*(f-.5));
+    float tendon=.61+.33*cos(5.*a+.39*grain.x+.38*sin(.006*x));
+    white=belly*(.88-.54*taper)*(.82+.18*pearl)+.15*taper*tendon;
+    white+=.19*smoothstep(.586,.66,f);
+    relief*=1.+.16*taper*sin(8.*a+sin(.006*x)+.36*grain.x);
   } else if(vF.x<2.5){
-    float rim=smoothstep(.55,.98,abs(vF.z));
+    float rim=smoothstep(.54,.98,abs(vF.z));
     float pigment=f+.21*vF.y-.27*rim-.1*cos(vF.y*7.);
-    white=smoothstep(.434,.54,pigment);
-    white*=1.-.74*smoothstep(.55,.69,fleck+.11*(grain.y-.5));
-    white+=.45*smoothstep(.62,.73,fleck);
-    if(vF.x>1.5)white*=mix(.17,1.,smoothstep(.09,.51,vF.y))*(.51+.49*cloud.x);
+    white=smoothstep(.36,.51,pigment)*(.74+.23*pearl);
+    if(vF.x>1.5) {
+      float lobe=.53+.12*sin(9.*vF.y+sign(vPoint.z)*2.);
+      white=.05+.73*smoothstep(lobe-.06,lobe+.04,f-.21*rim+.094*vF.y)
+          *smoothstep(.06,.35,vF.y);
+    }
+    white*=1.-.6*smoothstep(.58,.68,fleck+.13*(grain.y-.5));
   } else if(vF.x<3.5){
     white=.24+.56*grain.x;
     relief*=.49+.8*abs(vF.z);
@@ -102,22 +105,24 @@ void main(){
     relief*=.83+.31*arc+.31*grain.y;
     white*=.74+.25*smoothstep(.12,.72,cloud.y);
   }
-  float back=pow(1.-abs(dot(N,V)),2.4);
+  float back=pow(max(0.,1.-abs(dot(N,V))),2.4);
   float lit=max(0.,dot(N,uSunW));
-  float caustic=texture2D(uNoise,vWorld.xz/638.+vec2(uAge*.034,.01)).r;
-  vec3 albedo=mix(vec3(.009,.019,.03),vec3(.205,.374,.4),white);
-  float bounce=.165+.145*dot(N,normalize(vec3(.42,-.52,-.65)))+.08*caustic;
+  vec2 sunUV=(vWorld.xz+uSunW.xz*(1100.-vWorld.y)/uSunW.y)/1560.;
+  vec2 caustic=texture2D(uNoise,sunUV+vec2(uAge*.018,.01)).rg;
+  vec3 albedo=mix(vec3(.006,.014,.022),vec3(.42,.57,.61),white);
+  float bounce=.128+.112*dot(N,normalize(vec3(-.48,-.46,-.68)));
   float body=vF.x<.5?1.:max(root,smoothstep(.06,.38,vF.y));
-  vec3 col=albedo*(bounce+lit*(.96+caustic))*relief*(.32+.78*f+.41*grain.x)*(.63+.37*body);
-  // Blue skylight grazes the moving flanks, revealing the changing curvature.
-  float sky=pow(max(0.,dot(reflect(-V,N),normalize(vec3(.62,.28,-.72)))),4.);
-  col+=vec3(.063,.234,.28)*back*(.23+lit)+vec3(.029,.071,.069)*scratch;
-  col+=vec3(.026,.084,.109)*sky*(.23+grain.x+.72*caustic);
-  float spot=smoothstep(.56,.7,pores.x*.62+grain.y*.38);
-  col*=.57+.49*grain.y+.37*pores.x+.31*spot;
-  col+=vec3(.036,.08,.082)*spot*smoothstep(.52,.7,cloud.x);
-  vec3 fog=vec3(.004,.054,.088)*(.79+.21*V.z);
-  col=mix(fog,col,exp(-d*vec3(.00165,.00054,.00043)));
+  vec3 col=albedo*(bounce+lit*(.33+.9*caustic.x))*(.64+.72*caustic.y)
+    *relief*(.66+.39*f+.21*grain.x)*(.66+.34*body);
+  vec3 R=reflect(-V,N);
+  float sky=pow(max(0.,dot(R,normalize(vec3(-.42,.56,-.72)))),5.);
+  col+=vec3(.082,.27,.36)*back*(.086+lit)+vec3(.026,.056,.055)*scratch;
+  col+=vec3(.053,.158,.205)*sky*(.39+.52*grain.x+.69*caustic.x);
+  float spot=smoothstep(.6,.71,pores.x*.62+grain.y*.38);
+  col*=.82+.21*grain.y+.17*pores.x+.18*spot;
+  col+=vec3(.039,.09,.095)*spot*smoothstep(.52,.7,cloud.x);
+  vec3 fog=vec3(.003,.066,.137)*(.65+.35*V.z);
+  col=col*exp(-d*vec3(.002,.00064,.00055))+fog*(1.-exp(-d*vec3(.0014,.00072,.00063)));
   gl_FragColor=vec4(col,1.);
 }`;
 
