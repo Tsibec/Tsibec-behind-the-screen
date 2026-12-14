@@ -123,6 +123,11 @@ export function createSound(ac, out, real = (a, d) => d) {
         at(t,()=>burst(t,2.35,'lowpass',285-21*i,.82,.81-.072*i,-.38+i*.105));
       }
     }],
+    ...[58.48,59.23,59.64].map((sec,i)=>[storyAt(sec),n=>{
+      const pan=[-.16,-.61,.46][i];
+      burst(n,.47,'bandpass',374+i*98,.88,.23,pan);
+      burst(n+.065,.28,'highpass',2250,.96,.053,pan);
+    }]),
     [storyAt(63.85),n=>burst(n,2.3,'lowpass',115,.71,.29,.5)],
     ...voices.map((f,i)=>[storyAt(106.62+.26*(2-i)),n=>ping(n,f,.033,(i-1)*.33)]),
     [storyAt(107.96),n=>{

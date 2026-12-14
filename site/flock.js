@@ -461,7 +461,15 @@ void main() {
         +stripe*(.14+.46*flash)*(.42+.72*texture2D(uNoise,vBody.xy*.84).r)*(1.-b)*smoothstep(-.85,-.5,vBody.x));
   }
   float heat = vLife.w;
-  col += vec3(1.,.41,.09)*heat*heat*(.12+1.65*max(0.,1.-abs(dot(n,V))));
+  vec3 tint = vec3(1.,.41,.09);
+  if (uStorm.x>2. && uStorm.x<13. && vGuide>.5) {
+    tint = vGuide<1.5 ? vec3(1.,.42,.105) : vGuide<2.5 ? vec3(.09,.91,.54) : vec3(.12,.47,1.);
+    float wash = max(0.,dot(n,normalize(vec3(.092,.71,-.74))));
+    float grazing = pow(1.-abs(dot(n,V)),2.);
+    col += (wash*.36+grazing*.28)*uStorm.w*vec3(.43,.61,1.);
+    col += tint*heat*(.15+.41*wash+.47*grazing);
+  }
+  col += tint*heat*heat*(.12+1.65*max(0.,1.-abs(dot(n,V))));
   col = cloudFog(seaFog(col,vW),vW);
   float coverage = 1.;
   if (dot(vMotion,vMotion)>.0000002) {

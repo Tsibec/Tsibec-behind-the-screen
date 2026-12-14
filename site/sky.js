@@ -101,12 +101,26 @@ export const STAR = { CF, E1: E1a, E2: E2a, EZ: SUa, RS };
 // ———————— Birds: leapers keep flying; fish left underwater are hidden ————————
 // The lead bird peels off the far right of the flock, turns back
 // through the rain and catches the updraft just in front of the lens.
-function returnRoute() {
-  return [
+function returnRoute(guide) {
+  // Stagger the wingmen on either side of the gap left by the leader.
+  const trails = [
+    [
     [12.738,1040,270,86], [12.803,823,258,159],
     [12.857,431,65,23], [12.892,302,-37,-63],
     [12.925,348,-47,8], [12.97,516,57,138], [13.055,753,151,136],
-  ].map(([t,d,x,y]) => {
+    ],
+    [
+      [12.728,1150,-462,172], [12.8,860,-361,10], [12.851,536,-184,-59],
+      [12.9,398,-147,8], [12.949,372,-82,74], [13.015,485,13,136],
+      [13.085,706,74,90],
+    ],
+    [
+      [12.724,1270,435,-83], [12.805,904,331,-161], [12.867,539,164,-92],
+      [12.918,374,67,-45], [12.958,354,42,18], [13.012,466,118,72],
+      [13.087,712,193,21],
+    ]
+  ];
+  return trails[guide-1].map(([t,d,x,y]) => {
     const [p,q] = seaCam(t);
     const f = new THREE.Vector3(...q).sub(new THREE.Vector3(...p)).normalize();
     const r = new THREE.Vector3().crossVectors(f,new THREE.Vector3(0,1,0)).normalize();
@@ -158,8 +172,8 @@ export function planSky(birds, rng, off) {
     k.ts = [K.S0, t1, t2, t3, k.t4];
     k.ps = [P.slice(), w1, w2, w3, sl.slice(0, 3)];
     k.ms = [V.slice(), null, null, null, [(s2[0] - s1[0]) / .02, (s2[1] - s1[1]) / .02, (s2[2] - s1[2]) / .02]];
-    if (s.lead) {
-      const route = returnRoute();
+    if (s.guide) {
+      const route = returnRoute(s.guide);
       k.ts.splice(1,2,...route.map(a=>a[0]));
       k.ps.splice(1,2,...route.map(a=>a[1]));
       k.ms.splice(1,2,...route.map(()=>null));
@@ -181,7 +195,7 @@ function posAt(s, t, out) {
   const k = s.sk;
   if (t >= k.t4) return slotAt(s,t,out);
   pathAt(k,t,out);
-  if (!s.lead && t > 12.38 && t < 13.3) {
+  if (!s.guide && t > 12.38 && t < 13.3) {
     const w = ss((t-12.38)/.3)*(1.-ss((t-12.95)/.35));
     const phase = (elapsed(t)-51)*2.05 - k.u*2.7 + .42*k.ph;
     const side = w*(68*Math.sin(phase)+24*Math.sin(.54*phase+k.ph));
@@ -215,18 +229,18 @@ const glideK = t => ss((t - GLIDE[0]) / .08) * (1 - ss((t - GLIDE[1] + .04) / .0
 // Single bird state in sky: pos, orientation, wing flap; rolls wings toward camera with head outward on ✻
 export function skyBirdAt(s, t, o) {
   const k = s.sk;
-  posAt(s, t, A); posAt(s, t + (s.lead ? .004 : .02), B);
+  posAt(s, t, A); posAt(s, t + (s.guide ? .004 : .02), B);
   o.x = A[0]; o.y = A[1]; o.z = A[2];
   const vx = B[0] - A[0], vy = B[1] - A[1], vz = B[2] - A[2], vl = Math.hypot(vx, vy, vz) || 1;
   const hk = ss((t - k.t4 + .45) / .55);
   const wind = Math.sin(2.6 * (K.S0+wingTime(t)) + k.ph - 4 * k.u), lift = ss((t - K.S0) / .36);
   // Lean into the approaching turn. Once in place, each bird trims its heading and roll in the gust.
-  const returning = s.lead ? ss((t-12.68)/.08)*(1-ss((t-13.02)/.15)) : 0;
+  const returning = s.guide ? ss((t-12.68)/.08)*(1-ss((t-13.02)/.15)) : 0;
   posAt(s, t + .115-.085*returning, B);
   const ax = B[0] - A[0], az = B[2] - A[2];
   const turn = (vx * az - vz * ax) / (vl * Math.max(1, Math.hypot(ax, az)));
   const glideUp = ss((t-13.13)/.24)*(1-ss((t-13.69)/.49))*(1-hk);
-  const bank = .55*returning*Math.sin((t-12.88)*34) + .36*glideUp*Math.cos(k.ph+1.3*t)
+  const bank = .55*returning*Math.sin((t-12.88)*34-(s.guide||1)+1) + .36*glideUp*Math.cos(k.ph+1.3*t)
     + lift*((1-hk)*(.18*wind+.68*Math.tanh(3*turn)) + hk*(.76*wind+.55*Math.sin(3*k.ph+t)));
   slotAt(s, t, B);
   const yaw = .63*Math.sin(k.ph+1.85*t) + .46*Math.cos(2.7*k.ph-t);
@@ -251,7 +265,8 @@ export function skyBirdAt(s, t, o) {
   o.flap += returning*(.26+.18*Math.cos(wingTime(t)*2.2));
   o.ph = wingPhase(s, t);
   // Breathing: hold-breath glide between the two waves; each wave forces one big synced downstroke and a slight outward swell
-  o.glow = returning * (.085+.197*Math.exp(-Math.pow((t-12.896)/.028,2)));
+  const pass = s.lead ? 12.896 : s.guide===2 ? 12.94 : 12.962;
+  o.glow = returning * (.049+.175*Math.exp(-Math.pow((t-pass)/.042,2)));
   if (t > BREATH[0].t0 - .29 && t < BREATH[1].t0 + BREATH[1].d + .29) {
     const e = breathAt(s, t, o), w = Math.min(1, e);
     o.flap = o.flap * (1 - .85 * glideK(t)) * (1 - w) + 1.15 * e * o.bird;
@@ -299,7 +314,8 @@ export function createSky(renderer, U, W, H, DPR, world) {
       const time = elapsed(t)-51;
       const wall = ss(time/2.55)*(1-ss((time-6.85)/2.62));
       const mist = ss((time-1.65)/2.68)*(1-ss((time-6.75)/2.41));
-      const flash = ss((time-5.25)/.23)*(1-ss((time-5.48)/.97));
+      const flash = .32*ss((time-4.96)/.12)*(1-ss((time-5.08)/.24))
+        + 1.18*ss((time-5.27)/.12)*(1-ss((time-5.39)/.78));
       U.uFlockDepth.value.y = ss((t-13.98)/.7)*(1-ss((t-15.52)/.74));
       U.uStorm.value.set(time,wall,mist,flash);
       U.uAfter.value = ss((time-12.25)/.34)*(1-ss((time-12.59)/.65));

@@ -223,7 +223,11 @@ void main(){
         float lee = fbm2(q+.48*uSunA);
         float flecks = n3(3.15*q+fold*1.18);
         float fringe = clamp(1.+2.24*(fold-lee)+1.23*(fold-.5)+.72*(flecks-.5),.14,2.23);
-        S *= mix(1.,fringe,level);
+        // Low, indirect light in the lee. On the sunward side of
+        // each updraft a much smaller amount of water catches full sun.
+        float lip = smoothstep(.05,.38,fold-lee+.25*(flecks-.5));
+        vec3 shadow = vec3(.53,.64,.84)+.46*occ;
+        S = mix(S,S*fringe*mix(shadow,vec3(1.),Tm)+SUNCL*lip*Tl*.18,level);
       }
       // Underside: pouches are lit by the sunlit sea, warm on the faces turned toward the sun's glitter, cool violet on the far sides;
       // the seams between them sink into shadow. Normal from the relief gradient (only near the bottom surface)
@@ -243,7 +247,7 @@ void main(){
         S += vec3(1., .8, .56) * uSunIn * (2.2 * exp(-a0 * a0 / .009) + 1. * exp(-a0 / .3) * bm0) * (1. - .7 * W);
         if (uTear > 0.) S += vec3(1., .55, .2) * uTearE * .37 * exp(-pow(abs(a0 - R0) / (.025 + .21 * R0), 2.)) * step(R0 * .78, a0) * smoothstep(cameraPosition.y - 300., cameraPosition.y - 60., p.y);
       }
-      S = mix(S, haze, 1. - exp(-t / 15400.));
+      S = mix(S, haze, 1. - exp(-t / 18100.));
       if (uStorm.y > 0.) {
         float under = 1.-smoothstep(0.,360.,h);
         vec3 cold = vec3(.037,.061,.096)*(.43+.74*relief+.41*occ);
@@ -305,7 +309,9 @@ void main(){
       vec3 src = normalize(vec3(.092,.71,-.74));
       float shape = 1.-dot(rd,src)+.076*(roll-.52)+.052*(middle-.5);
       float glow = .1+.84*exp(-max(0.,shape)*7.)+.72*exp(-max(0.,shape)*37.);
-      float relief = exp(-1.04*shadow-.43*(middle-.5));
+      float relief = exp(-1.74*shadow-.64*(middle-.5)-.55*(filaments-.5));
+      float bloom = smoothstep(.24,.78,roll+.38*(middle-lace));
+      glow *= .41+1.37*bloom;
       acc += vec3(.61,.77,1.)*uStorm.w*glow*relief*(.46+1.2*roll);
     }
   }
@@ -365,9 +371,9 @@ vec3 cloudFog(vec3 col, vec3 p){
     float rag = smoothstep(5.8,6.86,uStorm.x)*(1.-smoothstep(7.94,9.45,uStorm.x));
     depth += max(0.,L-158.)*.011*blind;
     depth = mix(depth,depth*.4 + max(0.,L-395.)*.0053,rag);
-    float air = exp(-depth*(.59+1.51*wispW(ro+rd*256.)));
+    float air = exp(-depth*(.51+1.22*wispW(ro+rd*256.)));
     vec3 bird = col*mix(vec3(1.),vec3(.31,.46,.65),uStorm.y)*(1.+1.65*uStorm.w);
-    bird += vec3(1.,.37,.085)*rag*max(0.,col.r-col.b)*1.45;
+    bird += rag * max(vec3(0.),col-.92*min(col.r,min(col.g,col.b)))*.74;
     vec3 fogged = mix(sky,bird,air);
     if (volume >= 1.) return fogged;
     return mix(deckFog(col,ro,rd,L),fogged,volume);
