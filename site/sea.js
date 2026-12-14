@@ -412,7 +412,9 @@ function leadAt(s, t, o) {
   const lean = .098*bird*(1-fl);
   const [x,y,z,w] = o.q, c = Math.cos(lean), h = Math.sin(lean);
   o.q = [x*c+w*h, y*c+z*h, z*c-y*h, w*c-x*h];
-  o.bird = bird; o.swim = .5 * (1 - ss((tf - LEAD_T + .1) / .15));
+  o.bird = bird;
+  const kick=bmp(t,9.72,9.91,9.94,10.16);
+  o.swim = .5 * (1 - ss((tf - LEAD_T + .1) / .15))+.92*kick;
   // The wrist is already on its upstroke when the tips separate.
   o.flap = bird * (.55 + .4 * ss((t - T.SNAP + .1) / .12));
   // Before the wings open, the flap channel carries signed tail deflection.
@@ -421,7 +423,7 @@ function leadAt(s, t, o) {
     o.swim += .66*stroke;
     o.flap = s.turn.side * (.12*bmp(tf,8.27,8.4,8.4,8.53)-.38*stroke);
   }
-  o.ph = t < 10.04 ? 13*tf+s.sw : Math.PI/2 - .82*(1-bird)
+  o.ph = t < 10.04 ? 13*tf+s.sw+kick*4.1*(t-9.72) : Math.PI/2 - .82*(1-bird)
     + 11*Math.max(0,t-T.SLOW1-.02)*ss((t-T.SLOW1)/.06);
   return o;
 }
@@ -590,7 +592,12 @@ export function buildBubbles(shards, P, simAt, rng, fish, trail = []) {
       exits.push(x,z,lift-.057,100+Math.min(43,s.hl*1.32));
       for (let k=0;k<(s.guide?82:19);k++) {
         const a=TAU*rng(), r=160*rng();
-        add(x+6*Math.sin(a),YS+2,z+6*Math.cos(a),lift+.03*rng(), 50+r*.41*Math.sin(a),128+242*rng(),r*.57*Math.cos(a)-48,1+3.8*rng(),.54,.91,3);
+        const peel=s.guide && k%3!==0;
+        const delay=(peel ? .6 : .065)*rng();
+        const coat=peel ? Math.min(1,delay*2.5) : 0;
+        const back=peel ? Math.max(0,1.-delay*2.9) : 0;
+        add(x+(6+9*coat)*Math.sin(a)+delay*45,YS+2+delay*211-18*back,z+6*Math.cos(a)-delay*47,lift+delay,
+          43+r*.7*Math.sin(a),132+229*rng()-coat*196,r*.43*Math.cos(a)-48,1.8+(s.guide?5.2:1.9)*rng(),.71,.91,3);
       }
       F.push(x,z,lift,s.hl);
       return;

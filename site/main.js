@@ -666,21 +666,21 @@ void main(){
   vec2 filmRay = vec2(0.);
   if (uFilm > 0.) {
     float height = lensDrainDl(uv*2.-1.);
-    float lip = exp(-abs(height)*1.05);
-    float wetEdge = exp(-abs(height+.58)*.56);
+    float lip = exp(-abs(height)*2.25);
+    float wetEdge = exp(-abs(height+.28)*1.3);
     float slope = clamp(dFdx(height) / max(.001,dFdy(height)), -1., 1.);
     float wav = texture2D(uNoise, uv*vec2(1.2,.2)+uSeaT*.042).g;
     // Rivulets drag a little image down the back of the meniscus.
     vec2 film = texture2D(uNoise,uv*vec2(.39,.072)+vec2(0.,.14*uLensAge)).ag-.5;
     vec2 bend = vec2(-slope,1.)*lip*(.003+.004*wav)*tanh(height*.76);
-    uv += (bend + wetEdge*film*vec2(.011,.019))/asp*uFilm;
+    uv += (bend + wetEdge*film*vec2(.006,.008))/asp*uFilm;
     // The convex film images the sky upside-down just below the lip.
     // Wind breaks the reflection where the film is thinnest.
     vec2 normal = normalize(vec2(slope,1.));
     float depth = height+.68*film.y;
-    edgeWater = uFilm*exp(-abs(depth+.38)*1.34)*(.16+.59*wav);
-    filmRay = (normal*(.039-.008*depth)+film*.047)/asp;
-    blur = (.00093+.0025*lip)*exp(-abs(height)*.48)*uFilm;
+    edgeWater = uFilm*exp(-abs(depth+.21)*3.1)*(.12+.55*wav);
+    filmRay = (normal*(.014-.006*depth)+film*.018)/asp;
+    blur = (.00029+.00093*lip)*exp(-abs(height)*2.3)*uFilm;
   }
   // Spray sticks to the housing after the waterline falls away.
   // The heavy beads run first. Out-of-focus rims bend the image
@@ -741,11 +741,13 @@ void main(){
     // Reflected sunlight rides on top of the defocused scene.
     vec3 reflection = vec3(0.);
     for (int j=-2;j<=2;j++){
-      vec2 offset=vec2(.0027,.0048)*float(j);
+      vec2 offset=vec2(.0022,.0026)*float(j);
       reflection+=texture2D(tDiffuse,uv+filmRay+offset).rgb*.2;
     }
     vec3 spill = texture2D(tDiffuse,uv+filmRay*1.17).rgb;
-    col = mix(col,mix(reflection,spill,.12)*vec3(.76,.88,.91),edgeWater);
+    // Only bright, reflected skylight survives the broken film.
+    // Do not reproduce silhouettes a second time below the interface.
+    col += edgeWater*max(vec3(0.),reflection-col)*vec3(.68,.79,.86);
     col += edgeWater*vec3(.21,.15,.095)*max(spill.r-.32,0.);
   }
   if (uAmt > 0.) {
@@ -1532,15 +1534,17 @@ function planSkim(rng) {
     const tc = t0 + .14, [, , rc] = cam(tc), ko = side * (45 + 80 * r8);
     const pc = [b0[0] + v0[0] * .1 + rc[0] * ko, b0[1] + v0[1] * .1 + 35 + 45 * r5, b0[2] + v0[2] * .1 + rc[2] * ko];
     const ta = t0 + .3 + .12 * r2, [ca, fa, ra] = cam(ta), da = 400 + 775 * depth, la = side * (23 + (247 + 230*outer)*r4) * reach;
-    const pa = [ca[0] + fa[0] * da + ra[0] * la, Math.max(YS + 50, ca[1] - 110 + 150 * r5), ca[2] + fa[2] * da + ra[2] * la];
+    const pa = [ca[0] + fa[0] * da + ra[0] * la, Math.max(YS + 42 + (94+245*depth)*r5*r5 + 74*r8, ca[1] - 110 + 150 * r5), ca[2] + fa[2] * da + ra[2] * la];
     const tb = Math.max(11.49 + .21*r6 + .13*outer, ta + .20), [cb, fb, rb] = cam(tb), db = 318 + 849*depth + 3.1*Math.max(0,s.hl-26) - (s.lead ? 136 : 0), lb = side * (61 + 79*outer + (285 + 482*outer)*r4) * reach;
     const pb = [cb[0] + fb[0] * db + rb[0] * lb, cb[1] + 32 + (170 + 217*outer) * r5 * r5 + 46*Math.sin(5*r4+side), cb[2] + fb[2] * db + rb[2] * lb];
+    const clearance=16+.87*s.hl+23*r7+68*depth*r5;
+    pb[1]=Math.max(pb[1],YS+clearance+33*r6+82*r2*r2);
     const ts = [t0, tc, ta, tb, SKIM[1]], ps = [b0, pc, pa, pb, b1];
     const ms = [v0, null, null, null, b1.map((v, c) => (v - b1p[c]) / .02)];
     for (let j = 1; j < 4; j++) ms[j] = [0, 1, 2].map(c => (ps[j + 1][c] - ps[j - 1][c]) / (ts[j + 1] - ts[j - 1]));
     // Wobble (lateral, vertical), its speed and phase; where the bird sits across the flock for the regrouping wave
     const wa = 12 + 26 * r7, ww = 6 + 5 * r8, wp = 6.28 * r6, lat = b1[0] * rgt[0] + b1[2] * rgt[2];
-    skimmers.push({ i, ts, ps, ms, wa, ww, wp, lat, rgt, tb, flare: .22+.63*r8, side });
+    skimmers.push({ i, clearance, ts, ps, ms, wa, ww, wp, lat, rgt, tb, flare: .22+.63*r8, side });
   });
 }
 function skimAt(k, t, out) {
@@ -1555,6 +1559,13 @@ function skimAt(k, t, out) {
   const lw = w * Math.sin(k.ww * t + k.wp), vw = .7 * w * Math.cos(.8 * k.ww * t + 2 * k.wp);
   const rg = smooth01((t - 11.85) / .15) * (1 - smooth01((t - 12.1) / .25)), wv = 42 * rg * Math.sin(k.lat * .011 - 13 * (t - 11.85));
   out[0] += k.rgt[0] * lw; out[1] += vw + wv; out[2] += k.rgt[2] * lw;
+  // A steep incoming tangent can take a cubic below both waypoints.
+  // Round the pull-out before deriving the pitch, bank and motion blur.
+  const height=out[1]-YS-k.clearance;
+  if (height<48) {
+    const ramp=smooth01((t-k.ts[0])/.085)*smooth01((SKIM[1]-t)/.11);
+    out[1]+=ramp*(48*Math.exp((height-48)/48)-height);
+  }
   return out;
 }
 const skP = [0, 0, 0], skQ = [0, 0, 0], skM = [0, 0, 0];

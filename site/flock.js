@@ -227,9 +227,12 @@ void main() {
     float recovery = fold*(.36+.25*individual);
     float inner = arm+.06+.14*recovery;
     float outer = arm*.78-.15*move.z*cos(shoulder)-.18*recovery;
-    float hand = .73*arm-.38*move.z*cos(shoulder)-.41*recovery+.31*(individual-.5);
+    // During recovery the outer hand trails the elbow. In a glide
+    // the loaded wrist arches and only the primaries droop.
+    float hand = .68*arm-.52*move.z*cos(shoulder)-.56*recovery+.34*(individual-.5)
+      -.19*(1.-clamp(move.z,0.,1.));
     vec2 joints = span-vec2(.335,.715);
-    vec2 rest = .5*(joints+sqrt(joints*joints+vec2(.092,.156)));
+    vec2 rest = .5*(joints+sqrt(joints*joints+vec2(.033,.055)));
     vec3 len = vec3(span-rest.x,rest.x-rest.y,rest.y);
     vec3 angles = vec3(inner,outer,hand);
     float reach = dot(len,cos(angles))/max(span,.01);
@@ -240,7 +243,9 @@ void main() {
     if (aPart.x>3.5) {
       float vane = (aPart.x-4.)/7., tip = aPart.y*aPart.y*f;
       float spread = .43+.41*sin(phase+.5*side+individual*4.);
-      p.y += side*tip*(.5-vane)*(.005+.028*spread);
+      p.y += side*tip*(.5-vane)*(.018+.046*spread);
+      p.z += tip*(.5-vane)*(.035+.07*recovery);
+      p.x += tip*(.5-vane)*(.031+.052*spread);
       p.x -= tip*(.014+.036*spread)*vane;
       p.z += tip*(.012*sin(phase+aPart.x*.9)+.017*(aPart.z-.5));
     }
@@ -257,7 +262,7 @@ void main() {
   p.x *= smoothstep(0.,.24,life);
   p.yz *= smoothstep(0.,.75,life);
   // The long-winged offshore birds are lighter than their diving forms.
-  float size = 1.-smoothstep(.66,1.,b)*(.135+.2*build)*(vGuide==1.?0.:1.);
+  float size = 1.-smoothstep(.66,1.,b)*(.135+.2*build)*(vGuide>.5?0.:1.);
   vW = center + rot(q,p*(move.w*s.x*size) - vec3(0.,0.,3.*s.x));
   gl_Position = projectionMatrix * viewMatrix * vec4(vW,1.);
   // Subpixel wingtips lose their individual barbs. Thicken the
@@ -439,13 +444,21 @@ void main() {
     air *= 1.-.88*uIn;
     col = mix(air,col,wet);
   }
-  if (vGuide>.5 && b<.98) {
+  if (vGuide>.5) {
     vec3 hue = vGuide<1.5?vec3(1.,.38,.105):vGuide<2.5?vec3(.1,1.,.53):vec3(.15,.52,1.);
+    // The same pigment passes from the operculum to the coverts.
+    // Its brightness follows the wing's angle to the sun.
+    float shoulder=smoothstep(.04,.21,vPart.y)*(1.-smoothstep(.37,.57,vPart.y));
+    float covert=vPart.x>2.5 && vPart.x<3.5 ? shoulder :
+        (vPart.x<.5 ? 1.-smoothstep(.08,.34,abs(p.x-.33)) : 0.);
+    float plane=.009+.062*max(n.y,0.)+.057*pow(abs(dot(n,uSunA)),3.);
+    plane*=.51+.78*texture2D(uNoise,vPart.yz*.18+vSeed).g;
+    col=mix(col,col*mix(vec3(1.),hue,.51)+hue*plane,covert*b*(1.-uIn*.8)*.57);
     float sheen=pow(max(0.,1.-abs(dot(n,V))),2.)*.52+.36*pow(max(0.,dot(n,uSunW)),6.);
     float stripe=exp(-abs(vBody.y-.105+.034*sin(vBody.x*6.))*14.);
     float flash=pow(max(0.,dot(n,normalize(V+uSunW))),5.);
     col += hue*(sheen*(.16+.42*max(n.y,0.))*(1.-b)
-        +stripe*(.135+.5*flash)*(.42+.72*texture2D(uNoise,vBody.xy*.84).r)*(1.-b)*smoothstep(-.85,-.5,vBody.x));
+        +stripe*(.14+.46*flash)*(.42+.72*texture2D(uNoise,vBody.xy*.84).r)*(1.-b)*smoothstep(-.85,-.5,vBody.x));
   }
   float heat = vLife.w;
   col += vec3(1.,.41,.09)*heat*heat*(.12+1.65*max(0.,1.-abs(dot(n,V))));

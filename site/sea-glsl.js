@@ -22,8 +22,8 @@ float lensDl(vec2 ndc){
   if (uWake.w>.001) {
     float dx=(ndc.x-uWake.x)*uLens.x;
     float dist=abs(dx)-uWake.y*5.3;
-    float tear=cos(5.4*dx+9.*uWake.y)+.43*sin(8.3*dx-15.*uWake.y);
-    wake=uWake.w*(exp(-.53*dx*dx)*(1.87+.57*tear)+
+    float tear=cos(3.7*dx+9.*uWake.y)+.43*sin(5.3*dx-15.*uWake.y);
+    wake=uWake.w*(exp(-.53*dx*dx)*(1.18+.32*tear)+
       .51*exp(-1.7*dist*dist)*cos(3.*dist));
   }
   float wob = wake + (.51 + .52 * uWet) * (.9 * sin(lx * .17 + t * 2.1) + .35 * sin(lx * .43 - t * 3.3 + 1.7) + .12 * sin(lx * 1.1 + t * 4.4));
@@ -342,7 +342,7 @@ vec3 seaFog(vec3 col, vec3 p){
     // The grazing path through the underside of a crest veils the school
     // before it passes behind the moving lip. The close fish stays clear.
     float dl = lensDrainDl(gl_FragCoord.xy/uRes*2.-1.);
-    float lip = smoothstep(-3.2,-.1,dl)*smoothstep(340.,740.,L);
+    float lip = smoothstep(-2.1,-.1,dl)*smoothstep(340.,740.,L);
     col = mix(col,haze,.89*lip);
   }
   return col;
@@ -461,7 +461,7 @@ void main(){
         vec2 film = texture2D(uNoise,vec2(lx*.057-uLensAge*.28,dl*.063+uLensAge*.24)).ag;
         float bend = dl+.29*(film.x-.5);
         float catchLight = smoothstep(.51,.78,film.x*.7+film.y*.3);
-        float rim = exp(-bend*bend/.074);
+        float rim = exp(-bend*bend/.043);
         float caustic = exp(-abs(bend+.38+.52*film.y)*4.1);
         col *= 1.-(.19+.36*film.y)*rim;
         col += vec3(1.,.78,.51)*uGlow*uSunK*(.14+flash)*
@@ -591,6 +591,12 @@ void main(){
     q.x += q.y*.34*(vF.x-.52); q.x *= 1.+1.6*vF.y;
     if (dot(q,q)>1.) discard;
     float glint = exp(-dot(q-vec2(.2,.4),q-vec2(.2,.4))*18.);
+    if (vK>2.5) {
+      // Skylight reflected off the lower edge of a droplet.
+      float sun = exp(-dot(q-vec2(.08,.41),q-vec2(.08,.41))*8.);
+      gl_FragColor=vec4(vec3(1.,.74,.41)*vA*(.14+vF.x)*(.25+sun*4.8+glint),1.);
+      return;
+    }
     gl_FragColor = vec4(vec3(1.,.81,.64)*(.12*exp(-dot(q,q)*4.)+.8*glint+.14*exp(-abs(dot(q,q)-.66)*6.))*vA*(.15+vF.x),1.);
     return;
   }
@@ -724,14 +730,16 @@ void main() {
   if (aExit.w<0.) {
     float pull = 1.-smoothstep(.045,.12,age);
     float push = dot(dir,vec2(.75,-.66));
-    top *= .88+.37*push;
-    top += pull*(11.+12.*lobe+8.*push);
+    float tongue=.5+.5*sin(4.*angle+.55*seed+13.*age);
+    top *= (.51+.43*tongue+.21*push);
+    xz+=dir*(3.+19.*age)*h*h*(.4+tongue);
+    top += pull*(7.+7.*lobe+4.*push);
     xz += h*h*vec2(.75,-.66)*(3.+28.*age);
     xz -= pull*h*dir*min(5.,radius*.43);
   }
   if(late) {
     xz+=h*age*vec2(45.,-33.)+dir*age*(100.+108.*h*lobe);
-    top*=.47+.18*dir.x;
+    top*=(.52+.24*dir.x+.15*sin(angle*3.+seed));
     top+=(5.+8.*lobe)*(1.-smoothstep(.06,.21,age));
   }
   vPos = vec3(xz.x,uYs+mix(root-5.,top,h),xz.y);
@@ -752,7 +760,7 @@ void main() {
   float holes = texture2D(uNoise,uv*4.3).a*.55+texture2D(uNoise,uv*10.3).g*.45;
   float mist = texture2D(uNoise,uv*23.+vPos.y*.004).g;
   holes += .25*(mist-.5);
-  float mask = smoothstep(.215,.35,holes-.29*h*h-1.67*max(0.,age-.079));
+  float mask = smoothstep(.215,.35,holes-.35*h*h-1.67*max(0.,age-.079));
   mask = max(mask, (1.-smoothstep(.13,.39,h))*(.62+.38*foam.r));
   if (vTime<0.) mask *= (.14+.72*smoothstep(.36,.69,holes))*(1.-smoothstep(.105,.265,age));
   if (!pixAbove() || mask<.005) discard;
@@ -760,9 +768,9 @@ void main() {
   vec2 bend = (mat3(viewMatrix)*normal).xy*.047 + (foam.ga-.5)*.1;
   vec3 behind = texture2D(uRefr,screen+bend).rgb;
   float glint = smoothstep(.53,.94,foam.r*.56+.45*holes);
-  float rim = smoothstep(.55,.85,h)*smoothstep(.33,.61,holes);
-  vec3 sheet = behind*vec3(.31,.44,.51) + vec3(1.,.8,.63)*(.055+glint*2.+rim*.63
+  float rim = smoothstep(.46,.9,h)*smoothstep(.33,.61,holes);
+  vec3 sheet = behind*vec3(.54,.64,.71) + vec3(1.,.8,.63)*(.055+glint*2.+rim*.63
     +.85*smoothstep(.53,.74,mist));
   float life = smoothstep(0.,.032,age)*(1.-smoothstep(.13,.365,age));
-  gl_FragColor = vec4(sheet,life*mask*(.63+.35*glint)*smoothstep(0.,.095,h));
+  gl_FragColor = vec4(sheet,life*mask*(.39+.43*glint)*smoothstep(0.,.095,h));
 }`;

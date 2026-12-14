@@ -110,7 +110,11 @@ export function createSound(ac, out, real = (a, d) => d) {
       const pan=.58*Math.sin(i*2.4);
       burst(n,.46,'bandpass',1350+170*i,1,.22,pan);
       burst(n+.09,.38,'highpass',3000,.62,.072,pan);
-      blip(n+.18,500+67*i,.042);
+      burst(n+.18,.48,'bandpass',560+70*i,.83,.12,pan);
+      if(i===2||i===5) {
+        burst(n+.32,.51,'bandpass',3200,.7,.087,pan);
+        burst(n+.77,.55,'bandpass',405,.78,.28,pan*.7);
+      }
     }]),
     [storyAt(57.1),n=>{
       thump(n,39,.36,1.7); burst(n,.35,'lowpass',1300,.66,.39,-.3);
@@ -162,7 +166,8 @@ export function createSound(ac, out, real = (a, d) => d) {
     // Lens comes up into the air: a short bright spill of water
     [ST.BREACH, n => burst(n, .35, 'highpass', 1400, .7, .2)],
     // Time hangs: one water drop falls back from the lead fish into the sea
-    [ST.SLOW0 + .11, (n, w) => { blip(n, 700, .14); ping(w(.015), 1650, .05, -.1); }],
+    [ST.SLOW0 + .11, (n, w) => { burst(n,.21,'bandpass',1630,.7,.082,-.16);
+      burst(n+.052,.29,'bandpass',760,.67,.076,.19); }],
     // Time snaps back on the first wingbeat; the whole school bursts out behind it, then a flurry of wingbeats (panned wide, thinning out)
     [ST.SNAP - .02, (n, w) => {
       burst(n, .45, 'bandpass', 380, .7, .42); thump(n, 62, .3, .35);
