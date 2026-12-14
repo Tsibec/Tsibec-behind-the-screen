@@ -399,7 +399,7 @@ void main(){
     gThin = 0.;
   }
   // Warp: blue-white core glow dead ahead with radial streaks rushing outward
-  float transmission = 1.;
+  float transmission = ringTr;
   if (uWarp > 0.) {
     vec2 q = (gl_FragCoord.xy - .5 * uRes) / uRes.y;
     float r = length(q), ph = atan(q.y, q.x);

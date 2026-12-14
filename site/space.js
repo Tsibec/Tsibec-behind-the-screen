@@ -214,8 +214,12 @@ export function starFrame(t, base, cam, F) {
   // The flock dives into the saddle, then opens out as Earth rises.
   const dip = ss((sec-79.23)/1.85)*(1-ss((sec-81.22)/1.63));
   const open = ss((sec-82.81)/2.34)*(1-ss((sec-86.18)/1.53));
-  const ox = ((.132*cross-.171*exit)/Math.max(.46,lay.asp)+off[0]+glide*(.172*Math.sin((sec-78.7)*.71)-.305*ss((sec-79)/3.76)))*tanH*lay.asp*Z;
-  const oy = (off[1]-.402*dip-.322*cross+.065*exit+.28*galSlow(t)+glide*(.63-.109*ss((sec-79.8)/3.3)+.072*Math.sin(sec*1.37)))*tanH*Z;
+  // The camera pulls away faster than the flock can follow. Let
+  // the near disk take its leading edge before the survivors climb.
+  const dive = ss((sec-101.7)/1.96)*(1-ss((sec-104.06)/1.66));
+  const turn = ss((sec-102.45)/1.77)*(1-ss((sec-104.42)/1.93));
+  const ox = ((.132*cross-.171*exit+.101*dive)/Math.max(.46,lay.asp)+off[0]+glide*(.172*Math.sin((sec-78.7)*.71)-.305*ss((sec-79)/3.76)))*tanH*lay.asp*Z;
+  const oy = (off[1]-.267*dive-.072*turn-.402*dip-.322*cross+.065*exit+.28*galSlow(t)+glide*(.63-.109*ss((sec-79.8)/3.3)+.072*Math.sin(sec*1.37)))*tanH*Z;
   // Petal tips trail the slide across the screen: offset against the last 0.08 s of the heart's screen motion, growing toward the tips
   {
     const x0 = off[0], y0 = off[1], o1 = slideOff(t - .08);
@@ -248,6 +252,8 @@ export function starFrame(t, base, cam, F) {
   // sooner, giving both the upper arc and the rising disk room to pass.
   const gather = .2 * ss((.67-lay.asp)/.21) * glideK(t);
   F.sig *= 1 - gather * (1-m) - .2 * m;
+  F.sig *= 1-.38*dive-.20*turn;
+  F.sigH *= 1-.31*dive;
   // Infall: ✻ never shrinks away. It settles a little smaller at the top of the shadow; the tidal stretch, slowdown and redshift (main.js) carry the fall, then time freezes it there
   if (x > 0) {
     F.pf = (1 - Math.pow(1 - x, 3)) * m;
@@ -258,7 +264,7 @@ export function starFrame(t, base, cam, F) {
   // Inside the shadow, shear peaks on the outer arm as it swings
   // past the camera. Use slowed local time so it freezes with the core.
   F.shear=ss((t-U.STOP+.06)/1.26)*(.81+.19*Math.sin(tauAt(t)*4.7));
-  F.drift = glide*(1-.91*open) + cross + .72*exit;
+  F.drift = .87*turn+glide*(1-.91*open) + cross + .72*exit;
   F.phase = (sec-79)*1.43;
   F.om = (spinAt(t) - spinAt(t - .05)) / .05;
   return F;
@@ -419,10 +425,10 @@ export function createSpace(scene, W, DPR) {
       Un.uNF.value = Math.min(Math.max((t - U.NEB0 + .1) / .6, 0), 1); Un.uNO.value = Math.min(Math.max((t - U.NEB1 + .22) / .55, 0), 1);
       Un.uNeb.value = t < U.STOP ? ss((t - U.NEB0 + .1) / .03) * (1 - ss((t - U.NEB1 + .03) / .49)) : 0;
       // Once the sky completely fills the frame, its alpha can carry
-      // dust transmission to every spark without a second texture pass.
-      const dust = Un.uNeb.value > 0;
-      mesh.material.blending = dust ? THREE.NoBlending : THREE.CustomBlending;
-      sparkMat.blending = dust || moon.mesh.visible ? THREE.CustomBlending : THREE.AdditiveBlending;
+      // dust and disk transmission to every spark without a second texture pass.
+      const behind = Un.uNeb.value > 0 || Un.uBHon.value > 0;
+      mesh.material.blending = behind ? THREE.NoBlending : THREE.CustomBlending;
+      sparkMat.blending = behind || moon.mesh.visible ? THREE.CustomBlending : THREE.AdditiveBlending;
       Un.uNZ.value = sec - 88;
       STF.forEach(([t0, a, br], i) => { const x = (t - t0) / .42, r = .05 * Math.exp(3.4 * x);
         Un.uSt.value[i].set(Math.cos(a) * r, Math.sin(a) * r, .006 + .05 * x * x, x > 0 && x < 1 ? br * Math.sin(Math.PI * Math.pow(x, .7)) : 0); });
