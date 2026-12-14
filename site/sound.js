@@ -256,7 +256,10 @@ export function createSound(ac, out, real = (a, d) => d) {
       const hang = bump(t, ST.HANG0 - .15, ST.HANG0 + .05, ST.HANG1, ST.HANG1 + .2);
       set(wG.gain, .38*bump(sec,38.8,40.2,45.7,47.3) + .5 * bump(t, ST.SPLASH - .05, ST.SPLASH + .25, ST.BREACH - .15, ST.BREACH + .1) * (1 - .6 * hang) * (1 - .75 * bump(t, 6.95, 7.03, 7.3, 7.42)) * (1 + .45 * bump(t, 7.42, 8.1, 8.8, 9.4)), n, .05);
       set(wF.frequency, (300 + 90 * Math.sin(sec * 1.3)) * (1 - .45 * hang), n, .1);
-      const air0 = .5 * bump(t, ST.DIVE, ST.DIVE + .3, ST.SPLASH - .05, ST.SPLASH + .05) + .06 * bump(t, ST.BREACH, ST.BREACH + .05, ST.SLOW0 - .02, ST.SLOW0 + .06) + .3 * bump(t, ST.SNAP - .04, ST.SNAP + .12, ST.FLY, ST.END)
+      // The last surface wash ebbs before the flock enters the cloud.
+      // Carry its low wind through the climb to the first rain.
+      const air0 = .147*bump(sec,45.72,47.84,50.32,52.4)
+        + .5 * bump(t, ST.DIVE, ST.DIVE + .3, ST.SPLASH - .05, ST.SPLASH + .05) + .06 * bump(t, ST.BREACH, ST.BREACH + .05, ST.SLOW0 - .02, ST.SLOW0 + .06) + .3 * bump(t, ST.SNAP - .04, ST.SNAP + .12, ST.FLY, ST.END)
         + .5 * bump(t, SK.IN - .5, SK.IN, SK.OUT, SK.OUT + .5) + .2 * bump(t, SK.OUT, SK.VISTA, SPU.RISE0, SPU.RISE0 + .3)
         + .5 * bump(t, SPU.RISE0, SPU.RISE0 + .4, SPU.LIMB0 + .05, SPU.LIMB1);
       // The flock glides for a beat before the ✻ grows: the wind drops away
