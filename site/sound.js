@@ -140,9 +140,9 @@ export function createSound(ac, out, real = (a, d) => d) {
       // The first knock heard through the other side of intact glass.
       // Same resonances, less treble, no running cracks.
       thump(n,103,.51,.36);
-      burst(n,.035,'bandpass',738,1.48,.62);
+      burst(n,.059,'bandpass',659,1.12,.85);
       burst(n,.016,'highpass',1800,.7,.24);
-      for (const [f,level,tail] of [[421,.15,.16],[924,.083,.24],[2350,.068,.47],[3710,.032,.28],[5180,.018,.2]]) {
+      for (const [f,level,tail] of [[318,.27,.18],[624,.096,.13],[2350,.033,.21],[3710,.019,.15],[5180,.012,.1]]) {
         const o=ac.createOscillator(), g=gain(0);
         o.frequency.value=f;
         g.gain.setValueAtTime(0,n);

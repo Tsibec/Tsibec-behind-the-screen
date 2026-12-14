@@ -366,14 +366,14 @@ vec3 cloudFog(vec3 col, vec3 p){
     // distant silhouettes disappear into the same folds of fog.
     vec4 cl = texture2D(uCloud,gl_FragCoord.xy/uRes);
     vec3 sky = cl.rgb+cl.a*skyScatter(rd);
-    float blind = smoothstep(3.01,4.62,uStorm.x)*(1.-smoothstep(5.19,5.50,uStorm.x));
+    float blind = smoothstep(3.41,4.67,uStorm.x)*(1.-smoothstep(4.85,5.34,uStorm.x));
     float depth = L*mix(.00048,.00158,uStorm.z)*(1.-.65*uStorm.w);
     float rag = smoothstep(5.8,6.86,uStorm.x)*(1.-smoothstep(7.94,9.45,uStorm.x));
-    depth += max(0.,L-158.)*.011*blind;
+    depth += max(0.,L-360.)*.004*blind;
     depth = mix(depth,depth*.4 + max(0.,L-395.)*.0053,rag);
     float air = exp(-depth*(.51+1.22*wispW(ro+rd*256.)));
     vec3 bird = col*mix(vec3(1.),vec3(.31,.46,.65),uStorm.y)*(1.+1.65*uStorm.w);
-    bird += rag * max(vec3(0.),col-.92*min(col.r,min(col.g,col.b)))*.74;
+    bird += rag * max(vec3(0.),col-.92*min(col.r,min(col.g,col.b)))*.51;
     vec3 fogged = mix(sky,bird,air);
     if (volume >= 1.) return fogged;
     return mix(deckFog(col,ro,rd,L),fogged,volume);

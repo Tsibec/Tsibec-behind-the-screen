@@ -225,7 +225,7 @@ void main(){
     col += tw * exp(-max(hEl, 0.) / uTw) * step(0., hEl) * uTwK * 1.4;
     // A thin, clearly blue line of atmosphere hugging the limb (uE, 15.9–16.85 s): a few pixels thick, whitening at its base, only gold right at the sun
     if (uE > 0. && hEl >= 0.) { float hp = hEl / uPix, bw = exp(-pow(abs(hp - 3.2) / 2.6, 2.)) * (1. - .85 * pow(max(mu, 0.), 900.));
-      col = mix(col, vec3(.075, .26, .73), uE * bw * .85 * (1. - uG)) + uE * vec3(.5, .7, 1.) * exp(-hp / .9) * .5 * (1. - uG); }
+      col = mix(col, vec3(.075, .26, .73), uE * bw * .69 * (1. - uG)*(1.-up)) + uE * vec3(.5, .7, 1.) * exp(-hp / 2.1) * .23*(1.-up) * (1. - uG); }
     rim = mix(rim,vec3(.1,.43,1.),uOrbit.y);
     col = mix(col,col.bgr*vec3(.83,1.16,1.03),.87*uOrbit.y);
     col *= mix(.002,1.,limb);
@@ -405,7 +405,8 @@ void main(){
     // The opening the nebula leaves (uNO 0..1): it thins first around the galaxy core, then the gap spreads unevenly to the edges
     vec2 qo = q - vec2(0., uGY); float ro = length(qo), po = atan(qo.y, qo.x);
     float bo = vn(vec3(cos(po) * 2.6, sin(po) * 2.6, 9.)), O = uNO * (.22 + .8 * bo) + uNO * uNO * .45;
-    float gap = uNO > 0. ? 1. - smoothstep(-.03, .09, ro - O) : 0.;
+    float gap = uNO > 0. ? 1.-smoothstep(-.23,.28,ro-O) : 0.;
+    float foreground = 0.;
     if (uNeb > 0.) {
       float zz = log(r + .02) * 1.7 - uNZ, wall = smoothstep(.014, .33, r);
       // Flying in (uNF 0..1): a small glow far ahead first, then the gas reaches the edges strand by strand, each direction in its own time
@@ -444,7 +445,7 @@ void main(){
       float band=vn(nursery*1.3+vn(nursery*2.2));
       float knots=vn(nursery*5.8+band);
       float veil=smoothstep(.14,.75,band*.66+knots*.34);
-      col += arrive*(1.-gap)*uNeb*vec3(.032,.072,.19)*veil*veil*(.4+knots);
+      col += arrive*(1.-gap)*uNeb*vec3(.019,.043,.106)*veil*veil*(.4+knots);
       // Star clusters at two depths, extinguished by the intervening dust.
       for (int j=0;j<2;j++){
         float layer=float(j);
@@ -456,7 +457,7 @@ void main(){
         float flux=exp(-dot(dist,dist)/(size*size));
         col+=mix(vec3(.68,.81,1.),vec3(1.,.64,.32),seed.y)*power*flux*(.17+veil)*arrive*(1.-gap)*uNeb;
       }
-      col = col * (1. - .7 * dust * wall * uNeb) + gc * pow(gs, 3.5) * (.57+.41*ridge)*(.45+knots*knots) * wall * uNeb * (1. - .92 * dust);
+      col = col * (1. - .7 * dust * wall * uNeb) + gc * pow(gs, 3.5) * (.32+.24*ridge)*(.44+knots*knots) * wall * uNeb * (1. - .92 * dust);
       // Fixed clouds of dust at different depths. Project from a curved
       // path, keeping the far tips still visible as the nearer columns pass.
       for (int i=0;i<3;i++) {
@@ -473,7 +474,10 @@ void main(){
         float clump = .49*base+.25*tendril+.15*vn(k*6.7+tendril)+.08*vn(k*17.)+.03*vn(k*42.);
         float width = .033-.005*id+(.27-.055*id)*max(-p.y,0.);
         float d = length(vec2(p.x,max(0.,p.y)))-width-(clump-.5)*.13;
-        float cover = (1.-smoothstep(-.008,.012,d))*arrive*(1.-gap)*uNeb*smoothstep(.04,.3,depth);
+        // The galaxy is behind the column. The near edge sweeps past
+        // it in perspective rather than a hole opening through the dust.
+        float cover = (1.-smoothstep(-.008,.012,d))*arrive*uNeb*smoothstep(.04,.34,depth);
+        foreground += (1.-foreground)*cover;
         float face = smoothstep(-.03,.024,p.x+.018*(base-.5)+max(0.,p.y)*.7);
         float ridge = exp(-abs(d+.003)*146.)*(.17+1.7*tendril)*(.11+1.57*face);
         float curl=vn(k*vec3(5.1,3.4,1.)+tendril+clump*2.1);
@@ -514,7 +518,7 @@ void main(){
       float disc = exp(-rr/.59) * (.19 + .95*arm*arm) * (.31+2.2*clouds*clouds) * (1.-.68*dust) + .25*exp(-rr/.12);
       float bulge = exp(-dot(g, g) / .005) * 1.6 + .25 * exp(-dot(g, g) / .02);
       float lane = 1. - .85 * exp(-pow(abs(g.y + .012) / .022, 2.)) * smoothstep(.02, .1, abs(g.x)) * exp(-abs(g.x) / .9);
-      float gv = uGal * mix(gap,1.,smoothstep(.87,1.,uNO));
+      float gv = uGal*(1.-foreground)*mix(.08+.92*gap,1.,smoothstep(.62,1.,uNO));
       vec3 sparkle = vec3(1.,.79,.61)*pow(vn(gp*113.+3.),13.)*disc*2.7;
       col += sparkle*gv;
       col += (vec3(.46, .58, 1.) * disc * 1.27 + vec3(1., .66, .3) * bulge * .6) * lane * gv;
@@ -532,7 +536,15 @@ void main(){
       col *= 1.-smoothstep(.61,1.,2.*E*uRes.y/length(uRes));
     }
   }
-  gl_FragColor = vec4(col, uK);
+  // Near billows outlast the horizon. Break the boundary up with the
+  // same cloud mass that will be visible on the planet.
+  float opacity=uK;
+  if (uK<1.) {
+    float height=gl_FragCoord.y/uRes.y;
+    float stagger=.52*(height-.46)+.34*(vn(rd*11.)-.5);
+    opacity=smoothstep(0.,1.,uK+4.*uK*(1.-uK)*stagger);
+  }
+  gl_FragColor = vec4(col, opacity);
 }`;
 
 // Warp streaks: camera-space line segments flying in from afar (head leading, tail trailing), projecting radially outward from screen center
@@ -586,12 +598,28 @@ void main(){
 export const SPARK_VS = `
 attribute float aGlow, aHeat, aSize, aVoice;
 uniform float uPx, uSz, uSig, uT, uBoost, uSub, uTail;
+uniform vec2 uFront;
 varying float vG, vR, vL, vVoice; varying vec2 vD;
 void main(){
   vec4 mv = modelViewMatrix * vec4(position, 1.);
   vG = aGlow * (.78 + .22 * sin(uT * 11. + position.x * .17 + position.y * .11));
   gl_Position = aGlow < .002 ? vec4(2., 2., 2., 1.) : projectionMatrix * mv;
   vR = aHeat; vVoice = aVoice;
+  if (uFront.x>0. && aGlow>.002) {
+    // The approaching rim overtakes the rear ranks first. Their
+    // apparent motion curls along the arc before it recedes behind them.
+    vec2 aspect=vec2(uFront.y,1.);
+    vec2 q=.5*aspect*gl_Position.xy/gl_Position.w;
+    float r=length(q);
+    float lag=.5+.5*sin(position.z*.009+.003*position.x);
+    float x=r-uFront.x*(.72+.41*lag);
+    float bend=exp(-abs(x)*14.)*smoothstep(.0,.08,uFront.x);
+    vec2 unit=q/max(.007,r);
+    q+=bend*(.036*unit+.067*vec2(-unit.y,unit.x))*(.26+.88*lag);
+    gl_Position.xy=2.*q*gl_Position.w/aspect;
+    vG*=1.-(.35+.59*lag)*smoothstep(-.025,.044,-x)*(1.-smoothstep(.094,.36,-x));
+    vG+=aGlow*.48*bend;
+  }
   float s = uSz * uSig * max(aSize, 1.) * uPx / max(1., -mv.z);
   // Warp boost only enlarges sparks that would shrink to specks; near ones keep their size so the close ✻ doesn't bloat into a white blob
   s *= 1. + uBoost * (1.-smoothstep(3.,11.,s));

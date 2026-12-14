@@ -819,8 +819,8 @@ void main(){
     vec2 q=(vUv-uReturn.xy)*asp;
     float age=uReturn.z, merge=smoothstep(.24,.97,age);
     float press=exp(-32.*abs(uKnuckle));
-    float echo=max(0.,stress)*smoothstep(.13,.37,abs(q.x)+.5*abs(q.y));
-    col+=vec3(1.,.63,.34)*(.12*echo+.82*press*exp(-75.*length(q)));
+    float echo=max(0.,stress)*smoothstep(.16,.37,abs(q.x)+.5*abs(q.y));
+    col+=vec3(1.,.63,.34)*(.021*echo+.82*press*exp(-75.*length(q)));
     for (int i=0;i<3;i++) {
       float a=float(i)*2.0944+age*1.15+.6;
       vec2 p=q-.053*(1.-merge)*vec2(cos(a),sin(a));
@@ -2275,54 +2275,64 @@ function knockThird(P, live = true) {
 const PANE_VS = `
 attribute vec2 aC; attribute vec2 aE; attribute vec4 aR; attribute float aK; attribute vec4 aV; attribute vec2 aVK;
 uniform float uT, uB; uniform vec2 uP, uWH;
-varying vec2 vUv, vP; varying float vE, vB, vS, vK; varying vec4 vV; varying vec2 vVK;
+varying vec2 vUv, vP; varying vec3 vFacet; varying float vE, vB, vS, vK; varying vec4 vV; varying vec2 vVK;
 vec3 rot(vec3 v, vec3 k, float a){ float c = cos(a), s = sin(a); return v * c + cross(k, v) * s + k * dot(k, v) * (1. - c); }
 void main(){
-  float dist = length(aC - uP), near = exp(-dist / 320.), tb = uB - dist / 3600.;
+  float dist = length(aC - uP), near = exp(-dist / 320.), tb = uB - dist / 3060. - .044*aR.x;
   vec3 p = vec3(position.xy - aC, 0.);
   vB = max(tb, 0.);
   // Light pressing from behind: pieces round the ✻ heart bulge toward the lens before the burst
   p.z += 26. * exp(-dist / 160.) * smoothstep(.1, .28, uT) * (1. - smoothstep(0., .05, uB));
   // Shatter: shards near the impact fly first, tumbling toward the camera and outward
   if (tb > 0.) {
-    p = rot(p, normalize(aR.xyz - .5), (aR.w - .5) * 10. * tb);
+    p = rot(p, normalize(aR.xyz - .5), (aR.w - .5) * 21. * tb);
     p.xy += (aC - uP) / max(dist, 1.) * (220. + 980. * near) * tb * (1. + 1.2 * tb);
-    p.z += (420. + 1500. * near) * tb * (1. + 2.4 * tb);
+    p.z += (355. + 1370. * near) * tb * (.64 + .85*aR.z + 2.8 * tb);
   }
   p.xy += aC;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.);
   // Once the crack passes, offset each shard's UV by a few pixels and tweak brightness so the break feels real
   float k = smoothstep(0., .1, uT - dist / 2400.);
-  vUv = (position.xy + (aR.xy - .5) * 6. * k) / uWH + .5;
-  vS = 1. + (aR.z - .5) * .24 * k;
+  vec2 axis=aR.xy-.5;
+  float angle=(aR.w-.5)*(.13*k+3.9*vB);
+  vec2 tip=position.xy-aC;
+  vFacet=vec3(axis*k,angle);
+  vUv=(position.xy+axis*(17.*k+390.*vB)+angle*vec2(-tip.y,tip.x))/uWH+.5;
+  vS = 1. + (aR.z - .5) * .58 * k;
   vP = position.xy;
   vE = aE.x * aE.y;
   vK = aK; vV = aV; vVK = aVK;
 }`;
 const PANE_FS = `
 uniform sampler2D uImg; uniform float uT, uB; uniform vec2 uP;
-varying vec2 vUv, vP; varying float vE, vB, vS, vK; varying vec4 vV; varying vec2 vVK;
+varying vec2 vUv, vP; varying vec3 vFacet; varying float vE, vB, vS, vK; varying vec4 vV; varying vec2 vVK;
 // One crack seen as a slit of light: tier 0 main crack, 1 other spoke, 2 ring; e = pixel distance to it, d = distance from the impact
 // Speeds (px/s) let a main crack take about 0.2 s to reach the screen edge on a phone, so it is seen running out, not standing there whole in one frame
 vec3 slit(float tier, float e, float d, float pr){
   if (tier > 2.5) return vec3(0.);
   float t0 = tier < .5 ? 0. : tier < 1.5 ? .07 : .13, sp = tier < .5 ? 2600. : tier < 1.5 ? 2400. : 2200.;
   float kk = smoothstep(0., .025, uT - t0 - d / sp), near = exp(-d / (tier < .5 ? 520. : 260.));
-  float w = .35 + (tier < .5 ? 2.4 : 1.3) * near * (1. + .6 * pr);
-  float amp = (tier < .5 ? 1.5 : tier < 1.5 ? .6 : .32) * (.1 + .9 * near), hal = 2. + (tier < .5 ? 5. : 2.5) * near * (1. + pr);
+  float w = .15 + (tier < .5 ? 1.72 : tier < 1.5 ? .69 : .37) * near * (1. + .4 * pr);
+  float amp = (tier < .5 ? 1.45 : tier < 1.5 ? .48 : .19) * (.1 + .9 * near), hal = 2. + (tier < .5 ? 5. : 2.5) * near * (1. + pr);
   return mix(vec3(1., .7, .36), vec3(1., .95, .86), near) * kk * amp * (exp(-e * e / (w * w)) * 1.3 + exp(-e / hal) * .3 * (1. + pr));
 }
 void main(){
   float d = length(vP - uP);
   // At the burst: cracks thin gold lines flaring brighter as shards fly off (as before)
   float k = smoothstep(0., .03, uT - d / 2400.), line = exp(-vE * vE * 1.3) * k, glow = exp(-vE / 7.) * k;
-  vec3 img = texture2D(uImg, vUv).rgb * vS, old = img + vec3(1., .8, .45) * (line * 1.25 + glow * .3) * (1. + 2.5 * smoothstep(0., .12, vB));
+  vec2 shift=vFacet.xy*(.014+.27*vB);
+  float bevel = exp(-vE*.51)*k;
+  vec3 img=texture2D(uImg,vUv+shift*bevel).rgb*vS;
+  float sheen=pow(max(0.,cos(vFacet.z*5.+vFacet.x*7.)),10.);
+  float edge=mix(.19,1.,sheen)*(.9+.8*vFacet.y);
+  img+=texture2D(uImg,vec2(1.-vUv.x,vUv.y)+shift).rgb*k*(.065+sheen*.61);
+  vec3 old=img+vec3(1.,.78,.43)*(line*1.33+glow*.19)*edge*(1.+2.1*smoothstep(0.,.12,vB));
   // Before the burst, light presses out from behind the ✻ heart: 3–4 main cracks (vK 0) shoot out first, the other spokes (1)
   // and then the rings (2) follow in two beats; each crack is a slit of light, white and wide at the heart, a faint hairline far out
   // Each pixel only knows its own shard edge, so a spoke's light would break where a ring meets it: corners on a spoke add a round cap
   float pr = smoothstep(.04, .3, uT);
   vec3 sl = max(slit(vK, vE, d, pr), max(slit(vVK.x, length(vP - vV.xy), d, pr), slit(vVK.y, length(vP - vV.zw), d, pr)));
-  vec3 nw = img * (1. + 2.6 * pr * exp(-d / 200.)) + sl
+  vec3 nw = img * (1. + 1.83 * pr * exp(-d / 200.)) + sl*(.69+.42*edge)
     + vec3(1., .78, .5) * pr * (.55 * exp(-d / 45.) + .25 * exp(-d / 150.));
   gl_FragColor = vec4(mix(nw, old, smoothstep(0., .05, uB)), 1.);
 }`;

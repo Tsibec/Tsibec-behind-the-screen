@@ -66,11 +66,14 @@ const rotAt = t => .05 * (t - simOff);     // Sun's ✻ rotates at 0.05 × simT
 // sc scales overall size, spin adds extra rotation (used in space as ✻ turns face-on and spins up)
 // Optional F (the space frame): om = the ✻'s turn rate, so petal tips trail a turn; lag = how far the tips trail a slide across the screen
 export function starPt(k, t, C, ex, ey, ez, sc, spin, out, F) {
+  // The column first recedes into the thinner air before ignition.
   const tipL = Math.pow(k.u, 1.6);
+  const climb = ss((t-15.28-.14*tipL)/.91)*(1-ss((t-16.2)/.78));
+  sc *= 1.-.27*climb;
   const a = rotAt(t) + spin + k.k * Math.PI / 4 - (F ? .3 * F.om * tipL : 0), ca = Math.cos(a), sa = Math.sin(a);
   // Neighbours drift with the same gust but respond at different times.
   const gust = Math.sin(2.2*t + 1.81*k.k - 5.6*k.u);
-  const r = k.u * RS * sc * (1.+.035*gust);
+  const r = k.u * RS * sc * (1.+.059*gust+.021*Math.sin(k.ph+1.72*t));
   const w = (k.v * hw(k.u) + .045*gust*k.u + .019*Math.sin(k.ph+1.4*t)*k.u) * RS * sc;
   const dx = ex[0] * ca + ey[0] * sa, dy = ex[1] * ca + ey[1] * sa, dz = ex[2] * ca + ey[2] * sa;
   const px = -ex[0] * sa + ey[0] * ca, py = -ex[1] * sa + ey[1] * ca, pz = -ex[2] * sa + ey[2] * ca;
@@ -105,7 +108,7 @@ function returnRoute(guide) {
   // Stagger the wingmen on either side of the gap left by the leader.
   const trails = [
     [
-    [12.738,1040,270,86], [12.803,823,258,159],
+    [12.623,730,-218,-192], [12.731,687,129,52], [12.803,823,258,159],
     [12.857,431,65,23], [12.892,302,-37,-63],
     [12.925,348,-47,8], [12.97,516,57,138], [13.055,753,151,136],
     ],
@@ -240,7 +243,7 @@ export function skyBirdAt(s, t, o) {
   const ax = B[0] - A[0], az = B[2] - A[2];
   const turn = (vx * az - vz * ax) / (vl * Math.max(1, Math.hypot(ax, az)));
   const glideUp = ss((t-13.13)/.24)*(1-ss((t-13.69)/.49))*(1-hk);
-  const bank = .55*returning*Math.sin((t-12.88)*34-(s.guide||1)+1) + .36*glideUp*Math.cos(k.ph+1.3*t)
+  const bank = .61*returning*Math.sin((t-12.88)*34-(s.guide||1)+1) + .36*glideUp*Math.cos(k.ph+1.3*t)
     + lift*((1-hk)*(.18*wind+.68*Math.tanh(3*turn)) + hk*(.76*wind+.55*Math.sin(3*k.ph+t)));
   slotAt(s, t, B);
   const yaw = .63*Math.sin(k.ph+1.85*t) + .46*Math.cos(2.7*k.ph-t);
@@ -262,7 +265,7 @@ export function skyBirdAt(s, t, o) {
   const glide = t + .13 * Math.sin(k.ph);
   o.flap = (.75 - hk*(.11+.26*Math.sin(k.ph+s.sw))) * o.bird * (1 - .8 * ss((glide - K.VISTA + .1) / .15) * (1 - ss((glide - K.FORM0 - .05) / .25)));
   o.flap *= (1-.46*lift*ss((wind+.1)/1.1))*(1-.49*flare);
-  o.flap += returning*(.26+.18*Math.cos(wingTime(t)*2.2));
+  o.flap += returning*(.39+.29*Math.cos(wingTime(t)*2.2+k.ph));
   o.ph = wingPhase(s, t);
   // Breathing: hold-breath glide between the two waves; each wave forces one big synced downstroke and a slight outward swell
   const pass = s.lead ? 12.896 : s.guide===2 ? 12.94 : 12.962;
@@ -274,7 +277,7 @@ export function skyBirdAt(s, t, o) {
     o.x += B[3] * sw; o.y += B[4] * sw; o.z += B[5] * sw;
     o.glow = e;
   }
-  o.sc = 1 + (k.sc - 1) * ss((t - k.t4 + .8) / .9);
+  o.sc = (1 + (k.sc - 1) * ss((t - k.t4 + .8) / .9))*(1.-.27*ss((t-15.35)/.91)*(1-ss((t-16.2)/.78)));
   o.sc += glideUp*(.055+Math.max(0,24/s.hl-1)*.84);
   return o;
 }

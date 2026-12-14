@@ -18,13 +18,13 @@ import { STAR, starPt } from './sky.js';
 // After ignition the camera pulls away from Earth, skims a lunar ridge and climbs to see Earth rise,
 // then inside the warp it flies through a glowing nebula (NEB0–NEB1) and out over the galaxy, its gold core dead ahead (GAL0–CUT), before the hole opens as before (JS later than before)
 const JL = .85, JS = 2.55;
-export const U = { RISE0: 15.5, OPAQUE: 16.05, DARK: 16.6, LIMB0: 16.0, LIMB1: 16.34, SUNUP: 16.44, DROP: 16.66, AIM0: 16.25, IGN0: 16.47, IGN1: 16.8, WARP0: 16.85 + JL, CUT: 17.15 + JS, STOP: 17.5 + JS,
+export const U = { RISE0: 15.5, OPAQUE: 16.22, DARK: 16.6, LIMB0: 16.0, LIMB1: 16.34, SUNUP: 16.44, DROP: 16.66, AIM0: 16.25, IGN0: 16.47, IGN1: 16.8, WARP0: 16.85 + JL, CUT: 17.15 + JS, STOP: 17.5 + JS,
   APP0: 18.1 + JS, APP1: 19.3 + JS, FALL0: 19.3 + JS, FREEZE: 20.05 + JS, WAIT: 20.2 + JS, BANG: 20.5 + JS };
 U.NEB0 = U.WARP0 + .2; U.NEB1 = U.NEB0 + 1.2; U.GAL0 = U.NEB1;
 const ss = x => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 const ER = 6.371e6, A0 = 1500 / ER;
 // Actual world-space camera climb (added to birds too): only matters while sea and clouds remain visible
-export const riseAt = t => (t <= U.RISE0 ? 0 : 2600 * Math.pow(Math.min(t - U.RISE0, 1.5), 2));
+export const riseAt = t => (t <= U.RISE0 ? 0 : 2600 * Math.pow(Math.min(t - U.RISE0, 1.5), 2) + 1740*ss((t-15.49)/.82)*(1-ss((t-16.32)/.78)));
 // Backdrop altitude above cloud tops: 1500m → ~600km logarithmically; Earth shrinks to a vanishing speck at warp
 // From DROP the climb steepens so Earth falls away below as a shrinking globe before warp
 const altAt = t => A0 * Math.exp(Math.log(400) * ss((t - U.RISE0) / (U.DARK + .3 - U.RISE0)) + Math.log(110) * ss((t - U.DROP) / (U.WARP0 + .1 - U.DROP))
@@ -315,7 +315,7 @@ export function createSpace(scene, W, DPR) {
   const warp = new THREE.Mesh(wg, new THREE.ShaderMaterial({ uniforms: Uw, vertexShader: WARP_VS, fragmentShader: WARP_FS,
     transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
   warp.frustumCulled = false; warp.renderOrder = 7; warp.visible = false; scene.add(warp);
-  const sparkMat = new THREE.ShaderMaterial({ uniforms: { uPx: { value: 1 }, uSz: { value: 18 }, uSig: { value: 1 }, uT: { value: 0 }, uBoost: { value: 0 }, uSub: { value: 0 }, uRed: { value: 0 }, uTail: { value: 0 } },
+  const sparkMat = new THREE.ShaderMaterial({ uniforms: { uPx: { value: 1 }, uSz: { value: 18 }, uSig: { value: 1 }, uT: { value: 0 }, uBoost: { value: 0 }, uSub: { value: 0 }, uRed: { value: 0 }, uTail: { value: 0 }, uFront: {value:new THREE.Vector2()} },
     vertexShader: SPARK_VS, fragmentShader: SPARK_FS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
   const v2 = new THREE.Vector2(), MW1 = Un.uMW.value.clone(), MW2 = new THREE.Vector3(.4, .92, -.02).normalize(), cp = [0, 0, 0];
   return {
@@ -347,7 +347,7 @@ export function createSpace(scene, W, DPR) {
       // Planet look (15.9–16.85 s): uSw is where the light ends, in horizon distances ahead (−1.6 all lit … 1.2 all dark); dusk runs out from the camera as the limb hides the sun,
       // sunrise runs back in from the horizon over 0.3 s; one double lightning flash in the storm at 16.3 s
       // The planet look comes in under the climb's crossfade, so the cloud sea below turns into Earth's own cloud cover instead of a grey haze
-      Un.uE.value = ss((t - U.RISE0 - .1) / .35) * (1 - ss((t - U.WARP0 - .02) / .27));
+      Un.uE.value = ss((t - U.RISE0 - .1) / .61) * (1 - ss((t - U.WARP0 - .02) / .27));
       // Climb over the near ridge and bring the lit hemisphere up above it.
       Un.uG.value = ss((t - U.IGN1 + .05) / .35);
       const earthrise = ss((sec-82.14)/3.16)*(1-ss((sec-86.7)/1.65));
@@ -387,11 +387,11 @@ export function createSpace(scene, W, DPR) {
       // Inside the warp: the nebula (gas walls rushing past, three young stars flashing by close) and then the galaxy, its core where the hole will open
       // In: from NEB0-.1 over .6 s the gas comes from far ahead to the edges (uNF); out: from NEB1-.22 over .55 s it opens around the galaxy core (uNO)
       Un.uNF.value = Math.min(Math.max((t - U.NEB0 + .1) / .6, 0), 1); Un.uNO.value = Math.min(Math.max((t - U.NEB1 + .22) / .55, 0), 1);
-      Un.uNeb.value = t < U.STOP ? ss((t - U.NEB0 + .1) / .03) * (1 - ss((t - U.NEB1 - .26) / .1)) : 0;
+      Un.uNeb.value = t < U.STOP ? ss((t - U.NEB0 + .1) / .03) * (1 - ss((t - U.NEB1 + .03) / .49)) : 0;
       Un.uNZ.value = sec - 88;
       STF.forEach(([t0, a, br], i) => { const x = (t - t0) / .42, r = .05 * Math.exp(3.4 * x);
         Un.uSt.value[i].set(Math.cos(a) * r, Math.sin(a) * r, .006 + .05 * x * x, x > 0 && x < 1 ? br * Math.sin(Math.PI * Math.pow(x, .7)) : 0); });
-      Un.uGal.value = t < U.STOP ? ss((t - U.GAL0 + .22) / .25) * (1 - .64 * ss((t - U.CUT + .26) / .21)) * (1 - ss((t - U.CUT + .02) / .15)) : 0;
+      Un.uGal.value = t < U.STOP ? ss((t - U.GAL0 + .19) / .32) * (1 - .64 * ss((t - U.CUT + .26) / .21)) * (1 - ss((t - U.CUT + .02) / .15)) : 0;
       Un.uGS.value = Math.min(1,lay.asp)*(.217+.058*ss((t-U.GAL0+.2)/.55)+1.26*ss((t-U.CUT+.32)/.38));
       // The galaxy spreads out below ✻; in the last moments the warp swings onto its core, so the core lands dead centre where the hole opens
       Un.uGY.value = -.19 * (1 - ss((t - U.CUT + .36) / .3));
@@ -412,6 +412,7 @@ export function createSpace(scene, W, DPR) {
       // ...and again while the bright disk swells in behind ✻ (its thin gold got lost against the band), easing off as the fall begins and the sparks stretch into threads
       su.uBoost.value = Math.max(Math.max(.53 * ss((t - U.IGN1 + .05) / .3), .93 * v) * (1 - ss((t - U.STOP + .25) / .25)),
         .4 * ss((t - U.APP0 - .2) / .4) * (1 - ss((t - U.FALL0) / .35)));
+      su.uFront.value.set(holeAt(t),v2.x/v2.y);
       su.uTail.value = v * ss((t - U.WARP0 - .03) / .12) * (1 - ss((t - U.STOP + .28) / .22));
       su.uSub.value = ss((t - U.FALL0) / .3);
       su.uRed.value = .9 * ss((t - U.FALL0) / .2);   // per-spark redness (aHeat) is set in main.js: tips first, heart last
