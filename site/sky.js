@@ -198,8 +198,24 @@ function pathAt(k, t, out) {
 const A = [0, 0, 0, 0, 0, 0], B = [0, 0, 0, 0, 0, 0];
 function posAt(s, t, out) {
   const k = s.sk;
-  if (t >= k.t4) return slotAt(s,t,out);
-  pathAt(k,t,out);
+  if (t >= k.t4) slotAt(s,t,out);
+  else pathAt(k,t,out);
+  // Let the last ranks ride the wake of an earlier column before
+  // joining it. The bend travels along each row rather than rotating
+  // the whole pattern. Everyone meets the original ignition path.
+  if (t>14.08 && t<16.42) {
+    const lag = .5+.5*Math.sin(k.k*2.21+k.ph*.31);
+    const rise = ss((t-14.08)/.54)*(1-ss((t-15.41-.38*lag)/.63));
+    const pulse = 4.31*(t-14.3)-3.76*k.u+1.79*k.k;
+    const weight = rise*k.u*(.52+.48*lag);
+    const theta = weight*(.65*Math.sin(pulse)-.48*lag);
+    const a = rotAt(t)+k.k*Math.PI/4;
+    const span = RS*k.u, r=span*(1+weight*(.39*Math.sin(pulse+.96)+.27*(lag-.4)));
+    const x = r*Math.cos(a+theta)-span*Math.cos(a);
+    const y = r*Math.sin(a+theta)-span*Math.sin(a);
+    const z = .53*span*weight*Math.sin(pulse-.72);
+    for (let i=0;i<3;i++) out[i]+=E1a[i]*x+E2a[i]*y+SUa[i]*z;
+  }
   if (!s.guide && t > 12.38 && t < 13.3) {
     const w = ss((t-12.38)/.3)*(1.-ss((t-12.95)/.35));
     const phase = (elapsed(t)-51)*2.05 - k.u*2.7 + .42*k.ph;
@@ -238,6 +254,7 @@ export function skyBirdAt(s, t, o) {
   o.x = A[0]; o.y = A[1]; o.z = A[2];
   const vx = B[0] - A[0], vy = B[1] - A[1], vz = B[2] - A[2], vl = Math.hypot(vx, vy, vz) || 1;
   const hk = ss((t - k.t4 + .45) / .55);
+  const sweep = ss((t-14.08)/.56)*(1-ss((t-15.74)/.66));
   const wind = Math.sin(2.6 * (K.S0+wingTime(t)) + k.ph - 4 * k.u), lift = ss((t - K.S0) / .36);
   // Lean into the approaching turn. Once in place, each bird trims its heading and roll in the gust.
   const returning = s.guide ? ss((t-12.68)/.08)*(1-ss((t-13.02)/.15)) : 0;
@@ -252,12 +269,13 @@ export function skyBirdAt(s, t, o) {
   // On leaving the cloud, even the smallest gliders still expose a
   // little of their backs. Birds banking into a spoke pitch separately.
   const pitch = hk*(.43*Math.cos(k.ph+3.1*t)+.25*Math.sin(s.sw+1.37*t));
-  const dx = pitch*SUNA.x + vx / vl * (1 - hk) + (B[3] + yaw * E1a[0] * B[4]) * hk;
+  const heading=hk*(1-.33*sweep*k.u);
+  const dx = pitch*SUNA.x + vx / vl * (1 - heading) + (B[3] + yaw * E1a[0] * B[4]) * heading;
   // As the flock levels out in the cloud, the wings take up
   // a positive angle of attack and the tail drops to brake.
   const flare = ss((t-12.47)/.27)*(1-ss((t-12.94)/.25));
-  const dy = pitch*SUNA.y + glideUp*(.39+.19*wind+.09*Math.sin(s.sw)) + vy / vl * (1 - hk) + flare*(.39+.21*wind)*(1-returning) + (B[4] - yaw * (B[3] * E1a[0] + B[5] * E1a[2])) * hk;
-  const dz = pitch*SUNA.z + vz / vl * (1 - hk) + (B[5] + yaw * E1a[2] * B[4]) * hk;
+  const dy = pitch*SUNA.y + glideUp*(.39+.19*wind+.09*Math.sin(s.sw)) + vy / vl * (1 - heading) + flare*(.39+.21*wind)*(1-returning) + (B[4] - yaw * (B[3] * E1a[0] + B[5] * E1a[2])) * heading;
+  const dz = pitch*SUNA.z + vz / vl * (1 - heading) + (B[5] + yaw * E1a[2] * B[4]) * heading;
   const ux = -SUNA.x * hk - HDIR.x*returning, uy = 1 - hk - SUNA.y * hk, uz = -SUNA.z * hk - HDIR.z*returning;
   o.q = headQ([dx, dy, dz], [ux + bank * (dy * uz - dz * uy), uy + bank * (dz * ux - dx * uz), uz + bank * (dx * uy - dy * ux)], 1);
   // Finish fish→bird morph for late leapers
