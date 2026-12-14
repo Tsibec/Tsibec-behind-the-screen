@@ -135,19 +135,22 @@ export function createSound(ac, out, real = (a, d) => d) {
       burst(n+.065,.28,'highpass',2250,.96,.053,pan);
     }]),
     [storyAt(63.85),n=>burst(n,2.3,'lowpass',115,.71,.29,.5)],
-    ...voices.map((f,i)=>[storyAt(106.21+.26*(2-i)),n=>ping(n,f,.037,(i-1)*.33)]),
+    ...voices.map((f,i)=>[storyAt(106.21+.26*(2-i)),n=>{
+      ping(n,f,.013,(i-1)*.43);
+      burst(n,.36,'bandpass',1.8*f,1.8,.055,(i-1)*.48);
+    }]),
     [storyAt(107.67),n=>{
       // The first knock heard through the other side of intact glass.
       // Same resonances, less treble, no running cracks.
-      thump(n,87,.49,.25);
-      burst(n,.016,'highpass',1820,.7,.49);
-      burst(n+.004,.068,'bandpass',2600,.84,.58);
+      thump(n,101,.52,.167);
+      burst(n,.016,'highpass',1820,.7,.31);
+      burst(n+.004,.068,'bandpass',2100,.84,.53);
       // The finger pad releases before the pane has stopped vibrating.
-      burst(n+.068,.039,'bandpass',581,1.6,.34);
-      thump(n+.069,137,.19,.092);
-      burst(n,.074,'bandpass',706,1.91,1.39);
+      burst(n+.068,.039,'bandpass',581,1.6,.62);
+      thump(n+.069,137,.245,.092);
+      burst(n,.074,'bandpass',518,1.2,1.58);
       burst(n+.016,.17,'lowpass',869,.83,.41);
-      for (const [f,level,tail] of [[318,.21,.24],[624,.098,.13],[2350,.061,.28],[3710,.034,.24],[5180,.021,.17]]) {
+      for (const [f,level,tail] of [[318,.095,.17],[624,.058,.12],[2350,.037,.22],[3710,.019,.19],[5180,.011,.16]]) {
         const o=ac.createOscillator(), g=gain(0);
         o.frequency.value=f;
         g.gain.setValueAtTime(0,n);

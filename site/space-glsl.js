@@ -620,18 +620,24 @@ void main(){
     float seed=fract(float(gl_VertexID)*.61803399);
     float delay=(1.-j)*.098+seed*.139;
     float gather=smoothstep(delay,.43+delay,age);
-    float meet=smoothstep(1.22+delay*.51,1.865,age);
+    float meet=smoothstep(1.09+delay*.58+.19*seed*seed,1.875,age);
     vec3 heart=(modelViewMatrix*vec4(uRecall.xyz,1.)).xyz;
     float height=-2.*heart.z/projectionMatrix[1][1];
-    float pitch=2.7*age+j*2.1;
-    vec2 cell=(aHome.xy+.13*vec2(sin(pitch+seed*6.),cos(11.*seed-age)))*.00422;
-    cell.y+=cell.x*.196*sin(pitch);
-    vec2 p=cell+vec2(j*.08+.007*cos(pitch),.01*sin(pitch)-.036*abs(j));
-    vec3 target=heart+height*vec3(p,.06*(seed-.5)+cell.x*sin(pitch))*(1.-meet);
-    target.xy+=height*meet*(1.-meet)*1.6*vec2(p.y,-p.x);
+    // The three streams skim the projected rim on different arcs.
+    // Their trailing sparks only catch the leaders at the pane.
+    float trail=seed*seed;
+    float fly=age-delay-.35*trail;
+    float angle=-.03+1.24*j+1.43*(fly-.81)+.06*aHome.x;
+    float radius=.162-.058*smoothstep(.14,1.18,fly)+.003*aHome.y;
+    vec2 orbit=radius*vec2(sin(angle),cos(angle)) - vec2(0.,.073);
+    orbit.y+=.037*sin(2.2*angle+.4);
+    vec2 p=orbit*(1.-meet);
+    p+=vec2(-orbit.y,orbit.x)*meet*(1.-meet)*2.65;
+    float z=.35*sin(angle)*sin(angle)-.19+.08*seed;
+    vec3 target=heart+height*vec3(p,z*(1.-meet));
     mv.xyz=mix(mv.xyz,target,gather);
     recall=gather*(1.-smoothstep(.76,1.,meet));
-    vG=mix(vG,(.57+seed*.76)*(1.-.95*meet),gather);
+    vG=mix(vG,(.38+seed*.54)*(.56+.44*smoothstep(-.10,.06,p.y))*(1.-.95*meet),gather);
     vG*=1.-smoothstep(.94,1.,meet);
     vR*=1.-recall;
     if (gather>.26) vVoice=aHome.z;
@@ -658,7 +664,7 @@ void main(){
   // As ✻ is stretched into threads its sparks pile onto one spot below the 2.5 px floor: dim those so the head glows instead of burning to a white ball
   vG *= mix(1., .3 + .7 * smoothstep(.6, 2.5, s), uSub);
   if (aVoice>.5) s = max(s, uPx*.021*(1.-uSub));
-  s = mix(s, .0115*uPx/projectionMatrix[1][1], recall);
+  s = mix(s, (.009+.005*recall)*uPx/projectionMatrix[1][1], recall);
   s = clamp(s, 2.5, 48.);
   // Warp: each spark trails a short comet tail outward, as if streaming back past the camera; the sprite grows to hold it, the head keeps its size
   // Each spark's tail its own length, so the streaming reads as many sparks, not one stamped shape
