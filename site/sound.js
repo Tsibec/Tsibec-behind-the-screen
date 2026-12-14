@@ -156,16 +156,20 @@ export function createSound(ac, out, real = (a, d) => d) {
     // The shaft of light drops through the hovering shards: a soft low swell, then sparse high glass pings as panes flash crossing it
     [3.38, (n, w) => {
       thump(n, 62, .1, 1.1); burst(n, .7, 'bandpass', 2600, 1.2, .05, .1);
-      [.1, .23, .31, .46, .58, .64, .77, .86].forEach((d, i) => ping(w(d), 2900 + 700 * Math.sin(i * 2.3), .032 + .012 * (i % 2), Math.sin(i * 1.9) * .6));
+      [.15,.47,.76].forEach((d, i) => ping(w(d), 1740 + 470 * Math.sin(i * 2.3), .009 + .005 * (i % 2), Math.sin(i * 1.9) * .6));
     }],
     // Shards turn into fish: a ripple of glass pings spreading out from the nearest, under a soft low bloom
     [ST.FISH0, (n, w) => {
       thump(n, 70, .16, .9);
-      for (let i = 0; i < 14; i++) { const u = i / 13; ping(w(.7 * Math.pow(u, 1.25) + .02 * Math.random()), 3200 - 1400 * u + 150 * Math.random(), .06 * (1 - .5 * u), (Math.random() * 2 - 1) * (.2 + .7 * u)); }
+      for (let i=0;i<3;i++) {
+        const t=w(.02+i*.136);
+        ping(t,voices[i]*1.5,.024,(i-1)*.35);
+        burst(t+.076,.74,'bandpass',285+91*i,.89,.116,(i-1)*.45);
+      }
     }],
     // The new fish turn as one (a silver shimmer), then the nearest eight sweep across in front of the lens, each a close whoosh on its own side
     [5.4, (n, w) => {
-      for (let i = 0; i < 6; i++) ping(w(.03 * i), 3400 - 160 * i, .022, (i % 2 ? 1 : -1) * .3 * i / 5);
+      burst(n,.91,'bandpass',971,.67,.083);
       for (let j = 0; j < 8; j++) burst(w(.1 + .28 * j / 7), .2, 'bandpass', 900 + 500 * ((j * .618) % 1), 1.1, .09 * (1 - .3 * j / 7), (j % 2 ? 1 : -1) * (.65 + .3 * ((j * .37) % 1)));
     }],
     // New fish dart past the lens: a soft rush, left and right

@@ -467,9 +467,9 @@ void main() {
   if (vLife.x<1. && vGuide>.5) {
     // The pane rounds out under its reflection before the first scales
     // appear. The water overhead is reflected along the new flank.
-    float silver = smoothstep(.14,.97,vLife.x+.18*vBody.x);
+    float silver = smoothstep(.03,.79,vLife.x+.13*vBody.x);
     vec3 reflection=waterCol(vW,reflect(-V,n));
-    col = mix(reflection*1.83+vec3(.008,.062,.084),col,silver);
+    col = mix(reflection*1.29+vec3(.006,.039,.058),col,silver);
   }
   float heat = vLife.w;
   vec3 tint = vec3(1.,.41,.09);

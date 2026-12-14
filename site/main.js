@@ -548,6 +548,12 @@ void main(){
         +smoothstep(.0,.31,vFish)*(.09+1.1*spine)*(.16+1.34*sweep));
       g += bigP * (up * .53 + tr * .22 + envg * .16);
     }
+    if (vPortrait.x!=0. && vFish>0.) {
+      // The flat silvering opens along the spine before the two
+      // surfaces meet. Preserve the last glitter at the trailing edge.
+      float seam = smoothstep(.1,.74,vFish);
+      g = mix(g, .44*g+.28*tr+.14*envg, seam);
+    }
     // The sun only flares when a face or a chipped edge turns into it.
     float bk = uBeamP.w > 0. ? beamIn(vW) : 0.;
     if (bk>0.) {
@@ -1454,11 +1460,12 @@ function shardAt(s, t, out, sim = simT) {
     const side=s.guide===1 ? 0 : s.guide===2 ? 1 : -1;
     const range = (side ? 363 : 309) + 19*Math.sin(t*3.1+s.guide)
       + 58*(1-smooth01((t-3.45)/.88));
-    const run = 39*(t-4.85)+side*25;
-    const rise = side*(W>H ? 76 : 107)+4+18*Math.sin(4*t+s.guide);
+    const drift = smooth01((t-3.1)/.54)*(1-smooth01((t-4.24)/.65));
+    const run = 39*(t-4.85)+side*25 + drift*(side*35+26*Math.sin(4.8*t+s.guide));
+    const rise = side*(W>H ? 76 : 107)+4+21*Math.sin(4*t+s.guide)+drift*16*Math.cos(t*5+s.guide);
     for (let k = 0; k < 3; k++)
       out[k] += w * (eye[k] + forward[k] * range + right[k] * run + up[k] * rise - out[k]);
-    const tilt=.24*Math.sin(t*4+s.guide)+1.77*Math.sin(6*(t-3.13)+s.guide)*Math.max(0,1-Math.abs(t-3.65)/.61);
+    const tilt=.32*Math.sin(t*4+s.guide)+1.24*Math.sin(6*(t-3.13)+s.guide)*drift;
     const face=headQ(right.map((a,i)=>a+tilt*forward[i]+.12*side*up[i]),up,0);
     return qSlerp(qMul(qAxis(0,0,1,sk[4]),qAxis(s.ax,s.ay,s.az,s.tilt*ck+sk[3])),face,w);
   }
@@ -1932,12 +1939,12 @@ function firstStroke(t) {
       if (s.guide || s.school) continue;
       const p=i*4,dx=a[p]-tx,dy=a[p+1]-ty,dz=a[p+2]-tz;
       const rad=Math.sqrt(dx*dx+dy*dy+dz*dz);
-      if (rad>245) continue;
-      const u=age-.28-rad*.00094;
+      if (rad>358) continue;
+      const u=age-.246-rad*.00068;
       const push=smooth01(u/.19)*(1-smooth01((age-.54)/.43))
-        *(1-smooth01(rad/245))*(1-smooth01((t-5.2)/.37));
-      a[p]+=(dx*.19-46)*push;
-      a[p+1]+=(dy*.67+dz*.23)*push;
+        *(1-smooth01(rad/358))*(1-smooth01((t-5.2)/.37));
+      a[p]+=(dx*.24-88)*push;
+      a[p+1]+=(dy*.87+dz*.41)*push;
       a[p+2]+=(dz*.29-dy*.43)*push;
     }
   }
@@ -1987,7 +1994,7 @@ function updateShards(t) {
       q = m < 1 ? qSlerp(shardAt(s, Math.min(t, s.ft + .6), v3s), hq, m) : hq.slice();
       glow = s.first ? 2.8 * (1 - smooth01((t - s.ft - .45) / .4)) : .86 * (1 - smooth01((t - s.ft - .2) / .35));
     }
-    const life = s.guide ? smooth01(((t-s.ft)/fold-.34)/.78)
+    const life = s.guide ? smooth01(((t-s.ft)/fold-.18)/.91)
       : smooth01(((t-s.ft)/fold-.58)/.52);
     // The first piece to change is drawn larger while it changes alone, back to its size before the dart
     const hs = s.first ? 1 + .45 * smooth01((t - s.ft + .15) / .25) * (1 - smooth01((t - s.ft - .75) / .35)) : 1;
