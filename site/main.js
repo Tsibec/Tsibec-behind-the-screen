@@ -1,7 +1,7 @@
 import { planPassage, passage } from './passage.js';
 import { createWhale } from './whale.js';
 import { elapsed, storyAt } from './clock.js';
-import { ink, roster, shallows } from './guides.js';
+import { sprites, ink, roster, shallows } from './guides.js';
 // "Behind the Screen": the terminal shatters from the tap point, passes through sea, sky, and space, and bursts on the third knock to cast the 3x3 grid.
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -742,7 +742,7 @@ void main(){
     float r=length(gap), x=r-uKnuckle*1.18;
     float decay=(1.-smoothstep(.04,.42,uKnuckle))*smoothstep(0.,.028,uKnuckle);
     stress=(exp(-6200.*x*x)-.54*exp(-3000.*(x+.03)*(x+.03)))*decay;
-    uv+=gap/max(.005,r)*(.012*stress/asp);
+    uv+=gap/max(.005,r)*(.019*stress/asp);
   }
   vec4 frame = texture2D(tDiffuse,uv);
   vec3 col = frame.rgb + vec3(1.,.71,.42)*glint + lin(vec3(1., .8, .6)) * ring * ring * .3;
@@ -841,18 +841,13 @@ void main(){
   }
   if (uReturn.z>0.) {
     vec2 q=(vUv-uReturn.xy)*asp;
-    float age=uReturn.z, merge=smoothstep(.24,.97,age);
-    float press=exp(-19.*abs(uKnuckle));
+    float age=uReturn.z;
+    float press=exp(-15.*abs(uKnuckle));
+    float dent=(1.-smoothstep(.056,.285,uKnuckle))*smoothstep(-.04,.023,uKnuckle);
+    float indent=length(q*vec2(1.,.84));
+    col+=dent*vec3(.5,.32,.19)*exp(-abs(indent-.023)*271.);
     float echo=max(0.,stress)*smoothstep(.16,.37,abs(q.x)+.5*abs(q.y));
     col+=vec3(1.,.63,.34)*(.057*echo+1.47*press*exp(-57.*length(q)));
-    for (int i=0;i<3;i++) {
-      float a=float(i)*2.0944+age*1.15+.6;
-      vec2 p=q-.053*(1.-merge)*vec2(cos(a),sin(a));
-      vec3 ink=i==0?vec3(1.,.26,.06):i==1?vec3(.07,1.,.45):vec3(.12,.39,1.);
-      float d=length(p);
-      float strike=exp(-22.*abs(age-.47+.144*float(i)));
-      col+=ink*((1.45+strike)*exp(-597.*d)+.31*exp(-159.*d))*smoothstep(.0,.24,age)*(1.-smoothstep(.84,1.,age));
-    }
     vec2 xy=abs(q)-vec2(.005,.009)*(1.+.68*press);
     float box=1.-smoothstep(-.0007,.0007,max(xy.x,xy.y));
     col=mix(col,vec3(.97,.28,.092),box*smoothstep(.96,1.,age)*uReturn.w);
@@ -1292,6 +1287,20 @@ function buildDrops(rng) {
     d.tx = q.cx; d.ty = q.cy; d.ta = castT[T.i] + .07 * Math.hypot(q.cx - T.cx, q.cy - T.cy) / (T.s * .7) - .015; d.hold = 1;
   });
   const n = drops.length, g = new THREE.BufferGeometry();
+  // Assign some of the travelling sparks to the lit cells of the opening
+  // terminal. The remaining strands stay caught in the tidal field.
+  const homes = new Float32Array(n*3);
+  let j=0;
+  sprites.forEach((rows,voice)=>rows.forEach((line,row)=>{
+    for(let col=0;col<line.length;col++) {
+      const x=col-6.5, y=4-row;
+      if (line[col]!== '#' || (Math.abs(Math.abs(x)-(voice?2:3))<1 &&
+          Math.abs(y-(voice ? .5 : 1.5))<1)) continue;
+      homes.set([x,y,voice+1],j*3);
+      j++;
+    }
+  }));
+  g.setAttribute('aHome',new THREE.BufferAttribute(homes,3));
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage));
   g.setAttribute('aSize', new THREE.BufferAttribute(new Float32Array(n), 1).setUsage(THREE.DynamicDrawUsage));
   g.setAttribute('aHeat', new THREE.BufferAttribute(new Float32Array(n), 1).setUsage(THREE.DynamicDrawUsage));

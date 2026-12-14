@@ -603,14 +603,38 @@ void main(){
 // Golden sparks (burned birds, warp cluster, black hole golden threads): one per molten gold drop, brightness in aGlow
 export const SPARK_VS = `
 attribute float aGlow, aHeat, aSize, aVoice;
+attribute vec3 aHome;
+uniform vec4 uRecall;
 uniform float uPx, uSz, uSig, uT, uBoost, uSub, uTail;
 uniform vec2 uFront;
 varying float vG, vR, vL, vVoice; varying vec2 vD;
 void main(){
   vec4 mv = modelViewMatrix * vec4(position, 1.);
   vG = aGlow * (.78 + .22 * sin(uT * 11. + position.x * .17 + position.y * .11));
-  gl_Position = aGlow < .002 ? vec4(2., 2., 2., 1.) : projectionMatrix * mv;
   vR = aHeat; vVoice = aVoice;
+  float recall=0.;
+  if (aHome.z>0. && uRecall.w>0.) {
+    float j=aHome.z-2., age=uRecall.w;
+    float seed=fract(float(gl_VertexID)*.61803399);
+    float delay=(1.-j)*.098+seed*.139;
+    float gather=smoothstep(delay,.43+delay,age);
+    float meet=smoothstep(1.22+delay*.51,1.865,age);
+    vec3 heart=(modelViewMatrix*vec4(uRecall.xyz,1.)).xyz;
+    float height=-2.*heart.z/projectionMatrix[1][1];
+    float pitch=2.7*age+j*2.1;
+    vec2 cell=(aHome.xy+.13*vec2(sin(pitch+seed*6.),cos(11.*seed-age)))*.00422;
+    cell.y+=cell.x*.196*sin(pitch);
+    vec2 p=cell+vec2(j*.08+.007*cos(pitch),.01*sin(pitch)-.036*abs(j));
+    vec3 target=heart+height*vec3(p,.06*(seed-.5)+cell.x*sin(pitch))*(1.-meet);
+    target.xy+=height*meet*(1.-meet)*1.6*vec2(p.y,-p.x);
+    mv.xyz=mix(mv.xyz,target,gather);
+    recall=gather*(1.-smoothstep(.76,1.,meet));
+    vG=mix(vG,(.57+seed*.76)*(1.-.95*meet),gather);
+    vG*=1.-smoothstep(.94,1.,meet);
+    vR*=1.-recall;
+    if (gather>.26) vVoice=aHome.z;
+  }
+  gl_Position = vG < .002 ? vec4(2., 2., 2., 1.) : projectionMatrix * mv;
   if (uFront.x>0. && aGlow>.002) {
     // The approaching rim overtakes the rear ranks first. Their
     // apparent motion curls along the arc before it recedes behind them.
@@ -632,6 +656,7 @@ void main(){
   // As ✻ is stretched into threads its sparks pile onto one spot below the 2.5 px floor: dim those so the head glows instead of burning to a white ball
   vG *= mix(1., .3 + .7 * smoothstep(.6, 2.5, s), uSub);
   if (aVoice>.5) s = max(s, uPx*.021*(1.-uSub));
+  s = mix(s, .0115*uPx/projectionMatrix[1][1], recall);
   s = clamp(s, 2.5, 48.);
   // Warp: each spark trails a short comet tail outward, as if streaming back past the camera; the sprite grows to hold it, the head keeps its size
   // Each spark's tail its own length, so the streaming reads as many sparks, not one stamped shape

@@ -38,6 +38,12 @@ float lensDl(vec2 ndc){
   if (abs(lp.y-uYs)<22.) {
     float age = uLensAge;
     float dx = lx+mix(2.1,1.15,smoothstep(14.,21.,uLens.x));
+    // The camera crosses a short swell obliquely before the next leap.
+    // Its steep face climbs the dome; the trough reveals distant water.
+    float passage = smoothstep(1.19,1.37,age)*(1.-smoothstep(1.44,1.538,age));
+    float crest = (age-1.359)*24.+lx*.056;
+    float rise = exp(-crest*crest*1.12);
+    wob += passage*(7.6*rise-3.2+.65*rise*sin(lx*.74+age*44.));
     float radius = sqrt(dx*dx+.68);
     // Water follows the rising flank, then collapses into the ripple.
     float capillary = smoothstep(-.085,-.012,age)*(1.-smoothstep(.012,.095,age));
@@ -458,6 +464,22 @@ void main(){
         cl *= 1. / 16.;
       }
       col = cl.rgb + (cl.a > .004 ? airView(rd) * cl.a : vec3(0.));
+      // Very shallow rays just above the front slope hit another face
+      // of the wave. Shade this sliver with the actual ocean normals.
+      if (uLensAge>1.17 && uLensAge<1.83 && dl<7.) {
+        float age=uLensAge;
+        float cap=smoothstep(1.17,1.34,age)*(1.-smoothstep(1.67,1.83,age));
+        vec2 rip=texture2D(uNoise,vec2(lx*.018-age*.88,dl*.052-age*.74)).ga;
+        float width=1.18+1.03*sin(.29*lx+age*29.+rip.y*.69)+1.31*rip.x;
+        float low=1.-smoothstep(-.03,.073,rd.y);
+        float near=cap*low*(1.-smoothstep(width-.57,width+.71,dl));
+        if (near>.001) {
+          float range=47.+21.*dl+83.*rip.x+16.*sin(lx+dl+age*12.);
+          vec3 ray=normalize(vec3(rd.x+.038*(rip.x-.5),-.13+.045*rip.y,rd.z));
+          vec3 surf=overSurf(ro+range*ray,ray,range);
+          col=mix(col,surf,near*.77);
+        }
+      }
     }
     // Waterline: dark meniscus band when the lens straddles the surface
     if (abs(cameraPosition.y - uYs) < 160.) {

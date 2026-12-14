@@ -330,7 +330,7 @@ export function createSpace(scene, W, DPR) {
   const warp = new THREE.Mesh(wg, new THREE.ShaderMaterial({ uniforms: Uw, vertexShader: WARP_VS, fragmentShader: WARP_FS,
     transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
   warp.frustumCulled = false; warp.renderOrder = 7; warp.visible = false; scene.add(warp);
-  const sparkMat = new THREE.ShaderMaterial({ uniforms: { uPx: { value: 1 }, uSz: { value: 18 }, uSig: { value: 1 }, uT: { value: 0 }, uBoost: { value: 0 }, uSub: { value: 0 }, uRed: { value: 0 }, uTail: { value: 0 }, uFront: {value:new THREE.Vector2()} },
+  const sparkMat = new THREE.ShaderMaterial({ uniforms: { uRecall: { value: new THREE.Vector4() }, uPx: { value: 1 }, uSz: { value: 18 }, uSig: { value: 1 }, uT: { value: 0 }, uBoost: { value: 0 }, uSub: { value: 0 }, uRed: { value: 0 }, uTail: { value: 0 }, uFront: {value:new THREE.Vector2()} },
     vertexShader: SPARK_VS, fragmentShader: SPARK_FS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
   const v2 = new THREE.Vector2(), MW1 = Un.uMW.value.clone(), MW2 = new THREE.Vector3(.4, .92, -.02).normalize(), cp = [0, 0, 0];
   return {
@@ -428,6 +428,7 @@ export function createSpace(scene, W, DPR) {
       // ...and again while the bright disk swells in behind ✻ (its thin gold got lost against the band), easing off as the fall begins and the sparks stretch into threads
       su.uBoost.value = Math.max(Math.max(.53 * ss((t - U.IGN1 + .05) / .3), .93 * v) * (1 - ss((t - U.STOP + .25) / .25)),
         .4 * ss((t - U.APP0 - .2) / .4) * (1 - ss((t - U.FALL0) / .35)));
+      su.uRecall.value.set(...lay.end,elapsed(t)-105.79);
       su.uFront.value.set(holeAt(t),v2.x/v2.y);
       su.uTail.value = v * ss((t - U.WARP0 - .03) / .12) * (1 - ss((t - U.STOP + .28) / .22));
       su.uSub.value = ss((t - U.FALL0) / .3);
