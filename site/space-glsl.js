@@ -6,6 +6,7 @@ uniform float uK, uTilt, uThin, uTw, uTwK, uAlt, uA0, uPix, uStars, uSunI, uSunH
 uniform vec3 uLz;
 uniform float uStarStretch;
 uniform vec3 uOrbit;
+uniform vec2 uRake;
 float gThin = 0.;   // set only round the hush's bent stars, for a sparse scatter there
 uniform vec3 uSun, uMW, uBHc; uniform mat3 uBHm; uniform vec4 uSt[3];
 vec3 rayDir(vec2 ndc){ vec4 v = uInvProj * vec4(ndc, 1., 1.); return normalize(mat3(uCamMat) * (v.xyz / v.w)); }
@@ -384,6 +385,11 @@ void main(){
     vec3 tint = mix(vec3(1.,.46,.15),vec3(1.,.91,.73),smoothstep(-.94,.28,approach));
     float glow = (exp(-delta*delta) + .09*exp(-abs(delta)*.55)) * uRing * (1.-.55*uCool);
     if (cz < 0.) acc += tint * glow * (.88+.42*approach) * (.61*iris*ringTr + .46*tr*tr);
+  }
+  if (uRake.y>0.) {
+    vec2 q=(gl_FragCoord.xy-.5*uRes)/uRes.y;
+    vec2 dist=(q-vec2(uRake.x,-.044-.16*q.x))*vec2(13.,22.);
+    acc+=vec3(1.,.59,.19)*uRake.y*(1.-ringTr)*exp(-dot(dist,dist))*(.21+acc);
   }
   col = acc + col * tr;
   // The hush (uLz: strength, Einstein angle, pupil angle): before the ring shows, starlight fades in bent round something unseen. Stars slide out

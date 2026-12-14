@@ -218,8 +218,10 @@ export function starFrame(t, base, cam, F) {
   // the near disk take its leading edge before the survivors climb.
   const dive = ss((sec-101.7)/1.96)*(1-ss((sec-104.06)/1.66));
   const turn = ss((sec-102.45)/1.77)*(1-ss((sec-104.42)/1.93));
-  const ox = ((.132*cross-.171*exit+.101*dive)/Math.max(.46,lay.asp)+off[0]+glide*(.172*Math.sin((sec-78.7)*.71)-.305*ss((sec-79)/3.76)))*tanH*lay.asp*Z;
-  const oy = (off[1]-.267*dive-.072*turn-.402*dip-.322*cross+.065*exit+.28*galSlow(t)+glide*(.63-.109*ss((sec-79.8)/3.3)+.072*Math.sin(sec*1.37)))*tanH*Z;
+  // Sweep across the foreground rim before climbing out to the left.
+  const skim = ss((sec-103.45)/1.54)*(1-ss((sec-105.04)/1.67));
+  const ox = ((.132*cross-.171*exit+.131*dive-.208*skim)/Math.max(.46,lay.asp)+off[0]+glide*(.172*Math.sin((sec-78.7)*.71)-.305*ss((sec-79)/3.76)))*tanH*lay.asp*Z;
+  const oy = (off[1]-.267*dive-.072*turn-.057*skim-.402*dip-.322*cross+.065*exit+.28*galSlow(t)+glide*(.63-.109*ss((sec-79.8)/3.3)+.072*Math.sin(sec*1.37)))*tanH*Z;
   // Petal tips trail the slide across the screen: offset against the last 0.08 s of the heart's screen motion, growing toward the tips
   {
     const x0 = off[0], y0 = off[1], o1 = slideOff(t - .08);
@@ -264,6 +266,9 @@ export function starFrame(t, base, cam, F) {
   // Inside the shadow, shear peaks on the outer arm as it swings
   // past the camera. Use slowed local time so it freezes with the core.
   F.shear=ss((t-U.STOP+.06)/1.26)*(.81+.19*Math.sin(tauAt(t)*4.7));
+  for (let c=0;c<3;c++) {
+    F.lag[c]+=skim*Z*tanH*(.111*F.ex[c]-.116*F.ey[c]);
+  }
   F.drift = .87*turn+glide*(1-.91*open) + cross + .72*exit;
   F.phase = (sec-79)*1.43;
   F.om = (spinAt(t) - spinAt(t - .05)) / .05;
@@ -321,7 +326,7 @@ export function createSpace(scene, W, DPR) {
     uNeb: { value: 0 }, uNZ: { value: 0 }, uSt: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] }, uGal: { value: 0 }, uGS: { value: 1 }, uGY: { value: 0 }, uNF: { value: 0 }, uNO: { value: 0 },
     uSun: { value: SUNA.clone() }, uMW: { value: new THREE.Vector3(.42, .78, -.46).normalize() },
     uBHc: { value: new THREE.Vector3(0, 0, 100) }, uBHm: { value: BH.mat },
-    uStarStretch: { value: 1 },
+    uRake: {value:new THREE.Vector2()}, uStarStretch: { value: 1 },
   };
   const moon = lunarPass(scene,albedo,terrain);
   const mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: Un, vertexShader: FULL_VS, fragmentShader: SPACE_FS, depthTest: false, depthWrite: false,
@@ -436,6 +441,9 @@ export function createSpace(scene, W, DPR) {
       Un.uGS.value = Math.min(1,lay.asp)*(.217+.058*ss((t-U.GAL0+.2)/.55)+1.26*ss((t-U.CUT+.32)/.38));
       // The galaxy spreads out below ✻; in the last moments the warp swings onto its core, so the core lands dead centre where the hole opens
       Un.uGY.value = -.19 * (1 - ss((t - U.CUT + .36) / .3));
+      // The crossing only lights the near, optically thick gas.
+      Un.uRake.value.set(.083-.206*ss((sec-103.46)/1.42),
+        ss((sec-102.82)/.74)*(1-ss((sec-104.47)/.84)));
       Un.uCool.value = ss((t - U.FALL0) / (U.FREEZE - U.FALL0));
       Un.uTau.value = tauAt(t); Un.uSpin.value = lay.sb[3] < 0 ? -1 : 1;
       toLocal([camera.position.x, camera.position.y, camera.position.z], cp);
