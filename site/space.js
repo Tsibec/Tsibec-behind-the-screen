@@ -207,8 +207,12 @@ export function starFrame(t, base, cam, F) {
   // Slide to upper-left near warp end to clear center frame for the black hole; on the fall it glides to the top middle of the shadow, in front of pure black
   const x = Math.min(1, Math.max(0, (t - U.FALL0) / (U.FREEZE - U.FALL0))), m = ss(x / .3);
   const off = slideOff(t);
-  const ox = (off[0]+glide*(.172*Math.sin((sec-78.7)*.71)-.305*ss((sec-79)/3.76)))*tanH*lay.asp*Z;
-  const oy = (off[1]+.28*galSlow(t)+glide*(.63-.109*ss((sec-79.8)/3.3)+.072*Math.sin(sec*1.37)))*tanH*Z;
+  // The inside arc of the turn runs behind the near column. Keep
+  // the arc in units of frame height, like the gas in the sky pass.
+  const cross = ss((sec-87.2)/2.8)*(1-ss((sec-90.9)/2.62));
+  const exit = ss((sec-91.13)/1.85)*(1-ss((sec-93.17)/2.71));
+  const ox = ((.132*cross-.171*exit)/Math.max(.46,lay.asp)+off[0]+glide*(.172*Math.sin((sec-78.7)*.71)-.305*ss((sec-79)/3.76)))*tanH*lay.asp*Z;
+  const oy = (off[1]-.322*cross+.065*exit+.28*galSlow(t)+glide*(.63-.109*ss((sec-79.8)/3.3)+.072*Math.sin(sec*1.37)))*tanH*Z;
   // Petal tips trail the slide across the screen: offset against the last 0.08 s of the heart's screen motion, growing toward the tips
   {
     const x0 = off[0], y0 = off[1], o1 = slideOff(t - .08);
@@ -251,6 +255,8 @@ export function starFrame(t, base, cam, F) {
   // Inside the shadow, shear peaks on the outer arm as it swings
   // past the camera. Use slowed local time so it freezes with the core.
   F.shear=ss((t-U.STOP+.06)/1.26)*(.81+.19*Math.sin(tauAt(t)*4.7));
+  F.drift = glide + cross + .72*exit;
+  F.phase = (sec-79)*1.43;
   F.om = (spinAt(t) - spinAt(t - .05)) / .05;
   return F;
 }
@@ -265,12 +271,15 @@ export function sparkPt(k, t, F, out) {
   if (F.wc < 1) starPt(k, t, F.cs, STAR.E1, STAR.E2, STAR.EZ, F.retreat, 0, out);
   if (F.wc > 0) {
     starPt(k, tauAt(t), F.cc, F.ex, F.ey, F.ez, F.sig, F.spin, tmp, F);
-    if (F.shear>0) {
+    if (F.shear>0 || F.drift>0) {
       const dx=tmp[0]-F.cc[0],dy=tmp[1]-F.cc[1],dz=tmp[2]-F.cc[2];
       const x=dx*F.ex[0]+dy*F.ex[1]+dz*F.ex[2];
       const y=dx*F.ey[0]+dy*F.ey[1]+dz*F.ey[2];
-      const theta=F.shear*k.u*k.u*(.61+.37*Math.sin(k.ph*.14+1.7*k.k+F.spin));
-      const a=Math.sin(theta), b=Math.cos(theta)-1;
+      // The outside birds peel off first and bank back in waves.
+      const wake=F.drift*k.u*(.63+.37*Math.sin(2.18*k.ph));
+      const turn=Math.sin(F.phase-2.6*k.u+1.81*k.k);
+      const theta=wake*(.77*turn-.51)+F.shear*k.u*k.u*(.61+.37*Math.sin(k.ph*.14+1.7*k.k+F.spin));
+      const a=Math.sin(theta), b=Math.cos(theta)-1+.88*wake*(1-turn);
       const side=b*x-a*y, up=a*x+b*y;
       for(let i=0;i<3;i++) tmp[i]+=side*F.ex[i]+up*F.ey[i]-.38*theta*y*F.ez[i];
     }
@@ -331,7 +340,9 @@ export function createSpace(scene, W, DPR) {
     transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
   warp.frustumCulled = false; warp.renderOrder = 7; warp.visible = false; scene.add(warp);
   const sparkMat = new THREE.ShaderMaterial({ uniforms: { uRecall: { value: new THREE.Vector4() }, uPx: { value: 1 }, uSz: { value: 18 }, uSig: { value: 1 }, uT: { value: 0 }, uBoost: { value: 0 }, uSub: { value: 0 }, uRed: { value: 0 }, uTail: { value: 0 }, uFront: {value:new THREE.Vector2()} },
-    vertexShader: SPARK_VS, fragmentShader: SPARK_FS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    vertexShader: SPARK_VS, fragmentShader: SPARK_FS, transparent: true, depthWrite: false,
+    blendSrc: THREE.DstAlphaFactor, blendDst: THREE.OneFactor,
+    blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, blending: THREE.AdditiveBlending });
   const v2 = new THREE.Vector2(), MW1 = Un.uMW.value.clone(), MW2 = new THREE.Vector3(.4, .92, -.02).normalize(), cp = [0, 0, 0];
   return {
     U: Un, mesh, sparkMat,
@@ -404,6 +415,11 @@ export function createSpace(scene, W, DPR) {
       // In: from NEB0-.1 over .6 s the gas comes from far ahead to the edges (uNF); out: from NEB1-.22 over .55 s it opens around the galaxy core (uNO)
       Un.uNF.value = Math.min(Math.max((t - U.NEB0 + .1) / .6, 0), 1); Un.uNO.value = Math.min(Math.max((t - U.NEB1 + .22) / .55, 0), 1);
       Un.uNeb.value = t < U.STOP ? ss((t - U.NEB0 + .1) / .03) * (1 - ss((t - U.NEB1 + .03) / .49)) : 0;
+      // Once the sky completely fills the frame, its alpha can carry
+      // dust transmission to every spark without a second texture pass.
+      const dust = Un.uNeb.value > 0;
+      mesh.material.blending = dust ? THREE.NoBlending : THREE.CustomBlending;
+      sparkMat.blending = dust ? THREE.CustomBlending : THREE.AdditiveBlending;
       Un.uNZ.value = sec - 88;
       STF.forEach(([t0, a, br], i) => { const x = (t - t0) / .42, r = .05 * Math.exp(3.4 * x);
         Un.uSt.value[i].set(Math.cos(a) * r, Math.sin(a) * r, .006 + .05 * x * x, x > 0 && x < 1 ? br * Math.sin(Math.PI * Math.pow(x, .7)) : 0); });

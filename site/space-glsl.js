@@ -399,6 +399,7 @@ void main(){
     gThin = 0.;
   }
   // Warp: blue-white core glow dead ahead with radial streaks rushing outward
+  float transmission = 1.;
   if (uWarp > 0.) {
     vec2 q = (gl_FragCoord.xy - .5 * uRes) / uRes.y;
     float r = length(q), ph = atan(q.y, q.x);
@@ -493,6 +494,7 @@ void main(){
         gas+=vec3(.077,.134,.33)*max(0.,curl-.52)*base;
         col=mix(col,gas,cover*(.96+.04*base));
       }
+      transmission = (1.-foreground)*(1.-.47*dust*wall*uNeb);
       // Integrate the radial motion over a short shutter interval.
       for (int i = 0; i < 3; i++) {
         vec4 star = uSt[i];
@@ -550,7 +552,7 @@ void main(){
     float stagger=.52*(height-.46)+.34*(vn(rd*11.)-.5);
     opacity=smoothstep(0.,1.,uK+4.*uK*(1.-uK)*stagger);
   }
-  gl_FragColor = vec4(col, opacity);
+  gl_FragColor = vec4(col, opacity*transmission);
 }`;
 
 // Warp streaks: camera-space line segments flying in from afar (head leading, tail trailing), projecting radially outward from screen center
