@@ -177,7 +177,7 @@ export function planSea(shards, rng, P, W, H, nSchool) {
   shards.forEach((s, i) => {
     const w = Math.pow(wd[i] / wm, .8);
     s.fo = .7 * w + .04 * s.fj; s.first = s === o0;
-    s.ft = s.first ? T.FISH0 - .3 : T.FISH0 + .2 + .5 * w + .04 * s.fj;
+    s.ft = s.guide ? [4.3,4.43,4.57][s.guide-1] : T.FISH0 + .2 + .5 * w + .04 * s.fj;
   });
   const school = [];
   for (let k = 0; k < nSchool; k++) {

@@ -354,7 +354,9 @@ void main(){
 const SHARD_VS = `
 attribute vec3 aDstL; attribute vec3 aNS; attribute vec3 aND; attribute vec2 aUvS; attribute vec2 aUvD; attribute vec2 aEF; attribute float aId; attribute vec3 aCK; varying vec3 vCK;
 uniform highp sampler2D uState; uniform float uSeaOn;
-varying vec3 vN; varying vec3 vW; varying vec2 vUvS; varying vec2 vUvD; varying vec2 vEF; varying vec4 vFx; varying vec2 vHeat; varying float vFish;
+uniform vec3 uGuides;
+uniform vec4 uFaces[3];
+varying vec3 vN; varying vec3 vW; varying vec2 vUvS; varying vec2 vUvD; varying vec2 vEF; varying vec4 vFx; varying vec2 vHeat; varying float vFish; varying vec2 vPortrait;
 varying vec2 vLoc; varying vec3 vAx; varying vec3 vAy;
 vec3 qrot(vec4 q, vec3 v){ return v + 2. * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 void main(){
@@ -387,6 +389,12 @@ void main(){
   vec3 wp = s0.xyz + qrot(q, lp);
   vN = qrot(q, n);
   vW = wp; vUvS = aUvS; vUvD = aUvD; vEF = aEF; vHeat = s3.yz; vFish = s0.w; vCK = aCK;
+  vPortrait=vec2(0.);
+  if(uSeaOn>.5 && (aId==uGuides.x || aId==uGuides.y || aId==uGuides.z)){
+    vec4 box=uFaces[aId==uGuides.x ? 0 : aId==uGuides.y ? 1 : 2];
+    vPortrait=aUvD;
+    vUvD=box.xy+aUvD*box.zw;
+  }
   vLoc = vec2(xn, yn); vAx = qrot(q, vec3(1., 0., 0.)); vAy = qrot(q, vec3(0., 1., 0.));
   gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.);
 }`;
@@ -406,7 +414,7 @@ float txtBox(vec4 r){
   float mx = .012, my = r.w * .6;
   return smoothstep(r.x - mx, r.x, uv.x) * (1. - smoothstep(r.y, r.y + mx, uv.x)) * (1. - smoothstep(r.w, r.w + my, abs(uv.y - r.z)));
 }
-varying vec3 vN; varying vec3 vW; varying vec2 vUvS; varying vec2 vUvD; varying vec2 vEF; varying vec4 vFx; varying vec2 vHeat; varying float vFish; varying vec3 vCK;
+varying vec3 vN; varying vec3 vW; varying vec2 vUvS; varying vec2 vUvD; varying vec2 vEF; varying vec4 vFx; varying vec2 vHeat; varying float vFish; varying vec2 vPortrait; varying vec3 vCK;
 varying vec2 vLoc; varying vec3 vAx; varying vec3 vAy;
 vec3 lin(vec3 c){ return pow(c, vec3(2.2)); }
 float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -449,9 +457,11 @@ void main(){
   vec3 col;
   if (vEF.y < .5) {
     vec3 base = mix(texture2D(uTerm, vUvS).rgb, texture2D(uAtlas, vUvD).rgb * .93, vFx.x);
-    if (sea && vUvD.x>0. && uCk.x>2.3 && uCk.x<4.3) {
-      float w=smoothstep(2.3,2.63,uCk.x)*(1.-smoothstep(3.2,4.3,uCk.x));
-      base=mix(base,texture2D(uTerm,vUvD).rgb*1.42,w);
+    if (sea && dot(vPortrait,vPortrait)>0. && uCk.x>2.3 && uCk.x<5.2) {
+      // Keep stray text from the neighbouring chat line off the pane.
+      float w=smoothstep(2.3,2.63,uCk.x);
+      vec2 mask=1.-smoothstep(vec2(7.1,5.45),vec2(7.85,6.3),abs(vPortrait));
+      base=mix(base,texture2D(uTerm,vUvD).rgb*(1.27*mask.x*mask.y),w)*(1.-smoothstep(.2,.68,vFish));
     }
     base *= mix(.22, 1., smoothstep(.12, .96, ndv));
     col = base + env * F + glint;
@@ -950,7 +960,7 @@ if (renderer) {
   const blank = new THREE.DataTexture(new Uint8Array([38, 38, 36, 255]), 1, 1); blank.needsUpdate = true;
   stateTex = new THREE.DataTexture(new Float32Array(20), 1, 5, THREE.RGBAFormat, THREE.FloatType); stateTex.needsUpdate = true;
   shardMat = new THREE.ShaderMaterial({
-    uniforms: { ...sea.U, uGuides: {value:new THREE.Vector3(-1,-1,-1)}, uCk: { value: new THREE.Vector2(0, 0) }, uState: { value: stateTex }, uTerm: { value: blank }, uAtlas: { value: atlasTex }, uStarW: { value: new THREE.Vector3(0, 0, -380) }, uIgnite: { value: 0 }, uSeaOn: { value: 0 }, uPxK: { value: DPR / RS }, uTxtA: { value: new THREE.Vector4(0, 0, 0, 0) }, uTxtB: { value: new THREE.Vector4(0, 0, 0, 0) } },
+    uniforms: { ...sea.U, uFaces: {value: Array.from({length:3},()=>new THREE.Vector4())}, uGuides: {value:new THREE.Vector3(-1,-1,-1)}, uCk: { value: new THREE.Vector2(0, 0) }, uState: { value: stateTex }, uTerm: { value: blank }, uAtlas: { value: atlasTex }, uStarW: { value: new THREE.Vector3(0, 0, -380) }, uIgnite: { value: 0 }, uSeaOn: { value: 0 }, uPxK: { value: DPR / RS }, uTxtA: { value: new THREE.Vector4(0, 0, 0, 0) }, uTxtB: { value: new THREE.Vector4(0, 0, 0, 0) } },
     vertexShader: SHARD_VS, fragmentShader: SHARD_FS, side: THREE.DoubleSide,
   });
   shardMesh = new THREE.Mesh(new THREE.BufferGeometry(), shardMat); shardMesh.frustumCulled = false; scene.add(shardMesh);
@@ -1075,9 +1085,8 @@ function rebuildGeometry() {
       // When the pane turns into the light the whole face is
       // reflected on its bevel, even if the knock split the original.
       if (s.guide) {
-        const [x,y]=term.centers[s.guide-1];
-        const k=term.unit*10/Math.max(s.inside,1);
-        uvd[o2]=(x+ax*k)/W; uvd[o2+1]=1-(y-ay*k)/H;
+        const k=8.6/Math.max(s.inside,1);
+        uvd[o2]=ax*k; uvd[o2+1]=ay*k;
       }
       if (T) {
         const u = (s.dx + bx - T.x0) / T.s, v = (s.dy + by - T.y0) / T.s, col = T.i % 3, row = (T.i / 3) | 0;
@@ -1148,6 +1157,7 @@ function buildIntro(P) {
     const score = s => Math.hypot(s.cx+W/2-x,H/2-s.cy-y) + 52000/(500+s.area);
     const pane=shards.reduce((best,s)=>s.guide || best && score(best)<=score(s)?best:s,null);
     pane.guide=j+1;
+    shardMat.uniforms.uFaces.value[j].set(x/W,1-y/H,term.unit/W,term.unit/H);
     pane.inside=Math.min(...pane.srcR.map(([x,y],i)=>{
       const [x1,y1]=pane.srcR[(i+1)%RES];
       return Math.abs(x*y1-y*x1)/Math.max(.01,Math.hypot(x-x1,y-y1));
@@ -1342,7 +1352,7 @@ function planDrop(rng) {
     const p2 = [0, 1, 2].map(k => c2[k] + f2[k] * d2 + r2[k] * l2 + u2[k] * h2);
     if (s.guide) {
       const side=s.guide-2, distance=190+Math.sqrt(s.area)*1.1;
-      for(let k=0;k<3;k++) p2[k]=c2[k]+distance*(f2[k]+side*.18*r2[k]+(.055-.32*side)*u2[k]);
+      for(let k=0;k<3;k++) p2[k]=c2[k]+distance*(f2[k]+side*.136*r2[k]+(.036-.302*side)*u2[k]);
     }
     else {
       const sign=j%2?1:-1;
@@ -1394,14 +1404,20 @@ function shardAt(s, t, out, sim = simT) {
     px += (H[0] - px) * h; py += (H[1] - py) * h; pz += (H[2] - pz) * h;
   }
   out[0] = px + sk[6]; out[1] = py; out[2] = pz;
-  // The first pane rises clear of the cluster before it unfolds, then swims
-  // through the light. Keep the dart planner's endpoints and tangents.
-  if (s.first && t > 4.12 && t < GUST[0]) {
+  // The three panes roll into the light at different depths before the dart.
+  if (s.guide && t > 2.86 && t < GUST[0]) {
     const [eye, forward, right, up] = camAt(t);
-    const w = smooth01((t - 4.12) / .59) * (1 - smooth01((t - 5.13) / .29));
-    const range = 245 + s.hl * 2.1, run = 85 * (t - 4.93);
+    const w = smooth01((t - 2.86) / .52) * (1 - smooth01((t - 5.13) / .29));
+    const side=s.guide===1 ? 0 : s.guide===2 ? 1 : -1;
+    const range = (side ? 363 : 309) + 19*Math.sin(t*3.1+s.guide)
+      + 155*(1-smooth01((t-3.56)/.82));
+    const run = 48*(t-4.85)+side*31;
+    const rise = side*(W>H ? 76 : 107)+4+18*Math.sin(4*t+s.guide);
     for (let k = 0; k < 3; k++)
-      out[k] += w * (eye[k] + forward[k] * range + right[k] * run + up[k] * (run * .18 + 14) - out[k]);
+      out[k] += w * (eye[k] + forward[k] * range + right[k] * run + up[k] * rise - out[k]);
+    const tilt=.24*Math.sin(t*4+s.guide)+1.07*Math.sin(6*(t-3.13)+s.guide)*Math.max(0,1-Math.abs(t-3.65)/.61);
+    const face=headQ(right.map((a,i)=>a+tilt*forward[i]+.12*side*up[i]),up,0);
+    return qSlerp(qMul(qAxis(0,0,1,sk[4]),qAxis(s.ax,s.ay,s.az,s.tilt*ck+sk[3])),face,w);
   }
   return qMul(qAxis(0, 0, 1, sk[4]), qAxis(s.ax, s.ay, s.az, s.tilt * ck + sk[3]));
 }
@@ -1441,10 +1457,10 @@ function fishAt(s, t, out, q) {
   const dir = [tg[0] + (vn[0] - tg[0]) * k, tg[1] + (vn[1] - tg[1]) * k, tg[2] + (vn[2] - tg[2]) * k];
   const qa = headQ(Math.hypot(...dir) > 1e-3 ? dir : tg, [0, 1, 0], 0), qq = qSlerp(qa, qo, j);
   let heading = qq;
-  if (s.first && t < GUST[0]) {
+  if (s.guide && t < GUST[0]) {
     const [,forward,right,up] = camAt(t);
-    const glance = smooth01((t-4.76)/.17)*(1-smooth01((t-4.93)/.2));
-    const side = right.map((x,i) => x + .18 * up[i] + (.17-1.17*glance) * forward[i]);
+    const glance = s.first ? smooth01((t-4.76)/.17)*(1-smooth01((t-4.93)/.2)) : .21*Math.sin(t*5+s.guide);
+    const side = right.map((x,i) => x + (.18-.14*(s.guide-1)) * up[i] + (.17-1.17*glance) * forward[i]);
     heading = qSlerp(qq, headQ(side,up,0), 1 - smooth01((t - 5.13) / .29));
   }
   q[0] = heading[0]; q[1] = heading[1]; q[2] = heading[2]; q[3] = heading[3];
@@ -1868,13 +1884,16 @@ function updateShards(t) {
       continue;
     }
     // Sinking shard; from its morph time on, a glass fish (hover → dart past the lens → join the school)
-    const fold = s.gq && !s.first ? .32 : .6;
+    const fold = s.first ? .6 : s.guide ? .43 : s.gq ? .32 : .6;
     let q, glow, m = 0;
     if (t < s.ft) {
       q = shardAt(s, t, hp);
       if (s.drop && t > DROP[0] && t < DROP[1]) {
         dropAt(s.drop, t, hp);
-        if (s.drop.hero) q = qSlerp(q, s.drop.face, smooth01((t - 2.55) / .2) * (1 - smooth01((t - 2.98) / .25)));
+        if (s.drop.hero) {
+          const turn = s.guide ? (t - 3.13) / .34 : (t - 2.98) / .25;
+          q = qSlerp(q, s.drop.face, smooth01((t - 2.55) / .2) * (1 - smooth01(turn)));
+        }
       }
       const ck = smooth01((t - s.cd) / .07);
       // Sea light bleeds through cracks; flares on the second knock before fading
