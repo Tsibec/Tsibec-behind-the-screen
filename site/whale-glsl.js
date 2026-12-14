@@ -147,12 +147,12 @@ void main(){
     float side=sign(a.w-.71);
     float b=theta+side*t*1.77;
     float radius=35.+a.z*104.+45.*t;
-    float x=(a.y-.56)*1580.+64.*t;
-    float z=side*(421.-49.*t)+radius*cos(b);
-    p=vec3(.866*x-.5*z,-135.+radius*sin(b)-138.*t,-2155.+.5*x+.866*z);
+    float x=(a.y-.56)*1510.+102.*t;
+    float z=side*(470.+112.*t)+radius*cos(b);
+    p=vec3(.866*x-.5*z,-245.+radius*sin(b)-233.*t,-2155.+.5*x+.866*z);
     strength=smoothstep(.0,.82,t)*(1.-smoothstep(1.28,3.5,t));
-    size=3.3+5.*a.z;
-    vCol=vec3(.09,.29,.32)*strength*(.3+.63*a.x);
+    size=3.7+7.*a.z;
+    vCol=vec3(.09,.29,.32)*strength*(.41+.67*a.x);
   }
   vec4 q=viewMatrix*vec4(p,1.);
   gl_Position=projectionMatrix*q;

@@ -149,7 +149,10 @@ export function createSound(ac, out, real = (a, d) => d) {
     // The whole ring turns head-up at once: one hush of thousands of fins, then a ring of glass shimmer running round
     [7.54, (n, w) => {
       burst(n, .32, 'bandpass', 1100, .8, .22);
-      for (let i = 0; i < 10; i++) { const u = i / 9; ping(w(.04 + .26 * u), 2600 + 900 * Math.sin(u * 5.3), .045 * (1 - .4 * u), Math.cos(u * Math.PI) * .8); }
+      for (let i=0;i<10;i++) {
+        const u=i/9;
+        burst(w(.04+.26*u),.42,'bandpass',680+450*Math.sin(u*3.1),.98,.098*(1-.4*u),Math.cos(u*Math.PI)*.8);
+      }
     }],
     // The ring lifts into a funnel: a rising swirl of water, swinging left to right
     [7.77, (n, w) => { burst(n, 1.5, 'bandpass', 340, .5, .26, -.4); burst(w(.35), 1.2, 'bandpass', 560, .6, .2, .45); }],

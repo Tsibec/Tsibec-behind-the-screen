@@ -254,10 +254,12 @@ function vortex(s, t, out) {
   if (s.lead && t > 7.5) {
     const l = ss((t - 7.55) / .7), [cp, cl] = seaCam(t);
     const f = nrm(cl.map((v,i) => v-cp[i])), u = cross(nrm(cross(f,[0,1,0])), f);
-    const lift = -34*bmp(t,7.73,8.07,8.07,8.36) + 12*bmp(t,8.19,8.4,8.4,8.6);
-    X += (cp[0] + f[0]*260 + u[0]*lift - X)*l;
+    const lift = -32*bmp(t,7.73,8.07,8.07,8.36) + 27*bmp(t,8.19,8.43,8.43,8.75);
+    const right=cross(f,u);
+    const drift=35*bmp(t,7.72,8.13,8.13,8.56)-16*bmp(t,8.29,8.55,8.55,8.82);
+    X += (cp[0] + f[0]*260 + u[0]*lift+right[0]*drift - X)*l;
     dy += (cp[1] + f[1]*260 + u[1]*lift - y0 - dy)*l;
-    Z += (cp[2] + f[2]*260 + u[2]*lift - Z)*l;
+    Z += (cp[2] + f[2]*260 + u[2]*lift+right[2]*drift - Z)*l;
   }
   out[0] += (X - out[0]) * w; out[1] += (y0 + dy - out[1]) * w; out[2] += (Z - out[2]) * w;
 }
@@ -341,7 +343,7 @@ function turnPose(s,t,q) {
   const { entry, side, pitch } = s.turn;
   const [eye,aim] = seaCam(Math.max(7.91,t)), f = nrm(aim.map((v,i) => v-eye[i]));
   const right = nrm(cross(f,[0,1,0])), up = cross(right,f);
-  const a = pitch + (Math.PI/2-pitch)*ss((t-7.91)/.46);
+  const a = pitch + (Math.PI/2-pitch)*ss((t-7.91)/.46)+side*.32*bmp(t,8.02,8.29,8.29,8.51);
   const x = side*Math.cos(a), y = Math.sin(a);
   const bank = .38*bmp(t,7.91,8.12,8.12,8.4);
   const nose = right.map((r,i) => x*r+y*up[i]+.34*f[i]);

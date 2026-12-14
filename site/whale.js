@@ -130,8 +130,8 @@ function partSchool(shards,state,eye,time) {
     const crossFlow=.866*(z+2155)-.5*x;
     const lag=time-23.16-along/640+.00062*(y+570)+.21*Math.sin(s.bth);
     const lift=wake*(s.lead ? .12 : 1);
-    const fan=lift*ease(-.86,.19,lag)*(1-ease(.36,2.44,lag));
-    const deflect=fan*Math.tanh((crossFlow-356)/80)*(204+72*Math.cos(s.bph*4));
+    const fan=lift*ease(-.72,.26,lag)*(1-ease(.42,2.62,lag));
+    const deflect=fan*Math.tanh((crossFlow-356)/80)*(258+97*Math.cos(s.bph*4));
     const rebound=lift*ease(.18,1.26,lag)*(1-ease(1.55,3.35,lag));
     const twist=lift*(.49+.29*Math.sin(5*s.bph+.4*time)), sn=Math.sin(twist),cs=Math.cos(twist);
     state[j]=x*cs-(z+1700)*sn-.48*push-.5*deflect+fan*84;
