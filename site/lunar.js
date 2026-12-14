@@ -90,7 +90,7 @@ void main(){
   float lod = max(0.,log2(max(.001,foot*1984.)));
   vec2 facets = vec2(impact(grit+vec2(.018,0.),lod)-impact(grit-vec2(.018,0.),lod),
     impact(grit+vec2(0.,.018),lod)-impact(grit-vec2(0.,.018),lod));
-  slope += mat2(.92,.394,-.394,.92)*facets*3.6;
+  slope += mat2(.92,.394,-.394,.92)*facets*2.8;
   vec3 N = normalize(vec3(sin(arc.x)-slope.x,cos(arc.x)*cos(arc.y),sin(arc.y)-slope.y));
   vec3 sun = normalize(vec3(.89,.245,.45));
   float light = max(0.,dot(sun,N));
@@ -107,9 +107,9 @@ void main(){
   vec3 albedo = texture2D(uLunar,mapUV(p)).rgb;
   vec3 flecks = texture2D(uLunar,mapUV(p*49.+17.)).rgb;
   vec3 fines = texture2D(uLunar,mapUV(p*139.6+q*.7+17.)).rgb;
-  vec3 rock = albedo*albedo*(.18+flecks*.9+fines*.61);
+  vec3 rock = albedo*albedo*(.42+flecks*.65+fines*.33);
   float limb = light/max(.06,light+max(0.,dot(eye,N)));
-  gl_FragColor = vec4(rock*(vec3(.007,.01,.015)+vec3(1.,.96,.91)*shadow*(.83*light+.54*limb)),1.);
+  gl_FragColor = vec4(rock*(vec3(.003,.004,.006)+vec3(.93,.94,.95)*shadow*(.67*light+.58*limb)),1.);
 }`;
 
 const smooth = x => x<=0 ? 0 : x>=1 ? 1 : x*x*(3-2*x);
@@ -130,7 +130,7 @@ export function lunarPass(scene,albedo,terrain) {
     const rise = smooth((seconds-83.5)/2.7), leave = smooth((seconds-86.3)/1.8);
     const h = .48 + 49*(1-approach)**3 + 1.24*lift + .4*rise + 132*leave**3;
     const clearance = .123*smooth((seconds-79.2)/1.45)*(1-smooth((seconds-82.4)/1.18));
-    const pitch = clearance-.29*smooth((seconds-77.7)/2.15)+.34*smooth((seconds-80.6)/2.6)-.11*rise+.35*leave;
+    const pitch = clearance-.29*smooth((seconds-77.7)/2.15)+.34*smooth((seconds-80.6)/2.6)-.059*rise+.35*leave;
     flight.set(.53*Math.sin(seconds*1.04+1.5),(seconds-83.62)*1.64,h,pitch);
   }};
 }

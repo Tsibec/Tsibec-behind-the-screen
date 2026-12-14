@@ -1244,6 +1244,7 @@ function buildDrops(rng) {
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage));
   g.setAttribute('aSize', new THREE.BufferAttribute(new Float32Array(n), 1).setUsage(THREE.DynamicDrawUsage));
   g.setAttribute('aHeat', new THREE.BufferAttribute(new Float32Array(n), 1).setUsage(THREE.DynamicDrawUsage));
+  g.setAttribute('aVoice', new THREE.BufferAttribute(Float32Array.from(drops,(_,i)=>i<birds.length ? birds[i].guide||0 : 0),1));
   g.setAttribute('aGlow', new THREE.BufferAttribute(new Float32Array(n), 1).setUsage(THREE.DynamicDrawUsage));
   liqPts.geometry.dispose(); liqPts.geometry = sparkPts.geometry = g;
 }

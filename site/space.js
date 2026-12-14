@@ -188,7 +188,7 @@ export function starFrame(t, base, cam, F) {
   // Recede more slowly than Earth, then stretch back into the warp.
   F.retreat = 1 - .33 * ss((t - U.IGN1) / .88) * (1 - ss((t - U.WARP0) / .63));
   const sec = elapsed(t), glide = ss((sec-76.85)/2.85)*(1-ss((sec-86.15)/2.46));
-  F.retreat *= (1-.54*glide)*(1-.47*galSlow(t));
+  F.retreat *= (1-.64*glide)*(1-.47*galSlow(t));
   F.wc = ss((sec-75.5)/1.2); F.pf = 0; F.sig = F.sigH = F.retreat;
   if (F.wc <= 0) return F;
   const kz = zoomK(t), tanH = Math.tan(cam.fov * Math.PI / 360);
@@ -207,8 +207,8 @@ export function starFrame(t, base, cam, F) {
   // Slide to upper-left near warp end to clear center frame for the black hole; on the fall it glides to the top middle of the shadow, in front of pure black
   const x = Math.min(1, Math.max(0, (t - U.FALL0) / (U.FREEZE - U.FALL0))), m = ss(x / .3);
   const off = slideOff(t);
-  const ox = (off[0]-.4*glide*ss((sec-80)/3.76))*tanH*lay.asp*Z;
-  const oy = (off[1]+.28*galSlow(t)+glide*(.61-.21*ss((sec-79.8)/2.6)+.06*Math.sin(sec*1.37)))*tanH*Z;
+  const ox = (off[0]+glide*(.172*Math.sin((sec-78.7)*.71)-.305*ss((sec-79)/3.76)))*tanH*lay.asp*Z;
+  const oy = (off[1]+.28*galSlow(t)+glide*(.63-.109*ss((sec-79.8)/3.3)+.072*Math.sin(sec*1.37)))*tanH*Z;
   // Petal tips trail the slide across the screen: offset against the last 0.08 s of the heart's screen motion, growing toward the tips
   {
     const x0 = off[0], y0 = off[1], o1 = slideOff(t - .08);
@@ -220,9 +220,9 @@ export function starFrame(t, base, cam, F) {
   F.cc[2] = cam.pos.z + F.ez[2] * Z + F.ex[2] * ox + F.ey[2] * oy;
   // Bank the actual formation through the turn. As the camera overtakes
   // one side, the nearer tips sweep past first and the far side recedes.
-  const bank = ss((t-U.WARP0+.11)/.56)*(1-ss((t-U.CUT+.28)/.55));
+  const bank = .91*glide+ss((t-U.WARP0+.11)/.56)*(1-ss((t-U.CUT+.28)/.55));
   if (bank>0) {
-    const u = t-U.WARP0;
+    const u = t-U.WARP0 + glide*.74*Math.sin((sec-80)*.83);
     const yaw = bank*.74*Math.cos(2.17*u-.45), pitch = bank*.63*Math.sin(2.17*u-.45);
     const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
     for (let i=0; i<3; i++) {
@@ -351,7 +351,7 @@ export function createSpace(scene, W, DPR) {
       // Climb over the near ridge and bring the lit hemisphere up above it.
       Un.uG.value = ss((t - U.IGN1 + .05) / .35);
       const earthrise = ss((sec-82.14)/3.16)*(1-ss((sec-86.7)/1.65));
-      Un.uTilt.value += earthrise*.49;
+      Un.uTilt.value += earthrise*.555;
       Un.uOrbit.value.set(sec-70,earthrise,ss((sec-72.48)/.85)*(1-ss((sec-74.1)/1.25)));
       // Dusk edge moves out geometrically (most of the screen is ground close below), so the shadow is seen running from the frame bottom to the horizon
       // Sunrise runs back the same way, geometrically from the horizon in toward the frame bottom (1.2 → .03 over .3 s), then the last of the ground below lights up

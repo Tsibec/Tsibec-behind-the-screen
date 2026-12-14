@@ -308,8 +308,8 @@ void main(){
           // cast a soft shadow in the gaps facing away from the sun.
           float shine = pow(max(dot(reflect(re,N),daylight),0.),110.);
           float shade = smoothstep(.44,.72, vn(wind+.12*daylight)*.65+.35*mid);
-          vec3 ocean = vec3(.005,.031,.106)*(.24+.9*max(nG,0.)) + vec3(.36,.32,.24)*shine;
-          cN *= mix(1.,(.23+.77*sqrt(max(nG,0.)))*(.85+.28*cover+.33*filaments),uG);
+          vec3 ocean = vec3(.008,.052,.152)*(.28+1.04*max(nG,0.)) + vec3(.16,.195,.24)*shine;
+          cN *= mix(vec3(1.),(.32+1.07*sqrt(max(nG,0.)))*(.92+.36*cover+.36*filaments)*vec3(.97,1.09,1.24),uG);
           sN = mix(sN,ocean*lit*(1.-.47*shade),uG);
         }
         g = mix(g, mix(sN, cN, clN) + city*(1.-.96*uG) + flash, uE);
@@ -359,7 +359,7 @@ void main(){
       float source2 = dot(sky,sky)*uStarStretch*uStarStretch;
       correction = eye * sqrt(max(0.,1./max(1e-9,source2)-1./max(1e-9,dot(eye,eye))));
     }
-    col += (stars(rl,correction) + milky(rl)) * uStars * smoothstep(.3, .03, up) * (1. - min(od * 3., 1.) * (1. - up));
+    col += (stars(rl,correction) + milky(rl)) * uStars * (1.-.94*uOrbit.y) * (1.-smoothstep(.03,.3,up)) * (1. - min(od * 3., 1.) * (1. - up));
   }
   // Photon ring: a hair-thin white-gold line hugging the shadow (rays grazing the critical impact parameter 3√3), lit as the pull-back starts so it is the first thing seen closing in from the frame edges
   if (uBHon > 0. && uSparse > 0.) {
@@ -399,21 +399,25 @@ void main(){
     float bo = vn(vec3(cos(po) * 2.6, sin(po) * 2.6, 9.)), O = uNO * (.22 + .8 * bo) + uNO * uNO * .45;
     float gap = uNO > 0. ? 1. - smoothstep(-.03, .09, ro - O) : 0.;
     if (uNeb > 0.) {
-      float zz = log(r + .02) * 1.7 - uNZ, wall = smoothstep(.05, .42, r);
+      float zz = log(r + .02) * 1.7 - uNZ, wall = smoothstep(.014, .33, r);
       // Flying in (uNF 0..1): a small glow far ahead first, then the gas reaches the edges strand by strand, each direction in its own time
       float an = vn(vec3(cos(ph) * 3.1, sin(ph) * 3.1, 4.)) * .7 + vn(vec3(cos(ph) * 9., sin(ph) * 9., 1.)) * .3;
       float F = uNF * (.15 + .75 * an) + uNF * uNF * uNF * .6, arrive = smoothstep(-.02, .1, F - r);
       wall = (wall + (1. - wall) * 1.6 * (1. - uNF) * smoothstep(.0, .1, uNF)) * arrive * (1. - gap);
       vec2 axis = vec2(cos(ph),sin(ph));
-      vec3 pp = vec3(axis * 3.4, zz * .7);
+      // A remote emission shelf has almost no parallax. The dark
+      // striation crossing it belongs to cooler material much closer in.
+      vec2 drift=q*(1.1-.056*uNZ)+vec2(.033*sin(uNZ*.86),-.011*uNZ);
+      vec3 pp=vec3(drift*5.3,zz*.069);
+      pp.xy+=.43*vec2(vn(pp*2.8),vn(pp*2.4+2.));
       // Distant emission drifts more slowly than the dark foreground.
       // Shear the filaments along the folds of that nearer dust layer.
-      vec3 farGas = pp + vec3(0.,0.,uNZ*.25);
+      vec3 farGas = pp + vec3(0.,0.,uNZ*.057);
       float folds = vn(pp*1.45);
       pp.xy += vec2(-axis.y,axis.x) * (folds-.5)*.72;
       // The nearer walls have depth. Trace a short oblique path through
       // gas clumps rather than stretching the whole field radially.
-      vec3 volume = vec3(q*2.6,-uNZ*.135);
+      vec3 volume = vec3(drift*2.6,-uNZ*.082);
       float glow = 0., trans = 1.;
       for (int j=0; j<5; j++) {
         vec3 p = volume+vec3(q*.63,.32)*float(j);
@@ -423,12 +427,28 @@ void main(){
         trans *= 1.-opacity;
       }
       float gs = vn(farGas * 1.2) * .41 + vn(pp * 2.7 + 3.) * .28 + vn(pp * vec3(6.3, 6.3, 3.) + 7.) * .17 + vn(pp * vec3(15., 15., 5.) + 2.) * .14;
-      vec3 gc = mix(vec3(.72,.31,.17), vec3(.19,.35,.53), smoothstep(.38, .62, vn(pp * .55 + 11.)));
+      vec3 gc = mix(vec3(.56,.27,.19), vec3(.16,.37,.98), smoothstep(.38, .62, vn(pp * .55 + 11.)));
       float dust = smoothstep(.48,.74,.64*folds+.36*vn(pp*vec3(8.,8.,3.)+1.));
       gs = mix(gs,.26+.27*glow,.61);
       dust = clamp(.51*dust+.42*(1.-trans),0.,1.);
       float ridge = 4.*dust*(1.-dust);
-      col = col * (1. - .7 * dust * wall * uNeb) + gc * pow(gs, 3.5) * (1.55+.71*ridge) * wall * uNeb * (1. - .92 * dust);
+      vec3 nursery=vec3(drift*7.,17.);
+      float band=vn(nursery*1.3+vn(nursery*2.2));
+      float knots=vn(nursery*5.8+band);
+      float veil=smoothstep(.14,.75,band*.66+knots*.34);
+      col += arrive*(1.-gap)*uNeb*vec3(.032,.072,.19)*veil*veil*(.4+knots);
+      // Star clusters at two depths, extinguished by the intervening dust.
+      for (int j=0;j<2;j++){
+        float layer=float(j);
+        vec2 field=(q*(1.-.013*uNZ*(1.+2.*layer))+vec2(.003*uNZ,.007*layer*uNZ))*(76.+layer*93.);
+        vec3 seed=h33(vec3(floor(field),layer+5.));
+        vec2 dist=fract(field)-.18-.64*seed.xy;
+        float power=pow(seed.z,11.);
+        float size=.05+.115*power;
+        float flux=exp(-dot(dist,dist)/(size*size));
+        col+=mix(vec3(.68,.81,1.),vec3(1.,.64,.32),seed.y)*power*flux*(.17+veil)*arrive*(1.-gap)*uNeb;
+      }
+      col = col * (1. - .7 * dust * wall * uNeb) + gc * pow(gs, 3.5) * (.57+.41*ridge)*(.45+knots*knots) * wall * uNeb * (1. - .92 * dust);
       // Fixed clouds of dust at different depths. Project from a curved
       // path, keeping the far tips still visible as the nearer columns pass.
       for (int i=0;i<3;i++) {
@@ -436,19 +456,24 @@ void main(){
         float depth = 1.67-.21*uNZ-.32*id;
         if (depth<.04) continue;
         vec2 p = q*depth + vec2(.046*sin(uNZ*.81),.034*cos(uNZ*.56));
-        p -= vec2(side*(.104+.018*id),.073-.064*id);
-        p.x -= side*((.54-.19*id)*p.y+.21*p.y*p.y);
+        p -= vec2(side*(.124+.028*id),.103-.091*id);
+        p.x -= (.72-.18*id)*p.y+side*.33*p.y*p.y;
         p.x += .014*sin(13.*p.y+id*4.);
         vec3 k = vec3(p*vec2(24.,17.),id*13.+1.);
         float base = vn(k);
         float tendril = vn(k*2.34+base);
         float clump = .49*base+.25*tendril+.15*vn(k*6.7+tendril)+.08*vn(k*17.)+.03*vn(k*42.);
-        float width = .041-.006*id+.245*max(-p.y,0.);
+        float width = .033-.005*id+(.27-.055*id)*max(-p.y,0.);
         float d = length(vec2(p.x,max(0.,p.y)))-width-(clump-.5)*.13;
-        float cover = (1.-smoothstep(-.019,.023,d))*arrive*(1.-gap)*uNeb*smoothstep(.04,.3,depth);
-        vec3 gas = mix(vec3(.47,.19,.081),vec3(.085,.32,.53),clamp(id*.87+.4*base-.18,0.,1.));
-        float rim = exp(-abs(d)*64.)*(.29+1.3*tendril)*(.46+.54*smoothstep(-.04,.04,-side*p.x));
-        col = mix(col,gas*(.008+.13*clump*clump+rim)+vec3(.02,.019,.03)*base,cover*.92);
+        float cover = (1.-smoothstep(-.008,.012,d))*arrive*(1.-gap)*uNeb*smoothstep(.04,.3,depth);
+        float face = smoothstep(-.03,.024,p.x+.018*(base-.5)+max(0.,p.y)*.7);
+        float ridge = exp(-abs(d+.003)*146.)*(.17+1.7*tendril)*(.11+1.57*face);
+        float curl=vn(k*vec3(5.1,3.4,1.)+tendril+clump*2.1);
+        float ember=pow(max(0.,clump+.37*(curl-.5)),3.8);
+        vec3 gas=vec3(.84,.235,.065)*(ember+ridge)*(.29+.75*face)+vec3(.036,.021,.04)*tendril;
+        gas+=vec3(.86,.57,.175)*ridge*face*curl;
+        gas+=vec3(.077,.134,.33)*max(0.,curl-.52)*base;
+        col=mix(col,gas,cover*(.76+.24*base));
       }
       // Integrate the radial motion over a short shutter interval.
       for (int i = 0; i < 3; i++) {
@@ -551,19 +576,20 @@ void main(){
 
 // Golden sparks (burned birds, warp cluster, black hole golden threads): one per molten gold drop, brightness in aGlow
 export const SPARK_VS = `
-attribute float aGlow, aHeat, aSize;
+attribute float aGlow, aHeat, aSize, aVoice;
 uniform float uPx, uSz, uSig, uT, uBoost, uSub, uTail;
-varying float vG, vR, vL; varying vec2 vD;
+varying float vG, vR, vL, vVoice; varying vec2 vD;
 void main(){
   vec4 mv = modelViewMatrix * vec4(position, 1.);
   vG = aGlow * (.78 + .22 * sin(uT * 11. + position.x * .17 + position.y * .11));
   gl_Position = aGlow < .002 ? vec4(2., 2., 2., 1.) : projectionMatrix * mv;
-  vR = aHeat;
+  vR = aHeat; vVoice = aVoice;
   float s = uSz * uSig * max(aSize, 1.) * uPx / max(1., -mv.z);
   // Warp boost only enlarges sparks that would shrink to specks; near ones keep their size so the close ✻ doesn't bloat into a white blob
   s *= 1. + uBoost * (1.-smoothstep(3.,11.,s));
   // As ✻ is stretched into threads its sparks pile onto one spot below the 2.5 px floor: dim those so the head glows instead of burning to a white ball
   vG *= mix(1., .3 + .7 * smoothstep(.6, 2.5, s), uSub);
+  if (aVoice>.5) s = max(s, uPx*.021*(1.-uSub));
   s = clamp(s, 2.5, 48.);
   // Warp: each spark trails a short comet tail outward, as if streaming back past the camera; the sprite grows to hold it, the head keeps its size
   // Each spark's tail its own length, so the streaming reads as many sparks, not one stamped shape
@@ -574,7 +600,7 @@ void main(){
 }`;
 export const SPARK_FS = `
 uniform float uRed, uTail;
-varying float vG, vR, vL; varying vec2 vD;
+varying float vG, vR, vL, vVoice; varying vec2 vD;
 void main(){
   vec2 p = gl_PointCoord * 2. - 1.;
   float r2 = dot(p, p) * vL * vL, tl = 0.;
@@ -583,6 +609,10 @@ void main(){
   r2 = min(r2, 1.);
   float core = exp(-r2 * 18.), halo = exp(-r2 * 4.) * (1. - r2);
   vec3 c = vec3(1., .58, .22) * halo * .9 + vec3(1., .8, .48) * core * 2.6 + vec3(1., .72, .4) * tl * .4 * uTail;
+  if (vVoice>.5) {
+    vec3 tint = vVoice<1.5 ? vec3(1.,.235,.025) : vVoice<2.5 ? vec3(.02,1.,.42) : vec3(.065,.41,1.);
+    c = tint*(halo*2.3+core*1.9+tl*.78*uTail)+.54*core;
+  }
   // Near the black hole: time slows and light redshifts
   c = mix(c, vec3(1., .2, .06) * (halo * .9 + core * 1.7), uRed * vR);
   gl_FragColor = vec4(c * vG, 1.);
