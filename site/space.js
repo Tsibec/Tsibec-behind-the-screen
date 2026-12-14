@@ -27,7 +27,7 @@ const ER = 6.371e6, A0 = 1500 / ER;
 export const riseAt = t => (t <= U.RISE0 ? 0 : 2600 * Math.pow(Math.min(t - U.RISE0, 1.5), 2) + 1740*ss((t-15.49)/.82)*(1-ss((t-16.32)/.78)));
 // Backdrop altitude above cloud tops: 1500m → ~600km logarithmically; Earth shrinks to a vanishing speck at warp
 // From DROP the climb steepens so Earth falls away below as a shrinking globe before warp
-const altAt = t => A0 * Math.exp(Math.log(400) * ss((t - U.RISE0) / (U.DARK + .3 - U.RISE0)) + Math.log(110) * ss((t - U.DROP) / (U.WARP0 + .1 - U.DROP))
+const altAt = t => A0 * Math.exp(Math.log(400) * ss((t - U.RISE0) / (U.DARK + .3 - U.RISE0)) + Math.log(110) * ss((t-U.DROP+.085)/.672)
   + Math.log(2e4) * ss((t - U.WARP0) / .64));
 // Earth's frame pitches toward the sun so the limb rises to meet it (art direction: the sun sits 12° up and would never touch the true horizon).
 // Limb lifts just past the sun (sun hidden behind the curve, only the glowing atmosphere line) → sun breaks over it at SUNUP → Earth tips away and falls out of frame before warp
@@ -187,7 +187,7 @@ export function starFrame(t, base, cam, F) {
   skyCenter(t, va); F.cs[0] = va.x; F.cs[1] = va.y; F.cs[2] = va.z;
   // Recede more slowly than Earth, then stretch back into the warp.
   F.retreat = 1 - .33 * ss((t - U.IGN1) / .88) * (1 - ss((t - U.WARP0) / .63));
-  const sec = elapsed(t), glide = ss((sec-76.85)/2.85)*(1-ss((sec-86.15)/2.46));
+  const sec = elapsed(t), glide = ss((sec-76.19)/3.92)*(1-ss((sec-86.15)/2.46));
   F.retreat *= (1-.64*glide)*(1-.47*galSlow(t));
   F.wc = ss((sec-75.5)/1.2); F.pf = 0; F.sig = F.sigH = F.retreat;
   if (F.wc <= 0) return F;
@@ -220,9 +220,9 @@ export function starFrame(t, base, cam, F) {
   F.cc[2] = cam.pos.z + F.ez[2] * Z + F.ex[2] * ox + F.ey[2] * oy;
   // Bank the actual formation through the turn. As the camera overtakes
   // one side, the nearer tips sweep past first and the far side recedes.
-  const bank = .91*glide+ss((t-U.WARP0+.11)/.56)*(1-ss((t-U.CUT+.28)/.55));
+  const bank = .85*glide+.81*ss((sec-76.11)/1.76)*(1-ss((sec-77.87)/2.36))+ss((t-U.WARP0+.11)/.56)*(1-ss((t-U.CUT+.28)/.55));
   if (bank>0) {
-    const u = t-U.WARP0 + glide*.74*Math.sin((sec-80)*.83);
+    const u = t-U.WARP0 + glide*.74*Math.sin((sec-80)*.83) + .46*ss((sec-76.34)/1.76)*(1-ss((sec-78.1)/1.66));
     const yaw = bank*.74*Math.cos(2.17*u-.45), pitch = bank*.63*Math.sin(2.17*u-.45);
     const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
     for (let i=0; i<3; i++) {
@@ -351,7 +351,8 @@ export function createSpace(scene, W, DPR) {
       // Climb over the near ridge and bring the lit hemisphere up above it.
       Un.uG.value = ss((t - U.IGN1 + .05) / .35);
       const earthrise = ss((sec-82.14)/3.16)*(1-ss((sec-86.7)/1.65));
-      Un.uTilt.value += earthrise*.555;
+      Un.uTilt.value += earthrise*.555
+        +.075*ss((sec-76.4)/1.29)*(1-ss((sec-78.)/1.65));
       Un.uOrbit.value.set(sec-70,earthrise,ss((sec-72.48)/.85)*(1-ss((sec-74.1)/1.25)));
       // Dusk edge moves out geometrically (most of the screen is ground close below), so the shadow is seen running from the frame bottom to the horizon
       // Sunrise runs back the same way, geometrically from the horizon in toward the frame bottom (1.2 → .03 over .3 s), then the last of the ground below lights up

@@ -70,10 +70,12 @@ export function starPt(k, t, C, ex, ey, ez, sc, spin, out, F) {
   const tipL = Math.pow(k.u, 1.6);
   const climb = ss((t-15.28-.14*tipL)/.91)*(1-ss((t-16.2)/.78));
   sc *= 1.-.27*climb;
-  const a = rotAt(t) + spin + k.k * Math.PI / 4 - (F ? .3 * F.om * tipL : 0), ca = Math.cos(a), sa = Math.sin(a);
+  const shear = ss((t-13.66)/.88)*(1-ss((t-16.24)/.56));
+  const wake = shear*tipL*ss((Math.sin(2.18*k.ph)+.17)/.96);
+  const a = rotAt(t) + spin + k.k * Math.PI / 4 - wake*(.19+.135*Math.cos(t*3.5-k.u*4.+k.k)) - (F ? .3 * F.om * tipL : 0), ca = Math.cos(a), sa = Math.sin(a);
   // Neighbours drift with the same gust but respond at different times.
   const gust = Math.sin(2.2*t + 1.81*k.k - 5.6*k.u);
-  const r = k.u * RS * sc * (1.+.059*gust+.021*Math.sin(k.ph+1.72*t));
+  const r = k.u * RS * sc * (1.+.19*wake+.059*gust+.021*Math.sin(k.ph+1.72*t));
   const w = (k.v * hw(k.u) + .045*gust*k.u + .019*Math.sin(k.ph+1.4*t)*k.u) * RS * sc;
   const dx = ex[0] * ca + ey[0] * sa, dy = ex[1] * ca + ey[1] * sa, dz = ex[2] * ca + ey[2] * sa;
   const px = -ex[0] * sa + ey[0] * ca, py = -ex[1] * sa + ey[1] * ca, pz = -ex[2] * sa + ey[2] * ca;
@@ -277,7 +279,7 @@ export function skyBirdAt(s, t, o) {
     o.x += B[3] * sw; o.y += B[4] * sw; o.z += B[5] * sw;
     o.glow = e;
   }
-  o.sc = (1 + (k.sc - 1) * ss((t - k.t4 + .8) / .9))*(1.-.27*ss((t-15.35)/.91)*(1-ss((t-16.2)/.78)));
+  o.sc = (1 + (k.sc - 1) * ss((t - k.t4 + .8) / .9))*(1.-.35*ss((t-15.35)/.91)*(1-ss((t-16.47)/.65)));
   o.sc += glideUp*(.055+Math.max(0,24/s.hl-1)*.84);
   return o;
 }

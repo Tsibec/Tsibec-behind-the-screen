@@ -207,7 +207,9 @@ void main(){
     vec3 SE = S + fh * (fs * ct + S.y * st - fs) + vec3(0., S.y * ct - fs * st - S.y, 0.);
     // Both bodies see one distant source. Estimate the atmosphere's exposure
     // at the tangent point so only the sunlit limb carries a blue fringe.
-    vec3 daylight = normalize(SE + vec3(0.,.86*uG,0.) + uOrbit.y*(.35*fh+.81*vec3(-fh.z,0.,fh.x)+vec3(0.,.48,0.)));
+    // Let the lit crescent rotate into view on the way out.
+    float azimuth = max(uOrbit.y,smoothstep(5.,8.1,uOrbit.x)*(1.-smoothstep(9.5,13.,uOrbit.x)));
+    vec3 daylight = normalize(SE + vec3(0.,.86*uG,0.) + azimuth*(.35*fh+.81*vec3(-fh.z,0.,fh.x)+vec3(0.,.48,0.)));
     vec3 tangent = vec3(0.,1.,0.) - re*re.y;
     float limb = mix(1.,smoothstep(-.18,.36,dot(tangent,daylight)/max(.0001,length(tangent))),uG);
     float by = (1. + a) * re.y, rh = (1. + a) * length(re.xz), disc = 1. - rh * rh, tHit = disc > 0. && re.y < 0. ? -by - sqrt(disc) : -1.;

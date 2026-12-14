@@ -126,11 +126,11 @@ export function lunarPass(scene,albedo,terrain) {
   return {mesh,frame(seconds) {
     mesh.visible = seconds>76.6 && seconds<88.1;
     if (!mesh.visible) return;
-    const approach = smooth((seconds-76.6)/3.98), lift = smooth((seconds-82.1)/1.84);
+    const approach = smooth((seconds-76.6)/4.72), lift = smooth((seconds-82.1)/1.84);
     const rise = smooth((seconds-83.5)/2.7), leave = smooth((seconds-86.3)/1.8);
     const h = .48 + 49*(1-approach)**3 + 1.24*lift + .4*rise + 132*leave**3;
     const clearance = .123*smooth((seconds-79.2)/1.45)*(1-smooth((seconds-82.4)/1.18));
-    const pitch = clearance-.29*smooth((seconds-77.7)/2.15)+.34*smooth((seconds-80.6)/2.6)-.059*rise+.35*leave;
+    const pitch = clearance-.29*smooth((seconds-77.56)/2.85)+.34*smooth((seconds-80.6)/2.6)-.059*rise+.35*leave;
     flight.set(.53*Math.sin(seconds*1.04+1.5),(seconds-83.62)*1.64,h,pitch);
   }};
 }
