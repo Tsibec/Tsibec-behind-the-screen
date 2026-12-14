@@ -860,13 +860,7 @@ void main(){
     float press=exp(-15.*abs(uKnuckle));
     float dent=(1.-smoothstep(.056,.285,uKnuckle))*smoothstep(-.04,.023,uKnuckle);
     float indent=length(q*vec2(1.,.84));
-    // A grazing reflection runs off the glass, catching the edges
-    // of the screen as it flexes. No crack until the viewer answers.
-    vec2 edge=min(vUv,1.-vUv)*asp;
-    float rim=min(edge.x,edge.y);
-    float reflected=.23*dent*exp(-rim*83.)*(.53+.47*cos(11.*q.y+q.x));
-    col+=vec3(.41,.73,.89)*(reflected+.044*dent*exp(-7.*indent));
-    col+=dent*vec3(.47,.34,.21)*exp(-abs(indent-.018)*307.);
+    col+=dent*vec3(.53,.33,.19)*exp(-abs(indent-.021)*303.);
     float echo=max(0.,stress)*smoothstep(.16,.37,abs(q.x)+.5*abs(q.y));
     col+=vec3(1.,.63,.34)*(.057*echo+1.47*press*exp(-57.*length(q)));
     vec2 xy=abs(q)-vec2(.005,.009)*(1.+.68*press);

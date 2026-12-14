@@ -620,19 +620,24 @@ void main(){
     float seed=fract(float(gl_VertexID)*.61803399);
     float delay=(1.-j)*.098+seed*.139;
     float gather=smoothstep(delay,.43+delay,age);
-    float meet=smoothstep(1.09+delay*.58+.19*seed*seed,1.875,age);
+    float trail=seed*seed;
+    float meet=smoothstep(1.18+delay*.53+.18*trail,1.875,age);
     vec3 heart=(modelViewMatrix*vec4(uRecall.xyz,1.)).xyz;
     float height=-2.*heart.z/projectionMatrix[1][1];
     // The three streams skim the projected rim on different arcs.
     // Their trailing sparks only catch the leaders at the pane.
-    float trail=seed*seed;
     float fly=age-delay-.35*trail;
     float angle=-.03+1.24*j+1.43*(fly-.81)+.06*aHome.x;
     float radius=.162-.058*smoothstep(.14,1.18,fly)+.003*aHome.y;
     vec2 orbit=radius*vec2(sin(angle),cos(angle)) - vec2(0.,.073);
     orbit.y+=.037*sin(2.2*angle+.4);
+    // Roll the strands into three close knots before they accelerate
+    // towards a single point on the inner face of the pane.
+    vec2 knot=vec2(j*.078+.013*sin(fly*6.+j),.017-.055*abs(j));
+    knot+=.0031*aHome.xy+.015*vec2(trail,-trail);
+    orbit=mix(orbit,knot,smoothstep(.49,1.38,fly)*.89);
     vec2 p=orbit*(1.-meet);
-    p+=vec2(-orbit.y,orbit.x)*meet*(1.-meet)*2.65;
+    p+=vec2(-orbit.y,orbit.x)*meet*(1.-meet)*2.05;
     float z=.35*sin(angle)*sin(angle)-.19+.08*seed;
     vec3 target=heart+height*vec3(p,z*(1.-meet));
     mv.xyz=mix(mv.xyz,target,gather);
