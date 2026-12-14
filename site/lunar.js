@@ -109,7 +109,8 @@ void main(){
   vec3 fines = texture2D(uLunar,mapUV(p*139.6+q*.7+17.)).rgb;
   vec3 rock = albedo*albedo*(.42+flecks*.65+fines*.33);
   float limb = light/max(.06,light+max(0.,dot(eye,N)));
-  gl_FragColor = vec4(rock*(vec3(.003,.004,.006)+vec3(.93,.94,.95)*shadow*(.67*light+.58*limb)),1.);
+  // Zero transmission to the sparks behind the ridge.
+  gl_FragColor = vec4(rock*(vec3(.003,.004,.006)+vec3(.93,.94,.95)*shadow*(.67*light+.58*limb)),0.);
 }`;
 
 const smooth = x => x<=0 ? 0 : x>=1 ? 1 : x*x*(3-2*x);
@@ -127,7 +128,7 @@ export function lunarPass(scene,albedo,terrain) {
     mesh.visible = seconds>76.6 && seconds<88.1;
     if (!mesh.visible) return;
     const approach = smooth((seconds-76.6)/4.72), lift = smooth((seconds-82.1)/1.84);
-    const rise = smooth((seconds-83.5)/2.7), leave = smooth((seconds-86.3)/1.8);
+    const rise = smooth((seconds-83.5)/2.7), leave = smooth((seconds-85.12)/2.98);
     const h = .48 + 49*(1-approach)**3 + 1.24*lift + .4*rise + 132*leave**3;
     const clearance = .123*smooth((seconds-79.2)/1.45)*(1-smooth((seconds-82.4)/1.18));
     const pitch = clearance-.29*smooth((seconds-77.56)/2.85)+.34*smooth((seconds-80.6)/2.6)-.059*rise+.35*leave;
