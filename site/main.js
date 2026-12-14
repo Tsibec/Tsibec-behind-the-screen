@@ -501,7 +501,8 @@ void main(){
     vec2 suv = gl_FragCoord.xy / uRes;
     float grazing = 1.-clamp(dot(Ng,V),0.,1.);
     vec2 o = (mat3(viewMatrix)*Ng).xy * (vEF.y>1.5 ? .017 : .007+.024*grazing+.024*ff+.019*bevel);
-    float dispersion = .012+.044*bevel;
+    // Air-to-glass dispersion is greatly reduced once submerged.
+    float dispersion = .004+.016*bevel;
     vec3 tr = vec3(texture2D(uRefr,suv-o*(1.-dispersion)).r,texture2D(uRefr,suv-o).g,texture2D(uRefr,suv-o*(1.+dispersion)).b);
     float rimB = bevel * smoothstep(.06,.95,Rg.y) * (.18+1.35*chip);
     float rimD = vEF.y<1.5 ? .4*smoothstep(.75,1.5,e)*(1.-smoothstep(1.5,4.,e)) : 0.;
@@ -518,8 +519,8 @@ void main(){
     else {
       // Smoked glass (shards are the dark screen they came from, fish a lighter smoke) keeps contrast against the water;
       // reflections flash when a face turns to the sun
-      float Fr = mix(Fg, .1 + .9 * Fg, ff);
-      vec3 tint = mix(vec3(.62, .77, .79), vec3(.32, .47, .52), ff);
+      float Fr = mix(.006+.994*pow(grazing,5.), .07 + .93*Fg, ff);
+      vec3 tint = mix(vec3(.71, .83, .84), vec3(.32, .47, .52), ff);
       // A piece passing right by the lens (radius past ~40 px) once the school has formed (from ~5 s; uCk.x is story time)
       // clears toward lit glass, so it reads as water bending the school behind it instead of a dark slab
       float bigP = smoothstep(40., 110., 1. / max(pxW(vEF.x), 1e-5)) * max(ff, smoothstep(4.9, 5.3, uCk.x)) * .46;
@@ -530,8 +531,8 @@ void main(){
       float spine = exp(-abs(vLoc.y-.08*sin(vLoc.x*5.))*7.);
       float sweep = exp(-abs(vLoc.x+1.8*vFish-.86)*3.);
       g += (up+Lc)*vFx.y*(rimB*(.38+2.6*rg*rg)
-        +smoothstep(.0,.31,vFish)*(.36+1.42*spine)*(.17+1.6*sweep));
-      g += bigP * (up * .8 + tr * .35 + envg * .25);
+        +smoothstep(.0,.31,vFish)*(.09+1.1*spine)*(.16+1.34*sweep));
+      g += bigP * (up * .53 + tr * .22 + envg * .16);
     }
     // The sun only flares when a face or a chipped edge turns into it.
     float bk = uBeamP.w > 0. ? beamIn(vW) : 0.;
@@ -546,7 +547,7 @@ void main(){
     // Light catching the glass as it sinks (whole face flashes; vFx.z is only a seam in the cast)
     // On fish (the new school's first flash at ~5.45 and its turning flash at ~7.2) the flash is a mirror catching the surface light facet by facet: a flat wash of
     // the same colour over the whole body turned the school into pale paper cut-outs
-    float fv = mix(1., .45 + 1.5 * pow(clamp(Rg.y * .5 + .5, 0., 1.), 5.) * (.6 + .8 * hash(floor(vLoc * vec2(3.2, 3.4)))), ff);
+    float fv = mix(.15+.91*pow(max(0.,Rg.y),3.)*(.48+.84*chip), .45 + 1.5 * pow(clamp(Rg.y * .5 + .5, 0., 1.), 5.) * (.6 + .8 * hash(floor(vLoc * vec2(3.2, 3.4)))), ff);
     g += vFx.z * (up * 1.5 + Lc * .9) * (vEF.y < 1.5 ? 1. : .4) * fv;
     // Right after the burst, shards near the screen plane still read as the dark screen with its text; they turn to glass as they sink away
     // Once the pane has burst (uCk.y fades out over .55–.95) the cut edges are glass right away: a matte grey side made the fresh
@@ -633,8 +634,8 @@ void main(){
 }`;
 // Post pass: shockwave refraction ring + liquid gold (normal from density gradient, scene reflection, specular toward ✻, residual heat glow)
 const COMP_FS = `
-// Alpha encodes bubble thickness on the dive (+1), travel on the flyby (-1).
-uniform float uYs, uSeaT, uWet, uFilm, uOptics;
+// Alpha encodes bubble refraction on the dive (+1), travel on the flyby (-1).
+uniform float uYs, uSeaT, uWet, uFilm, uOptics, uCapture, uShutter;
 uniform vec2 uLens;
 uniform mat4 uCamMat;
 uniform sampler2D uNoise;
@@ -651,24 +652,66 @@ void main(){
   float dl = length(dv) + 1e-5, k = (dl - uShock.x) / uShock.y;
   float ring = exp(-k * k) * uShock.z;
   vec2 uv = vUv - dv / dl * ring * .028 / asp;
-  float blur = 0.;
+  float blur = 0., edgeWater = 0.;
+  vec2 filmRay = vec2(0.);
   if (uFilm > 0.) {
     float height = lensDrainDl(uv*2.-1.);
-    float lip = exp(-abs(height)*1.36);
+    float lip = exp(-abs(height)*1.05);
+    float wetEdge = exp(-abs(height+.58)*.56);
     float slope = clamp(dFdx(height) / max(.001,dFdy(height)), -1., 1.);
     float wav = texture2D(uNoise, uv*vec2(1.2,.2)+uSeaT*.042).g;
-    uv += vec2(-slope,1.)/asp * lip * (.015+.024*wav)*tanh(height*3.)*uFilm;
-    blur = (.001+.008*lip)*exp(-abs(height)*.36)*uFilm;
+    // Rivulets drag a little image down the back of the meniscus.
+    vec2 film = texture2D(uNoise,uv*vec2(.39,.072)+vec2(0.,.14*uLensAge)).ag-.5;
+    vec2 bend = vec2(-slope,1.)*lip*(.007+.012*wav)*tanh(height*1.51);
+    uv += (bend + wetEdge*film*vec2(.016,.034))/asp*uFilm;
+    // The convex film images the sky upside-down just below the lip.
+    // Wind breaks the reflection where the film is thinnest.
+    vec2 normal = normalize(vec2(slope,1.));
+    float depth = height+.47*film.y;
+    edgeWater = uFilm*exp(-abs(depth+.57)*1.04)*(.48+.51*wav);
+    filmRay = (normal*(.038-.032*depth)+film*.045)/asp;
+    blur = (.001+.003*lip)*exp(-abs(height)*.36)*uFilm;
+  }
+  // Spray sticks to the housing after the waterline falls away.
+  // The heavy beads run first. Out-of-focus rims bend the image
+  // across each bead and pick up small pieces of the sun's reflection.
+  float glint = 0.;
+  if (uLensAge>.49 && uLensAge<1.85 && uCapture>0.) {
+    vec2 q = (vUv-.5)*asp;
+    for (int i=0; i<9; i++) {
+      float j = float(i)+1.;
+      vec3 seed = fract(vec3(j*.72313,j*.3191,j*.517)*j);
+      float age = uLensAge-.54-.24*seed.x;
+      float roll = max(0.,age-.13-.33*seed.y);
+      float radius = .0041+.013*seed.z*seed.z;
+      vec2 point = vec2((seed.x-.5)*.91*asp.x,(seed.y-.62)*.65);
+      point.y -= roll*roll*(.19+.72*seed.z);
+      point.x += .003*sin(7.*age+16.*seed.z);
+      vec2 d = q-point;
+      d.y *= 1.-.33*smoothstep(.0,.44,roll);
+      vec2 n = d/radius;
+      float life = smoothstep(.0,.12,age)*(1.-smoothstep(.22,.57,roll));
+      float cap = life*(1.-smoothstep(.47,1.41,length(n)));
+      uv -= 1.74*cap*d/asp;
+      blur += cap*.006;
+      glint += cap*.12*exp(-6.*dot(n+vec2(.18,.59),n+vec2(.18,.59)));
+    }
   }
   vec4 frame = texture2D(tDiffuse,uv);
-  vec3 col = frame.rgb + lin(vec3(1., .8, .6)) * ring * ring * .3;
+  vec3 col = frame.rgb + vec3(1.,.71,.42)*glint + lin(vec3(1., .8, .6)) * ring * ring * .3;
+  if (edgeWater>.01) {
+    vec3 reflection = texture2D(tDiffuse,uv+filmRay).rgb;
+    col = mix(col,reflection*vec3(.67,.82,.85),edgeWater);
+  }
   if (uOptics > 0.) {
     blur += max(0.,frame.a-1.)*.006;
-    float h = max(0.,1.-frame.a);
-    vec2 grad = vec2(dFdx(h),dFdy(h));
-    if (h>.001) {
-      vec2 bend = grad/max(length(grad),.045)*min(.015,.31*length(grad))*smoothstep(0.,.21,h);
-      col = mix(col, texture2D(tDiffuse,uv+bend/asp).rgb,.93*smoothstep(0.,.28,h))*(1.-.25*h);
+    if (frame.a<.98) {
+      float code = floor(frame.a*1024.+.5);
+      float angle = mod(code,64.)*.09817477;
+      vec2 bend = vec2(cos(angle),-sin(angle))*floor(code/64.)*.0016;
+      vec3 through = texture2D(tDiffuse,uv+bend/asp).rgb;
+      col = mix(col,through,.68)*(1.-.22*smoothstep(.0,.014,length(bend)));
+      blur += .00089;
     }
   }
   // During the flyby the alpha channel holds quantized speed and heading.
@@ -720,9 +763,25 @@ void main(){
       float a = atan(d.y, d.x), x = (a + 3.14159265) / 6.2831853 * 96.;
       float i = floor(x), f = fract(x), h0 = fract(sin(mod(i, 96.) * 78.233) * 43758.5), h1 = fract(sin(mod(i + 1., 96.) * 78.233) * 43758.5);
       float streak = mix(h0, h1, f * f * (3. - 2. * f));
-      bm = mix(1., (.3 + 1.6 * pow(.5 - .5 * cos(8. * (a - uBeamA)), 3.)) * (.6 + .8 * streak), uBeamK);
+      bm = mix(1., (.54 + .91 * pow(.5 - .5 * cos(8. * (a - uBeamA)), 2.)) * (.49 + .98 * streak), uBeamK);
     }
-    col += texture2D(uRays, vUv).rgb * uRaysK * bm * .64;
+    col += texture2D(uRays, vUv).rgb * uRaysK * bm * .50;
+  }
+  // Keep the colour ratios of bright surfaces as they approach
+  // saturation. The emissive core still feeds the optical bloom pass.
+  if (uCapture > 0.) {
+    vec2 radial = (vUv-.5)*asp;
+    float radius = dot(radial,radial)/(1.+asp.x*asp.x);
+    float lum = max(0.,dot(col,vec3(.2126,.7152,.0722)));
+    vec3 exposed = mix(vec3(lum),col,.89+.09*smoothstep(.03,.37,lum));
+    float white = max(0.,lum-.54);
+    exposed *= (1.-.62*radius)*(1.-.26*white/(.45+white));
+    exposed *= mix(.91,1.09,smoothstep(0.,.37,lum));
+    // Sensor shot noise follows the square root of the irradiance.
+    vec2 pixel = gl_FragCoord.xy + vec2(13.,37.)*uShutter;
+    float noise = fract(52.9829189*fract(dot(pixel,vec2(.06711056,.00583715))))-.5;
+    exposed += .018*noise*sqrt(min(lum,1.));
+    col = mix(col,max(exposed,vec3(0.)),uCapture);
   }
   gl_FragColor = vec4(col, 1.);
 }`;
@@ -809,11 +868,11 @@ const PACE_E = .1, pace2 = t => PACE2.reduce((r, [a, b, k]) => r - (1 - k) * smo
 // Pacing: story-time stretches played slower in real time so fast beats can be seen (all cue times stay in story time).
 // Rows are [start, end, rate]; the rate eases in over .16 s centred on start and back out over .16 s centred on end.
 // Give the fold, the turn past the camera and the first spread of
-// the wings time to read. Let the cut through the clouds keep its pace.
+// the wings time to read. Let the mist clear before the flock banks into formation.
 const PACE = [
   [2, 2.5, .5], [4.5, 5.42, .4], [5.42, 6.2, .48], [7.0, 7.4, .7],
-  [9.6, 10.05, .4], [10.05, 10.43, .32], [10.5, 11.38, .57],
-  [11.38, 11.86, .36], [11.86, 12.1, .6],
+  [9.6, 10.05, .4], [10.05, 10.43, .32], [10.47, 10.96, .39], [10.96, 11.38, .56],
+  [11.38, 11.86, .36], [11.86, 12.1, .6], [13.2, 13.64, .52],
 ];
 const PACE_R = .16;
 const paceAt = t => { let k = 1; for (const [a, b, r] of PACE) k *= 1 - (1 - r) * smooth01((t - a) / PACE_R + .5) * (1 - smooth01((t - b) / PACE_R + .5)); return k; };
@@ -873,7 +932,8 @@ if (renderer) {
   bgGeo.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
   voidBg = new THREE.Mesh(bgGeo, bgMat); voidBg.frustumCulled = false; voidBg.renderOrder = -10; scene.add(voidBg);
   sea = createSea(renderer, scene, W, H, RS); sea.on = false;
-  for (const name of ['uYs','uSeaT','uWet','uNoise','uCamMat','uLens']) comp.uniforms[name] = sea.U[name];
+  for (const name of ['uYs','uSeaT','uWet','uLensAge','uNoise','uCamMat','uLens']) comp.uniforms[name] = sea.U[name];
+  comp.uniforms.uCapture = { value: 0 }; comp.uniforms.uShutter = { value: 0 };
   comp.uniforms.uFilm = { value: 0 }; comp.uniforms.uOptics = { value: 0 };
   sky = createSky(renderer, sea.U, W, H, RS);
   space = createSpace(scene, W, RS);
@@ -1403,26 +1463,32 @@ function planSkim(rng) {
     cand.push({ s, i, r, h: basePos(s, 10.92, skA)[1] });
   });
   cand.sort((x, y) => y.h - x.h);
-  const [, , rgt] = cam(11.6);
+  const [origin, , rgt] = cam(11.6);
   cand.forEach(({ s, i, r }, n) => {
     const [r1, r2, r3, r4, r5, r6, r7, r8] = r;
     const t0 = SKIM[0] + .3 * n / Math.max(1, cand.length - 1) + .03 * r7;
     const b0 = basePos(s, t0, skA), b0n = basePos(s, t0 + .02, skB), v0 = b0n.map((v, c) => (v - b0[c]) / .02);
     const b1 = basePos(s, SKIM[1], skA), b1p = basePos(s, SKIM[1] - .02, skB);
-    const side = r1 < .5 ? -1 : 1;
+    // Neighbours peel toward their own side of the column. Only a few
+    // pass within a wingspan; the rest roll away along deeper arcs.
+    const side = (b0[0]-origin[0])*rgt[0]+(b0[2]-origin[2])*rgt[2]+(r1-.5)*190 < 0 ? -1 : 1;
+    // A few birds sweep close. The rest follow deeper lanes behind
+    // them, with the outer group turning farther downwind.
+    const depth = Math.sqrt(r3), outer = smooth01((depth-.12)/.82);
+    const reach = side < 0 ? .92 : 1.09;
     // Out over the side of the column and over the top of its arc
     const tc = t0 + .14, [, , rc] = cam(tc), ko = side * (45 + 80 * r8);
     const pc = [b0[0] + v0[0] * .1 + rc[0] * ko, b0[1] + v0[1] * .1 + 35 + 45 * r5, b0[2] + v0[2] * .1 + rc[2] * ko];
-    const ta = t0 + .3 + .12 * r2, [ca, fa, ra] = cam(ta), da = 420 + 620 * r3, la = side * (40 + 340 * r4);
+    const ta = t0 + .3 + .12 * r2, [ca, fa, ra] = cam(ta), da = 400 + 775 * depth, la = side * (23 + (247 + 230*outer)*r4) * reach;
     const pa = [ca[0] + fa[0] * da + ra[0] * la, Math.max(YS + 50, ca[1] - 110 + 150 * r5), ca[2] + fa[2] * da + ra[2] * la];
-    const tb = Math.max(11.56 + .2 * r6, ta + .24), [cb, fb, rb] = cam(tb), db = 70 + 120 * r3, lb = side * (70 + 210 * r4);
-    const pb = [cb[0] + fb[0] * db + rb[0] * lb, cb[1] + 50 + 190 * r5 * r5, cb[2] + fb[2] * db + rb[2] * lb];
+    const tb = Math.max(11.49 + .21*r6 + .13*outer, ta + .20), [cb, fb, rb] = cam(tb), db = 176 + 917*depth + 3.1*Math.max(0,s.hl-26) - (s.lead ? 136 : 0), lb = side * (61 + 79*outer + (285 + 482*outer)*r4) * reach;
+    const pb = [cb[0] + fb[0] * db + rb[0] * lb, cb[1] + 32 + (170 + 217*outer) * r5 * r5 + 46*Math.sin(5*r4+side), cb[2] + fb[2] * db + rb[2] * lb];
     const ts = [t0, tc, ta, tb, SKIM[1]], ps = [b0, pc, pa, pb, b1];
     const ms = [v0, null, null, null, b1.map((v, c) => (v - b1p[c]) / .02)];
     for (let j = 1; j < 4; j++) ms[j] = [0, 1, 2].map(c => (ps[j + 1][c] - ps[j - 1][c]) / (ts[j + 1] - ts[j - 1]));
     // Wobble (lateral, vertical), its speed and phase; where the bird sits across the flock for the regrouping wave
     const wa = 12 + 26 * r7, ww = 6 + 5 * r8, wp = 6.28 * r6, lat = b1[0] * rgt[0] + b1[2] * rgt[2];
-    skimmers.push({ i, ts, ps, ms, wa, ww, wp, lat, rgt, tb });
+    skimmers.push({ i, ts, ps, ms, wa, ww, wp, lat, rgt, tb, flare: .22+.63*r8, side });
   });
 }
 function skimAt(k, t, out) {
@@ -1446,7 +1512,7 @@ function bankQ(Pm, P, Pq, dt, bird, pitch = 0) {
   const v = [Pq[0] - P[0], Pq[1] - P[1], Pq[2] - P[2]], f = nrm3(v);
   const ac = [0, 1, 2].map(c => (Pq[c] - 2 * P[c] + Pm[c]) / (dt * dt)), ad = ac[0] * f[0] + ac[1] * f[1] + ac[2] * f[2];
   let al = [ac[0] - f[0] * ad, ac[1] - f[1] * ad, ac[2] - f[2] * ad];
-  const G = 1600, m = Math.hypot(al[0], al[1], al[2]), lim = G * 1.2;
+  const G = 2450, m = Math.hypot(al[0], al[1], al[2]), lim = G * .89;
   if (m > lim) al = al.map(x => x * lim / m);
   const U = [al[0], G + al[1], al[2]];
   if (pitch > 0) {
@@ -1464,33 +1530,31 @@ function bankQ(Pm, P, Pq, dt, bird, pitch = 0) {
 function facePass(t) {
   const w = smooth01((t - 5.84) / .06) * (1 - smooth01((t - 6.12) / .2)), wn = smooth01((t - 8.66) / .08) * (1 - smooth01((t - 9.35) / .2))
     + smooth01((t - 6.18) / .1) * (1 - smooth01((t - 6.6) / .15)) + smooth01((t - 7.25) / .1) * (1 - smooth01((t - 7.75) / .15));
-  // The lead fish, as it comes out of the ring (7.85–8.9) and heads up, turned edge-on to the lens (a thin sliver nobody reads as the
-  // hero): it turns its flank to the camera for that stretch, its heading kept
-  const wl = smooth01((t - 7.85) / .15) * (1 - smooth01((t - 8.85) / .2));
-  if (w <= 0 && wn <= 0 && wl <= 0) return;
+  if (w <= 0 && wn <= 0) return;
   const a = stateArr, [cp, cl] = seaCam(t, orbitPose(ST.DIVE)), cf = nrm3([cl[0] - cp[0], cl[1] - cp[1], cl[2] - cp[2]]);
   shards.forEach((s, i) => {
-    if ((s.lead && wl <= 0) || a[i * 4 + 3] < .5 || a[(3 * N + i) * 4 + 3] > .01) return;
+    if (s.lead || a[i * 4 + 3] < .5 || a[(3 * N + i) * 4 + 3] > .01) return;
     const P = [a[i * 4], a[i * 4 + 1], a[i * 4 + 2]], D = [cp[0] - P[0], cp[1] - P[1], cp[2] - P[2]], dl = Math.hypot(...D), V = D.map(c => c / dl);
     // An approaching fish banks away from the camera housing. Move the
     // whole animal, including its fins, outside the near-plane footprint.
     const depth = -D[0]*cf[0] - D[1]*cf[1] - D[2]*cf[2];
-    const clearance = 20 + s.hl * 2.35;
+    const clearance = 28 + s.hl * (2.7+.82*Math.sin(s.sw));
     if (Math.abs(depth) < clearance*2.4 && dl < clearance*3) {
       const rx = -D[0]-cf[0]*depth, ry = -D[1]-cf[1]*depth, rz = -D[2]-cf[2]*depth;
       const offset = Math.max(.001, Math.hypot(rx,ry,rz));
       const push = (1-smooth01((Math.abs(depth)/clearance-.55)/1.85))
         * Math.max(0,clearance*1.45-offset)**2 / (clearance*1.45*offset);
-      a[i*4] += rx*push; a[i*4+1] += ry*push; a[i*4+2] += rz*push;
+      const ease = Math.max(w,wn);
+      a[i*4] += rx*push*ease; a[i*4+1] += ry*push*ease; a[i*4+2] += rz*push*ease;
     }
     const o = (N + i) * 4, [x, y, z, q3] = [a[o], a[o + 1], a[o + 2], a[o + 3]];
     const X = [1 - 2 * (y * y + z * z), 2 * (x * y + q3 * z), 2 * (x * z - q3 * y)], Yc = [2 * (x * y - q3 * z), 1 - 2 * (x * x + z * z), 2 * (y * z + q3 * x)];
     const n = [2 * (x * z + q3 * y), 2 * (y * z - q3 * x), 1 - 2 * (x * x + y * y)], nv = Math.abs(n[0] * V[0] + n[1] * V[1] + n[2] * V[2]);
-    const k = s.lead ? .8 * wl * smooth01((.9 - nv) / .4) : .7 * Math.max(w, wn * smooth01((s.hl * a[(3 * N + i) * 4] / dl * 1000 - 50) / 50)) * smooth01((.8 - nv) / .4);
+    const k = (.32+.19*Math.cos(s.bs)) * Math.max(w, wn * smooth01((s.hl * a[(3 * N + i) * 4] / dl * 1000 - 50) / 50)) * smooth01((.8 - nv) / .4);
     if (k <= 0) return;
     // Outward from the middle of the frame steadies the heading of a fish coming straight at the lens
     const r = [-D[0], -D[1], -D[2]], rc = r[0] * cf[0] + r[1] * cf[1] + r[2] * cf[2], R = [r[0] - cf[0] * rc, r[1] - cf[1] * rc, r[2] - cf[2] * rc], rl = Math.hypot(...R) + 1e-3;
-    const xv = X[0] * V[0] + X[1] * V[1] + X[2] * V[2], F = [0, 1, 2].map(c => X[c] - V[c] * xv + (s.lead ? 0 : .3 * R[c] / rl));
+    const xv = X[0] * V[0] + X[1] * V[1] + X[2] * V[2], F = [0, 1, 2].map(c => X[c] - V[c] * xv + .3 * R[c] / rl);
     const fv = F[0] * V[0] + F[1] * V[1] + F[2] * V[2], Fp = nrm3(F.map((c, j) => c - V[j] * fv));
     let Y = [V[1] * Fp[2] - V[2] * Fp[1], V[2] * Fp[0] - V[0] * Fp[2], V[0] * Fp[1] - V[1] * Fp[0]];
     if (Y[0] * Yc[0] + Y[1] * Yc[1] + Y[2] * Yc[2] < 0) Y = Y.map(c => -c);
@@ -1501,10 +1565,7 @@ function facePass(t) {
 function skimPass(t) {
   if (t <= SKIM[0] || t >= SKIM[1]) return;
   const a = stateArr;
-  // 11.15–12.1 the birds rush the lens head-on, then pull up over it and climb away almost straight along the line of sight, and the nose-up flare only
-  // lines them up with it more, so about half of the near ones were edge-on blades (a thorny tangle across the top of the frame,
-  // worst on a wide screen). Part of the way, each turns its wings to face the camera, nose along its motion on screen
-  const cp = seaCam(t, null)[0], rk = (.35 + .35 * smooth01((t - 11.42) / .18)) * smooth01((t - 11.12) / .15) * (1 - smooth01((t - 11.95) / .2));
+  const cp = seaCam(t, null)[0];
   for (const k of skimmers) {
     if (t <= k.ts[0]) continue;
     const wq = smooth01((t - k.ts[0]) / .12) * (1 - smooth01((t - SKIM[1] + .25) / .25));
@@ -1512,10 +1573,11 @@ function skimPass(t) {
     let o = k.i * 4; a[o] = skP[0]; a[o + 1] = skP[1]; a[o + 2] = skP[2];
     if (wq > 0) {
       o = (N + k.i) * 4;
-      // From 11.6 nearly every skimmer flies straight along the line of sight (at the lens, then away back up into the flock) with the
-      // lens a few degrees off its wing plane, so all ~300 read as edge-on sticks, a heap of brown splinters over the sun. They flare
-      // nose-up as they pull up and brake into the flock, which turns their spread wings toward the lens
-      const fl = (.32 + .3 * smooth01((t - 11.6) / .18)) * smooth01((t - 11.28) / .15) * (1 - smooth01((t - 12.12) / .2));
+      // The closer a bird comes to its own pull-up, the more it
+      // flares. Gliders keep their bank and show a thinner silhouette.
+      const approach = smooth01((t-k.tb+.36)/.23)*(1-smooth01((t-k.tb-.09)/.25));
+      const fl = (.035+.47*k.flare*k.flare)*approach;
+      const rk = (.09+.51*k.flare)*approach;
       const q0 = [a[o], a[o + 1], a[o + 2], a[o + 3]];
       let qf = bankQ(skM, skP, skQ, .02, a[(3 * N + k.i) * 4 + 3], fl);
       if (rk > 0) {
@@ -1524,8 +1586,15 @@ function skimPass(t) {
         const fv = f[0] * V[0] + f[1] * V[1] + f[2] * V[2], uv = V[1], F = [0, 1, 2].map(c => f[c] - V[c] * fv + .35 * ((c == 1 ? 1 : 0) - V[c] * uv));
         // Keep the side of the bird that faced the lens (belly or back) facing it
         const [x, y, z, w] = qf, n = [2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)], sg = n[0] * V[0] + n[1] * V[1] + n[2] * V[2] < 0 ? -1 : 1;
-        qf = qSlerp(qf, headQ(F, V.map(c => c * sg), 1), rk);
+        const visible = Math.abs(n[0]*V[0]+n[1]*V[1]+n[2]*V[2]);
+        qf = qSlerp(qf, headQ(F, V.map(c => c * sg), 1), rk*smooth01(visible/.29));
       }
+      // Roll into the turn before pulling up. Birds peel away at
+      // different times according to their own approach to the lens.
+      const roll = .94*k.side*approach*Math.sin(k.wp+4.7*(t-k.tb));
+      const c = Math.cos(roll*.5), s = Math.sin(roll*.5);
+      const [x,y,z,h] = qf;
+      qf = [c*x+s*h,c*y+s*z,c*z-s*y,c*h-s*x];
       const q = qSlerp(q0, qf, wq); a[o] = q[0]; a[o + 1] = q[1]; a[o + 2] = q[2]; a[o + 3] = q[3];
       // Store the displacement over a short exposure in the unused
       // texture, crack and fog channels. Both endpoints are analytic.
@@ -1537,7 +1606,11 @@ function skimPass(t) {
       const f = (4*N+k.i)*4+2;
       const brake = smooth01((t-k.tb+.19)/.16)*(1-smooth01((t-k.tb-.04)/.24));
       const effort = smooth01((k.wa-16)/18);
-      a[f] += wq*brake*(.08+effort*.96-a[f]);
+      a[f] += wq*brake*(.12+effort*.86-a[f]);
+      // Asymmetric wrist flexion in the turn. The fish uses this
+      // channel for its tail beat before the wings open.
+      const bank = k.side*approach*(.18+.71*k.flare);
+      a[f-2] += wq*(bank-a[f-2]);
     }
   }
 }
@@ -1617,9 +1690,9 @@ function planGust(rng) {
       // swings round to cross at tA, at staggered depths, gone off the side 0.3 s later, then swims round back into the school
       // It crossed the frame half folded (a crumpled slab at 5.5): these eight finish their fold in half the time
       r.s.gq = 1;
-      const side = n % 2 ? 1 : -1, tA = 5.52 + .28 * n / 7 + .038 * (h2-.5), [cA, fA, rA, uA] = camAt(tA), [cB, fB, rB] = camAt(tA + .3);
-      const pA = [0, 1, 2].map(k => cA[k] + fA[k] * (190 + 105 * a + 54 * (n % 2)) - rA[k] * side * (10 + 30 * b) + uA[k] * (-42 + 84 * c + 31 * side));
-      const pB = [0, 1, 2].map(k => cB[k] + fB[k] * (120 + 60 * d) + rB[k] * side * (230 + 80 * e));
+      const side = n % 3 ? 1 : -1, tA = 5.52 + .30 * n / 7 + .038 * (h2-.5), [cA, fA, rA, uA] = camAt(tA), [cB, fB, rB] = camAt(tA + .3);
+      const pA = [0, 1, 2].map(k => cA[k] + fA[k] * (237 + 217 * a + 91 * (n % 2)) - rA[k] * side * (10 + 30 * b) + uA[k] * (32*(n-3.5) + 38*(c-.5)));
+      const pB = [0, 1, 2].map(k => cB[k] + fB[k] * (169 + 104 * d) + rB[k] * side * (230 + 80 * e));
       g.near = hermPath([t0, tA, tA + .3, t1], [r.p0, pA, pB, r.p1], r.v0, r.v1);
       g.near.ms[1] = [0, 1, 2].map(k => rA[k] * side * (375 + 285 * d) - fA[k] * (92 + 135 * c) + uA[k] * (h1-.5) * 210);
     } else {
@@ -1627,12 +1700,12 @@ function planGust(rng) {
       g.release = 5.69 + .48*g.lag + .058*h2;
       g.duration = .49 + .11*h1; g.tw = Math.max(0, g.lag - .05 + .03 * (h2 - .5));
       g.rel = [0, 1, 2].map(k => r.p0[k] - S0[k]);
-      const th = TAU * b, ph = Math.acos(2 * c - 1), rr = 22 + 89 * Math.sqrt(d);
+      const th = TAU * b, ph = Math.acos(2 * c - 1), rr = 53 + 146 * Math.sqrt(d);
       // Aim into the same quadrant as the eventual orbit. Close
       // neighbours take parallel routes instead of crossing the centre.
       g.tight = [rr*Math.sin(ph)*Math.cos(th),rr*Math.sin(ph)*Math.sin(th)*.7,rr*Math.cos(ph)];
       g.exit = r.p1.map((x,i) => x-.17*r.v1[i]);
-      for (let i=0;i<3;i++) g.tight[i] = g.tight[i]*.51 + .27*(g.exit[i]-S2[i]);
+      for (let i=0;i<3;i++) g.tight[i] = g.tight[i]*.83 + .37*(g.exit[i]-S2[i]);
     }
     gust.push(g);
   });
@@ -1685,7 +1758,7 @@ function gustPass(t) {
     gustPos(g, t, base, gA);
     fishAt(g.s, t + .02, gP, gQ); gustPos(g, t + .02, gP, gB);
     a[o] = gA[0]; a[o + 1] = gA[1]; a[o + 2] = gA[2];
-    if (g.near && t>5.5 && a[(3*N+g.i)*4+2] === 1) {
+    if (t>5.5 && a[(3*N+g.i)*4+2] === 1) {
       const motion = (2*N+g.i)*4, exposure = wq*.24;
       a[motion] = (gB[0]-gA[0])*exposure;
       a[motion+1] = (gB[1]-gA[1])*exposure;
@@ -1710,7 +1783,7 @@ function gustPass(t) {
       // stream read as a tangle of glass splinters rather than fish (5.6–6.1). Each rolls toward showing its flank to the lens,
       // the way a school flashes as it turns
       let up = [0, 1, 0];
-      const rk = .64 * smooth01((t - 5.56) / .12);
+      const rk = (.22+.5*g.fa) * smooth01((t - 5.56) / .12);
       if (rk > 0) {
         const X = nrm3(dir), V = nrm3([gA[0] - cp.x, gA[1] - cp.y, gA[2] - cp.z]), xv = X[0] * V[0] + X[1] * V[1] + X[2] * V[2];
         const Vp = [V[0] - X[0] * xv, V[1] - X[1] * xv, V[2] - X[2] * xv], m = Math.hypot(...Vp);
@@ -1901,10 +1974,10 @@ function updateIntro(live) {
   // Glass rain in the light (3.2–4.6): the water round the cluster sinks to deep blue (the window overhead stays bright), one hard shaft
   // drops through the middle at 3.4 and drifts slowly across it, so the panes flash as they cross; all back to before by 4.6
   // The shaft leaves by sliding off the cluster and narrowing, so panes go dark one after another instead of all at once
-  const dk = smooth01((t - 3.2) / .2) * (1 - smooth01((t - 4.35) / .4)), bk = smooth01((t - 3.36) / .05) * (1 - smooth01((t - 4.45) / .3));
+  const dk = smooth01((t - 3.2) / .2) * (1 - smooth01((t - 4.35) / .4)), bk = smooth01((t - 3.31) / .245) * (1 - smooth01((t - 4.45) / .3));
   U.uGlow.value *= 1 - .72 * dk;
   if (bk > 0) {
-    const c = cloudAt(t), dn = smooth01((t - 3.36) / .16), lv = smooth01((t - 4.3) / .45);
+    const c = cloudAt(t), dn = smooth01((t - 3.3) / .26), lv = smooth01((t - 4.3) / .45);
     U.uBeamP.value.set(c[0] - 55 + 110 * smooth01((t - 3.4) / .9) + 230 * lv, c[1] + 520 - 700 * dn, c[2] + 40);
     U.uBeamD.value.set(BEAM_L[0], BEAM_L[1], BEAM_L[2], 46 * (1 - .5 * smooth01((t - 4.35) / .4)));
     sea.castShadows(shards, stateArr, camera.position);
@@ -2488,7 +2561,7 @@ function renderFrame() {
   // God rays: fade in after breaking through the clouds, peak as birds form ✻ in front of the sun, gone once we rise off it into space
   // ...and flare once more as the sun breaks over Earth's limb behind ✻
   const rk = sOn ? (smooth01((tIntro - SK.OUT) / .6) * .12 + smooth01((tIntro - SK.FORM0) / 1.1) * .36 * (1 + .45 * breathG(tIntro))) * (1 - smooth01((tIntro - SK.END) / .4))
-    + .3 * smooth01((tIntro - SPU.SUNUP) / .05) * (1 - smooth01((tIntro - SPU.SUNUP - .08) / .3)) : 0;
+    + .18 * smooth01((tIntro - SPU.SUNUP) / .115) * (1 - smooth01((tIntro - SPU.SUNUP - .08) / .3)) : 0;
   rays.enabled = rk > .001;
   comp.uniforms.uRaysK.value = rk;
   if (rays.enabled) {
@@ -2503,6 +2576,8 @@ function renderFrame() {
   comp.uniforms.uBeamK.value = sOn ? smooth01((tIntro - SK.FORM0) / 1.1) : 0;
   if (comp.enabled) {
     const cu = comp.uniforms;
+    cu.uCapture.value = sOn ? smooth01((tIntro-.52)/.84)*(1-smooth01((tIntro-SPU.FREEZE+.45)/.45)) : 0;
+    cu.uShutter.value = Math.floor(tIntro*48);
     cu.uFilm.value = sOn ? 1 - smooth01((Math.abs(camera.position.y - YS) - 45) / 50) : 0;
     cu.uOptics.value = !sOn ? 0 : tIntro < 5.5 ? 1 :
       (tIntro < GUST[1] || (tIntro > SKIM[0] && tIntro < SKIM[1])) ? -1 : 0;

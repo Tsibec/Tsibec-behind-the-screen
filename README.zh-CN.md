@@ -26,6 +26,10 @@ python3 tools/serve.py
 
 Three.js 场景引擎（`site/main.js`、`site/sea*.js`、`site/flock.js`、`site/sky*.js`、`site/space*.js`、`site/sound.js`、`site/rays.js`、`site/style.css`）不用动。
 
+## 月球表面
+
+月面颜色和地形来自 [NASA 科学可视化工作室](https://svs.gsfc.nasa.gov/4720/) 发布的月球勘测轨道飞行器观测数据（LROC 和 LOLA）。月面的明暗按画面中太阳的方向实时计算。
+
 ## Three.js
 
 `site/vendor/` 里是 Three.js r187（MIT，见 `THREE-LICENSE`）和页面用到的几个附加模块。Three.js 从 r186 起不再发压缩版，所以 `three.module.min.js` 和 `three.core.min.js` 是用 r187 源码、按官方 r185 `utils/build/rollup.config.js` 里的压缩构建步骤（Rollup + `@rollup/plugin-terser`）自己打的。同样的步骤去掉 terser，产出和官方 r187 的 `three.module.js`、`three.core.js` 逐字节相同。

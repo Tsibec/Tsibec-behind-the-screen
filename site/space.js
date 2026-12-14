@@ -49,7 +49,7 @@ const HL = [U.CUT - .15, U.CUT, U.CUT + .13, U.STOP - .02];
 export const holeAt = t => (t < HL[0] || t >= U.STOP ? 0
   : .03 * ss((t - HL[0]) / (HL[1] - HL[0])) + .06 * ss((t - HL[1]) / (HL[2] - HL[1])) + .56 * Math.max(1, Math.hypot(.5 * lay.asp, .5) / .55) * Math.pow(ss((t - HL[2]) / (HL[3] - HL[2])), 1.4));
 // ✻ holds its sky size in front of the camera through the warp and only shrinks to its hover size in the last moments before the stop
-const zoomK = t => ss((t - U.STOP + .24) / .22);
+const zoomK = t => ss((t - U.STOP + .36) / .34);
 // Local "scene time" near the black hole: slows as ✻ falls and halts at FREEZE (disk, stars, and ✻ all stop)
 export const tauAt = t => {
   if (t <= U.FALL0) return t;
@@ -169,11 +169,15 @@ export function spaceCam(t, base, out) {
 // Per-frame star basis: sky ✻ (rising with birds), camera-facing ✻ at distance Z, blend weight wc, and infall progress pf
 const spinAt = t => 1.2 * ss((t - U.WARP0) / (U.STOP - U.WARP0)) + .45 * Math.max(0, tauAt(t) - U.STOP);
 const SO = [0, 0];
-// Glide from the upper-left to the top middle of the shadow: starts as the disk swells in behind ✻ (where its gold got lost against the bright band)
-// and lands just after the fall begins, so it travels over pure black instead of jumping there in a quarter second
-const glideK = t => ss((t - U.APP1 + .45) / .65);
-const slideOff = t => { const m = glideK(t), ko = ss((t - U.STOP + .4) / .4);
-  SO[0] = OX * (1 - m) * ko; SO[1] = (OY + (OYF - OY) * m) * ko; return SO; };
+// Start the glide while the closing iris is still outside the tips. The
+// horizontal travel in a wide frame is longer, so start that turn earlier.
+const glideK = t => ss((t - U.APP0 - .17) / .86);
+function slideOff(t) {
+  const m = glideK(t), ko = ss((t - U.STOP + .4) / .4);
+  SO[0] = OX * (1 - m) * (1 - ss((lay.asp-1)/1.3)*m) * ko;
+  SO[1] = (OY + (OYF - OY) * m - .023*m*(1-ss((t-U.FALL0)/.29))) * ko;
+  return SO;
+}
 export function starFrame(t, base, cam, F) {
   skyCenter(t, va); F.cs[0] = va.x; F.cs[1] = va.y; F.cs[2] = va.z;
   // Recede more slowly than Earth, then stretch back into the warp.
@@ -187,16 +191,18 @@ export function starFrame(t, base, cam, F) {
   const zs = va.distanceTo(vb.set(base.p[0], base.p[1] + riseAt(t), base.p[2])), zl = lay.Zf * zk * lay.tf / tanH;
   // Sky distance is scaled against the warp's FOV flare so the ✻ keeps its screen size while the streaks open up around it
   const zw = zs * Math.tan(base.fov * Math.PI / 360) / tanH;
-  const Z = zw + (zl - zw) * kz;
+  // Keep apparent size and range on separate curves. A linear range
+  // blend loses most of its projected size in the last few frames.
+  const Z = zw * Math.pow(zl / zw, kz);
   va.set(1, 0, 0).applyQuaternion(cam.quat); F.ex[0] = va.x; F.ex[1] = va.y; F.ex[2] = va.z;
   vb.set(0, 1, 0).applyQuaternion(cam.quat); F.ey[0] = vb.x; F.ey[1] = vb.y; F.ey[2] = vb.z;
   vc.set(0, 0, -1).applyQuaternion(cam.quat); F.ez[0] = vc.x; F.ez[1] = vc.y; F.ez[2] = vc.z;
   // Slide to upper-left near warp end to clear center frame for the black hole; on the fall it glides to the top middle of the shadow, in front of pure black
   const x = Math.min(1, Math.max(0, (t - U.FALL0) / (U.FREEZE - U.FALL0))), m = ss(x / .3);
-  const mg = glideK(t), ko = ss((t - U.STOP + .4) / .4), ox = OX * (1 - mg) * ko * tanH * lay.asp * Z, oy = (OY + (OYF - OY) * mg) * ko * tanH * Z;
+  const off = slideOff(t), ox = off[0] * tanH * lay.asp * Z, oy = off[1] * tanH * Z;
   // Petal tips trail the slide across the screen: offset against the last 0.08 s of the heart's screen motion, growing toward the tips
   {
-    const o = slideOff(t), x0 = o[0], y0 = o[1], o1 = slideOff(t - .08), lx = -1 * (x0 - o1[0]) * tanH * lay.asp * Z, ly = -1 * (y0 - o1[1]) * tanH * Z;
+    const o1 = slideOff(t - .08), lx = o1[0] * tanH * lay.asp * Z - ox, ly = o1[1] * tanH * Z - oy;
     for (let c = 0; c < 3; c++) F.lag[c] = F.ex[c] * lx + F.ey[c] * ly;
   }
   F.cc[0] = cam.pos.x + F.ez[0] * Z + F.ex[0] * ox + F.ey[0] * oy;
@@ -217,11 +223,14 @@ export function starFrame(t, base, cam, F) {
       F.ez[i] = cp*(cy*z-sy*x)-sp*y;
     }
   }
-  F.sig = F.sigH = F.retreat * (1 + (SZ * zl * tanH / (.95 * STAR.RS) - 1) * kz) * (1-.105*bank);
+  F.sig = F.sigH = F.retreat * Z * ((1-kz)/zw + kz*SZ*tanH/(.95*STAR.RS)) * (1-.105*bank);
+  // In portrait the shadow occupies less frame height. Gather the petals
+  // sooner, giving both the upper arc and the rising disk room to pass.
+  const gather = .2 * ss((.67-lay.asp)/.21) * glideK(t);
+  F.sig *= 1 - gather * (1-m) - .2 * m;
   // Infall: ✻ never shrinks away. It settles a little smaller at the top of the shadow; the tidal stretch, slowdown and redshift (main.js) carry the fall, then time freezes it there
   if (x > 0) {
     F.pf = (1 - Math.pow(1 - x, 3)) * m;
-    F.sig *= 1 - .2 * m;
     lay.end[0] = F.cc[0]; lay.end[1] = F.cc[1]; lay.end[2] = F.cc[2];
   }
   // Spins partially during warp; turns slowly while hovering, stops when time freezes
@@ -272,13 +281,21 @@ export const starFlashes = STF;
 export function createSpace(scene, W, DPR) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
+  // LRO maps share a zero-longitude meridian. Load once while the
+  // terminal is still on screen, leaving elevation in data space.
+  const loader = new THREE.TextureLoader();
+  const albedo = loader.load(new URL('./lroc_color_2k.jpg', import.meta.url).href);
+  const terrain = loader.load(new URL('./ldem_3_8bit.jpg', import.meta.url).href);
+  albedo.wrapS = terrain.wrapS = THREE.RepeatWrapping;
   const Un = {
+    uLunar: { value: albedo }, uHeight: { value: terrain },
     uInvProj: { value: new THREE.Matrix4() }, uCamMat: { value: new THREE.Matrix4() }, uRes: { value: new THREE.Vector2(1, 1) },
     uK: { value: 0 }, uTilt: { value: 0 }, uThin: { value: 0 }, uTw: { value: 1 }, uTwK: { value: 0 }, uAlt: { value: A0 }, uA0: { value: A0 }, uPix: { value: .001 }, uStars: { value: 1 }, uSunI: { value: 1 }, uSunH: { value: 0 }, uMWk: { value: 1 },
     uWarp: { value: 0 }, uWS: { value: 0 }, uBHon: { value: 0 }, uTau: { value: 0 }, uSpin: { value: 1 }, uHole: { value: 0 }, uCool: { value: 0 }, uSparse: { value: 0 }, uRing: { value: 0 }, uRingX: { value: 0 }, uLz: { value: new THREE.Vector3() }, uE: { value: 0 }, uSw: { value: -1.6 }, uDh: { value: .1 }, uFl: { value: 0 }, uG: { value: 0 }, uMoon: { value: new THREE.Vector4(0, 0, 0, 0) },
     uNeb: { value: 0 }, uNZ: { value: 0 }, uSt: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] }, uGal: { value: 0 }, uGS: { value: 1 }, uGY: { value: 0 }, uNF: { value: 0 }, uNO: { value: 0 },
     uSun: { value: SUNA.clone() }, uMW: { value: new THREE.Vector3(.42, .78, -.46).normalize() },
     uBHc: { value: new THREE.Vector3(0, 0, 100) }, uBHm: { value: BH.mat },
+    uStarStretch: { value: 1 },
   };
   const mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: Un, vertexShader: FULL_VS, fragmentShader: SPACE_FS, depthTest: false, depthWrite: false,
     // Bypass transparent queue: draw before birds so it covers sea and clouds without occluding birds
@@ -326,7 +343,7 @@ export function createSpace(scene, W, DPR) {
       Un.uInvProj.value.copy(camera.projectionMatrixInverse); Un.uCamMat.value.copy(camera.matrixWorld);
       // Sun dims as ✻ ignites (absorbing its light); stars stretch into warp streaks; after hard stop stars fade back sparsely, then reach full brightness as the black hole swells
       // Sun flares as it breaks over the limb, then dims as ✻ ignites (absorbing its light)
-      Un.uSunI.value = (1 + 1.1 * ss((t - U.SUNUP) / .05) * (1 - ss((t - U.SUNUP - .06) / .2))) * (1 - ss((t - U.IGN0 - .08) / .32));
+      Un.uSunI.value = (1 + .73 * ss((t - U.SUNUP) / .094) * (1 - ss((t - U.SUNUP - .06) / .2))) * (1 - ss((t - U.IGN0 - .08) / .32));
       // Rising off the cloud sea the sky's big sun gives way to space's tiny disk, which the birds at ✻'s heart kept hiding and uncovering (a blink at 16.0–16.13);
       // a soft glow around it fades out slowly instead, and only the rising limb finally covers it
       Un.uSunH.value = .8 * ss((t - U.RISE0 - .15) / .35) * (1 - ss((t - U.LIMB0 - .05) / .4));
@@ -341,7 +358,7 @@ export function createSpace(scene, W, DPR) {
       // Dusk edge moves out geometrically (most of the screen is ground close below), so the shadow is seen running from the frame bottom to the horizon
       // Sunrise runs back the same way, geometrically from the horizon in toward the frame bottom (1.2 → .03 over .3 s), then the last of the ground below lights up
       const xs = ss((t - U.SUNUP) / .3);
-      Un.uSw.value = -1.6 + (1.6 + .03 * Math.pow(40, Math.min(Math.max((t - U.LIMB0) / .3, 0), 1))) * ss((t - U.LIMB0 + .12) / .12) - 1.2 * (1 - Math.pow(.025, xs)) - 1.63 * ss((t - U.SUNUP - .25) / .15);
+      Un.uSw.value = -1.6 + (1.6 + .03 * Math.pow(40, Math.min(Math.max((t - U.LIMB0) / .3, 0), 1))) * ss((t - U.LIMB0 + .12) / .12) - 1.2 * (1 - Math.pow(.087, xs)) - 1.63 * ss((t - U.SUNUP - .25) / .15);
       Un.uDh.value = Math.sin(Math.acos(1 / (1 + altAt(t))));
       Un.uFl.value = Math.exp(-(((t - 16.3) / .012) ** 2)) + .6 * Math.exp(-(((t - 16.345) / .01) ** 2));
       // Twilight dome over the limb: the sky blackens from the top down, a glowing band hugging the limb narrows until only the thin atmosphere line is left
@@ -356,6 +373,13 @@ export function createSpace(scene, W, DPR) {
       Un.uWarp.value = v * .9; Un.uWS.value = sAt(t) * 14; Un.uHole.value = holeAt(t);
       // Black hole: appears the instant warp cuts; transform camera position into black hole local space
       Un.uBHon.value = t >= U.STOP ? 1 : 0;
+      // Measure the pull-back and the final slowing drift over a short
+      // exposure. Sample the same camera path even when seeking or paused.
+      if (t >= U.STOP) {
+        const a = bhCamPos(t, va), b = bhCamPos(Math.max(U.STOP,t-1/30), vb);
+        const speed = 30*a.distanceTo(b)/a.distanceTo(SW);
+        Un.uStarStretch.value = 1 + 14*speed/(speed+.46);
+      }
       // The sky around the hole thins to sparse sharp stars on black as the camera pulls back; the disk cools with ✻ as time stops
       Un.uSparse.value = t >= U.STOP ? ss((t - U.APP0) / .6) : 0;
       Un.uRing.value = t >= U.STOP ? .15 * ss((t - U.APP0) / .2) + .85 * ss((t - U.APP0 - .24) / .3) : 0;

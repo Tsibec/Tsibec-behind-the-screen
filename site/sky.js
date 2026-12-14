@@ -95,8 +95,8 @@ export function planSky(birds, rng, off) {
     for (let i = pts.length - 1; i > 0; i--) { const j = (rng() * (i + 1)) | 0; [pts[i], pts[j]] = [pts[j], pts[i]]; }
     list.forEach((s, j) => {
       const [u, v] = pts[j];
-      s.sk = { k, u: u + (rng() - .5) * d * .76, v: v + (rng() - .5) * .34, dz: (rng() - .5) * 195, ph: rng() * TAU, sc: (1.21 + .24 * Math.sin(s.sw)) * d * RS / (2.4 * s.hl),
-        t4: K.FORM0 + ord[k] * .1 + (u - .07) * .55 + .06 * rng() };
+      s.sk = { k, u: u + (rng() - .5) * d * .86, v: v + (rng() - .5) * .48, dz: (rng() - .5) * 330, ph: rng() * TAU, sc: (1.21 + .24 * Math.sin(s.sw)) * d * RS / (2.4 * s.hl),
+        t4: K.FORM0 + ord[k] * .1 + (u - .07) * .55 + .14 * rng() - .04 };
     });
   });
   fl.forEach(s => {
@@ -104,14 +104,18 @@ export function planSky(birds, rng, off) {
     pieceAt(s, K.S0, o); P[0] = o.x; P[1] = o.y; P[2] = o.z;
     pieceAt(s, K.S0 - .02, o); V[0] = (P[0] - o.x) / .02; V[1] = (P[1] - o.y) / .02; V[2] = (P[2] - o.z) / .02;
     // Climb inside the cloud just above the camera's ascent column, close enough to read as dark silhouettes in the white
-    const t1 = 12.8 + .12 * rng(), w1 = sp(820 + 380 * rng(), -60 + (rng() - .5) * 800, 2330 + 1570 * (t1 - K.IN) / (K.OUT - K.IN) + 260 + 320 * rng());
-    // Burst out of the cloud top just before the camera (OUT), packed in front of it
-    const t2 = K.OUT - .16 + .14 * rng(), w2 = sp(1260 + 700 * rng(), -80 + (rng() - .5) * 900, 4050 + 350 * rng());
+    const t1 = 12.8 + .12 * rng(), w1 = sp(1120 + 563 * rng(), -60 + (rng() - .5) * 935,
+      2330 + 1570 * (t1 - K.IN) / (K.OUT - K.IN) + 358 + 377 * rng());
+    // Trails share a turning arc on the way out, before fanning into the eight spokes.
+    const lane = Math.sin(k.k * Math.PI / 4 + a0 + 1.3 * k.u);
+    const t2 = K.OUT - .16 + .14 * rng(), w2 = sp(1260 + 830 * rng(), -80 + 210 * lane + (rng() - .5) * 730, 4020 + 430 * rng() + lane * 80);
     // River: strung out from below the lens toward the sun; birds that land first lead it, near ones sit low and wide in frame
     const q = Math.min(1, Math.max(0, (k.t4 - K.FORM0) / 1.1)), e = .7 - .52 * q + .08 * (rng() - .5), ne = 1 - e, wd = 300 * ne + 60;
     const t3 = K.VISTA - .2 + .2 * rng();
-    const w3 = [QS[0] + (CF[0] - QS[0]) * e + LAT[0] * (rng() - .5) * 2 * wd, QS[1] + (CF[1] - QS[1]) * e - 900 * ne ** 1.5 + (rng() - .5) * wd * .6,
-      QS[2] + (CF[2] - QS[2]) * e + LAT[2] * (rng() - .5) * 2 * wd];
+    const bend = 235 * Math.sin(e * 8 - 1.5) + lane * 175;
+    const w3 = [QS[0] + (CF[0] - QS[0]) * e + LAT[0] * (bend + (rng() - .5) * 1.65 * wd),
+      QS[1] + (CF[1] - QS[1]) * e - 785 * ne ** 1.5 + (rng() - .5) * wd * .72 + 85 * lane,
+      QS[2] + (CF[2] - QS[2]) * e + LAT[2] * (bend + (rng() - .5) * 1.65 * wd)];
     slotAt(s, k.t4, sl);
     const s1 = [0, 0, 0, 0, 0, 0], s2 = [0, 0, 0, 0, 0, 0];
     slotAt(s, k.t4 - .01, s1); slotAt(s, k.t4 + .01, s2);
@@ -136,14 +140,17 @@ function posAt(s, t, out) { if (t >= s.sk.t4) slotAt(s, t, out); else pathAt(s.s
 // its backlit edge flashing gold, the formation swelling a few percent), a held-breath glide, then a second faster, brighter wave that lands on the lift-off.
 // Same heart-outward path the sunrise later burns along. All done by 15.8 s
 export const BREATH = [{ t0: 14.7, d: .4, a: 1 }, { t0: 15.4, d: .3, a: 1.35 }], BW = .08, GLIDE = [15.12, 15.4];
-// Pulse (0..~1.35) for a bird at radial position u; ph gets the synced stroke phase while the pulse is on
-export function breathAt(u, t, o) {
-  let e = 0, ph = 0;
+const wingPhase = (s, t) => 10 * K.S0 + s.sw + (10 + 1.65 * Math.cos(s.sk.ph)) * (t - K.S0) - 3 * Math.max(0, t - s.sk.t4 + .3);
+// Ease toward the nearest downstroke before the short flash. Keep the same whole-turn offset on both sides.
+function breathAt(s, t, o) {
+  let e = 0;
   for (const b of BREATH) {
-    const x = (t - b.t0 - b.d * u) / BW;
-    if (x > -1 && x < 1) { const w = Math.cos(x * Math.PI / 2) ** 2; e += w * b.a; ph = Math.PI / 2 + Math.PI * x; }
+    const centre = b.t0 + b.d * s.sk.u, dt = t - centre;
+    if (Math.abs(dt) >= .29) continue;
+    const error = Math.PI / 2 - wingPhase(s, centre);
+    o.ph += (error - TAU * Math.round(error / TAU)) * ss(1 - Math.abs(dt) / .29) + 10 * dt * ss(1 - Math.abs(dt) / .15);
+    if (Math.abs(dt) < BW) e += Math.cos(dt / BW * Math.PI / 2) ** 2 * b.a;
   }
-  if (o) o.bph = ph;
   return e;
 }
 // Whole-flock level (for the light through the gaps and the sound): on while a wave is travelling
@@ -156,22 +163,35 @@ export function skyBirdAt(s, t, o) {
   o.x = A[0]; o.y = A[1]; o.z = A[2];
   const vx = B[0] - A[0], vy = B[1] - A[1], vz = B[2] - A[2], vl = Math.hypot(vx, vy, vz) || 1;
   const hk = ss((t - k.t4 + .45) / .55);
+  const wind = Math.sin(2.6 * t + k.ph - 4 * k.u), lift = ss((t - K.S0) / .36);
+  // Lean into the approaching turn. Once in place, each bird trims its heading and roll in the gust.
+  posAt(s, t + .115, B);
+  const ax = B[0] - A[0], az = B[2] - A[2];
+  const turn = (vx * az - vz * ax) / (vl * Math.max(1, Math.hypot(ax, az)));
+  const bank = lift * ((1 - hk) * (.18 * wind + .68 * Math.tanh(3 * turn)) + hk * (.52 * wind + .22*Math.sin(3*k.ph+t)));
   slotAt(s, t, B);
-  o.q = headQ([vx / vl * (1 - hk) + B[3] * hk, vy / vl * (1 - hk) + B[4] * hk, vz / vl * (1 - hk) + B[5] * hk],
-    [-SUNA.x * hk, 1 - hk - SUNA.y * hk, -SUNA.z * hk], 1);
+  const yaw = .43 * Math.sin(k.ph + 1.85 * t) + .15 * Math.cos(2.7*k.ph-t);
+  const dx = vx / vl * (1 - hk) + (B[3] + yaw * E1a[0] * B[4]) * hk;
+  // As the flock levels out in the cloud, the wings take up
+  // a positive angle of attack and the tail drops to brake.
+  const flare = ss((t-12.47)/.27)*(1-ss((t-12.94)/.25));
+  const dy = vy / vl * (1 - hk) + flare*(.39+.21*wind) + (B[4] - yaw * (B[3] * E1a[0] + B[5] * E1a[2])) * hk;
+  const dz = vz / vl * (1 - hk) + (B[5] + yaw * E1a[2] * B[4]) * hk;
+  const ux = -SUNA.x * hk, uy = 1 - hk - SUNA.y * hk, uz = -SUNA.z * hk;
+  o.q = headQ([dx, dy, dz], [ux + bank * (dy * uz - dz * uy), uy + bank * (dz * ux - dx * uz), uz + bank * (dx * uy - dy * ux)], 1);
   // Finish fish→bird morph for late leapers
   const ta = s.lv / 1300, tau = t - s.tr - s.dr;
   o.bird = ss((tau - ta * .45) / (ta * .7)); o.swim = .5 * (1 - o.bird);
   // Glide with wings spread for a beat before the ✻ starts growing
-  o.flap = (.75 - .32 * hk) * o.bird * (1 - .8 * ss((t - K.VISTA + .1) / .15) * (1 - ss((t - K.FORM0 - .05) / .25)));
-  // Once formed, random wingbeats sync into waves rippling outward from the center
-  o.ph = 10 * t - 3 * Math.max(0, t - k.t4 + .3) + s.sw * (1 - ss((t - k.t4 - .1) / .9)) - k.u * 9 * ss((t - k.t4 - .1) / .9);
+  const glide = t + .13 * Math.sin(k.ph);
+  o.flap = (.75 - .32 * hk) * o.bird * (1 - .8 * ss((glide - K.VISTA + .1) / .15) * (1 - ss((glide - K.FORM0 - .05) / .25)));
+  o.flap *= (1-.46*lift*ss((wind+.1)/1.1))*(1-.49*flare);
+  o.ph = wingPhase(s, t);
   // Breathing: hold-breath glide between the two waves; each wave forces one big synced downstroke and a slight outward swell
   o.glow = 0;
-  if (t > BREATH[0].t0 - .1 && t < BREATH[1].t0 + BREATH[1].d + .1) {
-    const e = breathAt(k.u, t, o), w = Math.min(1, e);
+  if (t > BREATH[0].t0 - .29 && t < BREATH[1].t0 + BREATH[1].d + .29) {
+    const e = breathAt(s, t, o), w = Math.min(1, e);
     o.flap = o.flap * (1 - .85 * glideK(t)) * (1 - w) + 1.15 * e * o.bird;
-    o.ph += (o.bph - o.ph) * w;
     const sw = RS * .045 * e * k.u;
     o.x += B[3] * sw; o.y += B[4] * sw; o.z += B[5] * sw;
     o.glow = e;

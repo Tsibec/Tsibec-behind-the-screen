@@ -17,15 +17,15 @@ float n3(vec3 x){
   vec2 s = textureLod(uNoiseRG, (uv + .5) / 256., 0.).rg;
   return mix(s.x, s.y, f.z);
 }
-float fbm4(vec3 p){ return n3(p) * .52 + n3(p * 2.03 + 11.7) * .27 + n3(p * 4.11 + 3.1) * .14 + n3(p * 8.27 + 7.9) * .07; }
 float fbm2(vec3 p){ return n3(p) * .66 + n3(p * 2.03 + 11.7) * .34; }
 // Drop fine billow detail at distance: as k goes 1→0, replace last two octaves with their mean to halve texture fetches;
 // k above 1 (close to the camera) adds a fifth, zero-mean octave of small cauliflower bumps
 float fbmL(vec3 p, float k){
-  float v = n3(p) * .52 + n3(p * 2.03 + 11.7) * .27, k1 = min(k, 1.), k2 = k - 1.;
-  v += k1 > .01 ? mix(.105, n3(p * 4.11 + 3.1) * .14 + n3(p * 8.27 + 7.9) * .07, k1) : .105;
-  return k2 > .01 ? v + (n3(p * 16.7 + 5.3) - .5) * .08 * k2 : v;
+  float v = n3(p) * .43 + n3(p * 2.03 + 11.7) * .27, k1 = min(k, 1.), k2 = k - 1.;
+  v += k1 > .01 ? mix(.15, n3(p * 4.11 + 3.1) * .19 + n3(p * 8.27 + 7.9) * .11, k1) : .15;
+  return k2 > .01 ? v + (n3(p * 16.7 + 5.3) - .5) * .10 * k2 : v;
 }
+float fbm4(vec3 p){ return fbmL(p, 1.); }
 // Coverage: large cloud decks + medium undulation; guaranteed cloud along the camera's ascent column
 float covAt(vec2 xz){
   // Sample a 2D slice via 3D noise: raw 8-bit texture directly as height would cause stair-stepping
@@ -68,7 +68,33 @@ float tearR(float ph){
 }
 // 1 where the cloud is ripped away: inside the ragged radius, and only cloud above the camera (the layer it is climbing through),
 // so once the camera is out on top the cloud sea below is never touched; uTearK lets the cloud top just below the camera grow back in over .09 s instead of popping back
-float tearK(vec3 p, float a, float R){ return (1. - smoothstep(R * .18, R * 1.64, a)) * smoothstep(cameraPosition.y - 300., cameraPosition.y - 60., p.y) * uTearK; }
+float tearK(vec3 p, float a, float R){
+  // A sloping, wind-eroded opening, shared by the cloud and bird passes.
+  vec3 d = p-cameraPosition;
+  float ridge = (fbm2(p/vec3(460.,690.,290.))-.5)*430.;
+  float height = d.y + ridge + .13*d.x + .08*d.z;
+  return (1.-smoothstep(R*.18,R*1.64,a))*smoothstep(-390.,-42.,height)*uTearK;
+}
+// Loose vapour above the opaque deck. Apply the same foreground extinction to birds and sky.
+vec4 crestMist(vec3 rd, float dist){
+  float h = cameraPosition.y - uYs - CBASE;
+  float layer = smoothstep(980., 1320., h) * (1. - smoothstep(1570., 2690., h));
+  if (layer <= 0.) return vec4(0., 0., 0., 1.);
+  vec3 q = (cameraPosition + 480. * rd) / vec3(360., 680., 360.);
+  // Wind drives streaks at different heights across the emerging sun.
+  // A close rag crosses the birds before they clear the last crest.
+  vec3 wind = vec3(-.92,0.,.37)*uSeaT;
+  vec3 gust = (cameraPosition+rd*236.)/vec3(185.,78.,260.)+wind;
+  float folds = fbm2(gust*.42);
+  float vapour = fbm2(q+wind*.24);
+  float veil = smoothstep(.32,.84,.36*folds+.64*fbm2(gust+folds));
+  float column = (.13+.59*smoothstep(.22,.82,vapour))*(1.-exp(-dist/480.))
+    + .84*veil*(1.-exp(-dist/177.));
+  float tr = exp(-layer*column);
+  float mu = max(dot(rd, uSunA), 0.);
+  vec3 light = vec3(.24, .22, .28) + vec3(1., .62, .32) * (.55 * pow(mu, 5.) + .85 * pow(mu, 30.));
+  return vec4((1. - tr) * light, tr);
+}
 // Ambient sky: cloud underside receives warm sea bounce and horizon fill; grades up into blue-violet zenith light
 vec3 ambAt(float hk){ return mix(vec3(.075, .065, .1), vec3(.11, .12, .22), hk); }
 // Inside the cloud: light pours down from the top (grey low, warm white near the top). Puffs are lit from above and shade
@@ -113,12 +139,12 @@ void main(){
     float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
     // Climbing at the light: angle to the sun, beams fanning out from it, ragged tear radius along this ray
     float a0 = acos(clamp(mu, -1., 1.)), ph0 = uRush > 0. || uTear > 0. ? sunPhi(rd) : 0.;
-    float bm0 = uSunIn > 0. ? .25 + .75 * smoothstep(.48, .8, n3(vec3(ph0, 9.3, uSeaT * .35))) : 0.;
+    float bm0 = uSunIn > 0. ? .34 + .42 * smoothstep(.34, .8, n3(vec3(10. * cos(ph0 / 40.7437), 10. * sin(ph0 / 40.7437), uSeaT * .35))) : 0.;
     float R0 = uTear > 0. ? tearR(ph0) : 0.;
     vec3 tint = mix(vec3(.3, .24, .48), vec3(1.2, 1., .8), smoothstep(.3, .985, mu));
     float t = t0, outN = 0., lastOut = t0;
     bool inside = false;
-    vec3 haze = skyCol(vec3(rd.x, max(rd.y, .015), rd.z));
+    vec3 haze = skyScatter(normalize(vec3(rd.x, max(rd.y, .015), rd.z)));
     for (int i = 0; i < 110; i++) {
       if (t >= t1 || T < .015) break;
       vec3 p = ro + rd * t;
@@ -161,13 +187,17 @@ void main(){
         vec3 q1 = p + uSunA * 70., q2 = p + uSunA * 220., q3 = p + uSunA * 650., q4 = p + uSunA * 1700.;
         float od = (denAt(q1, c, fbmL(q1 / 900., lod)) * 70. + denAt(q2, c, fbm2(q2 / 900.)) * 150.) * .02
           + (denAt(q3, covAt(q3.xz), .5) * 430. + denAt(q4, covAt(q4.xz), .5) * 1050.) * .011;
-        Tl = exp(-od); Tm = exp(-od * .4);
+        Tl = exp(-od); Tm = exp(-od * .28);
         // Overhead sky occlusion: crevices beneath cloud mass darken to define billow form
         vec3 pu = p + vec3(0., 160., 0.);
         occ = exp(-clamp(rawC(pu, c, fbm2(pu / 900.), 90., .5), 0., 1.) * 1.3);
       }
-      vec3 amb = ambAt(hk) * (.45 + .55 * occ);
-      vec3 S = (SUNCL * (Tl * ph + .25 * Tm * mix(1., ph, .2)) + vec3(1., .5, .22) * Tl * phR) * (.3 + .7 * hk) + amb;
+      // A broad, less directional bounce fills the shadow below each sunlit crest.
+      float crest = smoothstep(300., 1000., h);
+      float relief = clamp(.5 + (bil - .5) * 2.4, 0., 1.);
+      vec3 amb = ambAt(hk) * (.45 + .55 * occ) * mix(1., .56 + .65 * relief, crest);
+      vec3 direct = SUNCL * (Tl * ph + .32 * Tm * mix(1., ph, .16)) + vec3(1., .5, .22) * Tl * phR;
+      vec3 S = direct * (.3 + .7 * hk) * (1. - .32 * crest - .48 * uIn) + amb;
       // Underside: pouches are lit by the sunlit sea, warm on the faces turned toward the sun's glitter, cool violet on the far sides;
       // the seams between them sink into shadow. Normal from the relief gradient (only near the bottom surface)
       float bot = exp(-max(h + dn, 0.) / 110.) * smoothstep(900., 500., h);
@@ -186,7 +216,7 @@ void main(){
         S += vec3(1., .8, .56) * uSunIn * (2.2 * exp(-a0 * a0 / .009) + 1. * exp(-a0 / .3) * bm0) * (1. - .7 * W);
         if (uTear > 0.) S += vec3(1., .55, .2) * uTearE * .37 * exp(-pow(abs(a0 - R0) / (.025 + .21 * R0), 2.)) * step(R0 * .78, a0) * smoothstep(cameraPosition.y - 300., cameraPosition.y - 60., p.y);
       }
-      S = mix(S, haze, 1. - exp(-t / 24000.));
+      S = mix(S, haze, 1. - exp(-t / 15400.));
       float a = 1. - exp(-den * dtf * .011);
       acc += T * a * S;
       T *= 1. - a;
@@ -195,7 +225,7 @@ void main(){
   }
   // Looking down from above: blend residual transmittance into distant horizon cloud sea (faded into haze) to avoid a hard cutoff
   if (uCloudT > .5 && ro.y > yb && rd.y < 0. && T > 0.) {
-    vec3 far = skyCol(vec3(rd.x, .015, rd.z));
+    vec3 far = skyScatter(normalize(vec3(rd.x, .015, rd.z)));
     acc += T * mix(far, far * .55 + SUNCL * .12, smoothstep(-.02, -.25, rd.y));
     T = 0.;
   }
@@ -213,7 +243,8 @@ void main(){
       T *= 1. - a;
     }
   }
-  gl_FragColor = vec4(acc, T);
+  vec4 mist = crestMist(rd, 70000.);
+  gl_FragColor = vec4(mist.rgb + mist.a * acc, mist.a * T);
 }`;
 
 // Shards (birds) in clouds: sample transmittance along camera-to-bird ray and blend occluded portion into cloud color
@@ -223,12 +254,13 @@ vec3 cloudFog(vec3 col, vec3 p){
   vec3 ro = cameraPosition, d = p - ro;
   float L = length(d);
   vec3 rd = d / max(L, 1e-3);
+  vec4 mist = crestMist(rd, L);
   float yb = uYs + CBASE, yt = yb + CTOP, t0 = 0., t1 = L;
   if (abs(rd.y) > 1e-4) {
     float ta = (yb - ro.y) / rd.y, tb = (yt - ro.y) / rd.y;
     t0 = max(0., min(ta, tb)); t1 = min(L, max(ta, tb));
-  } else if (ro.y < yb || ro.y > yt) return col;
-  if (t1 <= t0) return col;
+  } else if (ro.y < yb || ro.y > yt) return mist.rgb + mist.a * col;
+  if (t1 <= t0) return mist.rgb + mist.a * col;
   float dt = (t1 - t0) / 6., Tr = 1.;
   vec3 acc = vec3(0.);
   // Climbing at the light: birds read as black silhouettes (less fog between them and the lens); none inside the torn hole
@@ -236,12 +268,12 @@ vec3 cloudFog(vec3 col, vec3 p){
   for (int i = 0; i < 6; i++) {
     vec3 q = ro + rd * (t0 + (float(i) + .5) * dt);
     float c = covAt(q.xz), d = rawD(q, c, fbm4(q / 900.), 90.), W = wispW(q);
-    float den = clamp(d, 0., 1.) * smoothstep(.04, .22, c) * uCloudK * mix(1., wispDen(W), wispK(d)) * (1. - .85 * uRush) * (uTear > 0. ? 1. - tearK(q, aF, RF) : 1.);
+    float den = clamp(d, 0., 1.) * smoothstep(.04, .22, c) * uCloudK * mix(1., wispDen(W), wispK(d)) * (1. - .68 * uRush) * (uTear > 0. ? 1. - tearK(q, aF, RF) : 1.);
     if (den < .002) continue;
     float h = q.y - uYs - CBASE, a = 1. - exp(-den * dt * .011);
     acc += Tr * a * deepS(q, topAt(c), h, W);
     Tr *= 1. - a;
   }
-  return col * Tr + acc;
+  return mist.rgb + mist.a * (col * Tr + acc);
 }
 `;

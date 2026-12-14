@@ -190,16 +190,20 @@ export function planSea(shards, rng, P, W, H, nSchool) {
     s.cx = (rng() - .5) * W * .8; s.cy = H * (.06 + .36 * rng());
     school.push(s);
   }
-  // Every leaper breaches in one burst right after the slow-motion snaps back (fish time 10.16–10.71 ≈ real 10.5–10.85), so the school comes out as one column.
-  // Only the rise speed changes; the same random draws keep every fish where it was before 7.6 s
+  // Neighbours break through in small groups. Leave space between the
+  // first flank and the late arrivals below the surface.
   [...shards, ...school].forEach(s => {
     if (s.stay) return;
     const L = Math.min(11, Math.max(9.4, s.tr + s.dr));
-    s.dr = 10.16 + .55 * (L - 9.4) / 1.6 - s.tr;
+    const pulse = .5 + .5*Math.sin(2*s.bth+s.bph);
+    s.dr = 10.14 + .51*(L-9.4)/1.6 + .13*pulse + .105*Math.cos(s.bs) - s.tr;
   });
   // Lead fish: the biggest shard-born fish rises just ahead of the lens, breaches first and turns into a bird in close-up
   const lead = shards.reduce((b, s) => (!b || s.hl > b.hl ? s : b), null);
-  if (lead) { lead.lead = true; lead.hl = Math.min(lead.hl, 46); lead.dr = LEAD_T - lead.tr; lead.lv = LEAD_V[1]; }
+  if (lead) {
+    lead.lead = true; lead.hl = Math.min(lead.hl, 46); lead.dr = LEAD_T - lead.tr; lead.lv = LEAD_V[1];
+    lead.turn = planTurn(lead);
+  }
   return school;
 }
 
@@ -231,16 +235,24 @@ function vortex(s, t, out) {
   if (w <= 0) return;
   const k = ss((t - VX.FUN) / .95), y0 = vxBase(t), q = (s.sw * 2.3) % 1, hf = .5 + s.bph / (Math.PI * .92);
   const a = Math.atan2(out[2] - CB[2], out[0] - CB[0]) + .55 * Math.max(0, t - VX.FUN) ** 2;
-  const rr = (230 + 190 * q) * (1 - .62 * k * hf);
-  let dy = k * (hf * 900 - 100) + (1 - k) * (hf - .5) * 220 + 18 * Math.sin(2.1 * t + s.bs);
+  // A cross-current folds the column. Passages through the centre
+  // open and close as the inner shoals cut across the rising stream.
+  const stream = .5+.5*Math.sin(s.bth*3+s.bph*2+.47*t);
+  const drift = .21*Math.sin(2*a+.47*t)+.107*Math.sin(5*a-s.bph);
+  const cut = stream**4 * (.39+.29*Math.cos(s.bs))*(1-ss((t-7.55)/.6));
+  const rr = (221+203*q)*(1-.62*k*hf)*(1+drift-cut);
+  let dy = k * (hf * 900 - 100) + (1 - k) * (hf - .5) * 287 + 41 * Math.sin(2.1 * t + s.bs) + 83*Math.sin(2*a-s.bth*.5);
   let X = CB[0] + rr * Math.cos(a), Z = CB[2] + rr * Math.sin(a);
-  // Lead fish: leaves the ring and settles in the eye of the funnel, right above the lens, before it swims for the surface
   const tl = k * Math.max(0, dy);
   X += TILT[0] * tl; Z += TILT[1] * tl;
-  // Lead fish: leaves the ring and hangs in the eye of the funnel just ahead of the lens, nose up, before it swims for the surface
+  // Dip below the axis before pulling up, carrying a little momentum past it.
   if (s.lead && t > 7.5) {
-    const l = ss((t - 7.55) / .6), [cp, cl] = seaCam(t), d = Math.hypot(cl[0] - cp[0], cl[1] - cp[1], cl[2] - cp[2]) || 1, D = 260 / d;
-    X += (cp[0] + (cl[0] - cp[0]) * D - X) * l; Z += (cp[2] + (cl[2] - cp[2]) * D - Z) * l; dy += (cp[1] + (cl[1] - cp[1]) * D - y0 - dy) * l;
+    const l = ss((t - 7.55) / .7), [cp, cl] = seaCam(t);
+    const f = nrm(cl.map((v,i) => v-cp[i])), u = cross(nrm(cross(f,[0,1,0])), f);
+    const lift = -34*bmp(t,7.73,8.07,8.07,8.36) + 12*bmp(t,8.19,8.4,8.4,8.6);
+    X += (cp[0] + f[0]*260 + u[0]*lift - X)*l;
+    dy += (cp[1] + f[1]*260 + u[1]*lift - y0 - dy)*l;
+    Z += (cp[2] + f[2]*260 + u[2]*lift - Z)*l;
   }
   out[0] += (X - out[0]) * w; out[1] += (y0 + dy - out[1]) * w; out[2] += (Z - out[2]) * w;
 }
@@ -261,12 +273,19 @@ export function ringFlash(p, t) {
 function schoolAt(s, t, out) {
   const x = c01((t - s.tr) / s.dr), xe = x * x * (3 - 2 * x);
   const th = s.bth + s.bw * (t - T.ORB) + 1.4 * s.bw * s.dr * (x * x * x - x * x * x * x / 2);
-  const r = s.br * Math.cos(s.bph) * (1 - (s.stay ? .1 : .72) * xe);
+  const fan = .43+.15*Math.sin(s.bs+2*s.bth);
+  const r = s.br * Math.cos(s.bph) * (1 - (s.stay ? .1 : fan) * xe);
   const yb = CB[1] + s.br * Math.sin(s.bph) * (1 - xe) + 26 * Math.sin(1.3 * t + s.bs);
-  // Stayers level off 160–420 below the surface and keep circling; leapers breach with full upward speed
-  const hd = (s.stay ? YS - 160 - 260 * ((s.sw * 4.3) % 1) : YS - 25) - yb, m = s.stay ? 0 : Math.min(2.5, s.lv * s.dr / Math.max(hd, 1));
-  out[0] = CB[0] + r * Math.cos(th);
-  out[2] = CB[2] + r * Math.sin(th);
+  // The lower shoal follows the swell and turns back down in the wake.
+  const depth = s.stay ? 307+344*((s.sw*4.3)%1)+78*Math.sin(th*1.8+2.7*t+s.bs) : 25;
+  const hd = YS-depth-yb, m = s.stay ? 0 : Math.min(2.5, s.lv * s.dr / Math.max(hd, 1));
+  // Cross the crest at different angles. Keep the near-facing side
+  // of the school out of the wake of the lead fish.
+  const current = xe*xe;
+  const surge = (s.stay ? 175+103*Math.sin(s.bth) : 142)*current;
+  const flow = th+current*.29*Math.sin(s.sw+4.3*t);
+  out[0] = CB[0]+r*Math.cos(flow)+HDIR.x*surge;
+  out[2] = CB[2]+r*Math.sin(flow)+HDIR.z*surge;
   out[1] = yb + hd * ((3 - 2 * x) * x * x + m * (x - 1) * x * x);
   return x;
 }
@@ -277,8 +296,8 @@ function leapV(s, leapT) {
   schoolAt(s, leapT, P0); schoolAt(s, leapT - .02, P1);
   // Pull in toward the line to the sun instead of fanning out left and right, so the flock rises as one column in the middle of the frame
   const lo = (P0[0] - CB[0]) * LAT[0] + (P0[2] - CB[2]) * LAT[2];
-  const fw = 150 + 260 * ((s.sw * 3.1) % 1);
-  let sd = -.45 * lo + 160 * (((s.sw * 7.3) % 1) - .5);
+  const fw = 255 + 515 * ((s.sw * 3.1) % 1);
+  let sd = .47 * lo + 1090 * (((s.sw * 7.3) % 1) - .5);
   // ...except the first ones out (the first fifth or so, by fish time ~10.3), right after the new bird: they rose straight up under it as one heap.
   // They fan out to both sides of it instead (the lead hangs 60 left of the sun line), so the bird holds the middle of the frame alone
   // and the flock opens around it; the rest still close into the column
@@ -300,6 +319,32 @@ const herm3 = (a, ma, b, mb, h, u, out) => {
   return out;
 };
 const LA = [0, 0, 0], LB = [0, 0, 0];
+// The approach can come from either side of the spiral. Pick the side once:
+// projecting velocity anew as the camera catches up would flip the heading.
+function planTurn(s) {
+  schoolV(s,7.55,LA); schoolV(s,7.57,LB);
+  const entry = headQ(LB.map((v,i) => v-LA[i]),[0,1,0],0);
+  const [eye,aim] = seaCam(7.95), f = nrm(aim.map((v,i) => v-eye[i]));
+  const right = nrm(cross(f,[0,1,0])), up = cross(right,f);
+  schoolV(s,7.95,LA);
+  const toAxis = eye.map((v,i) => v-LA[i]), x = dot(toAxis,right);
+  const side = x < 0 ? -1 : 1;
+  const pitch = Math.atan2(dot(toAxis,up),Math.max(48,Math.abs(x)));
+  return { entry, side, pitch: Math.max(-.8,Math.min(.83,pitch)) };
+}
+function turnPose(s,t,q) {
+  const { entry, side, pitch } = s.turn;
+  const [eye,aim] = seaCam(Math.max(7.91,t)), f = nrm(aim.map((v,i) => v-eye[i]));
+  const right = nrm(cross(f,[0,1,0])), up = cross(right,f);
+  const a = pitch + (Math.PI/2-pitch)*ss((t-7.91)/.46);
+  const x = side*Math.cos(a), y = Math.sin(a);
+  const bank = .38*bmp(t,7.91,8.12,8.12,8.4);
+  const nose = right.map((r,i) => x*r+y*up[i]+.34*f[i]);
+  const back = right.map((r,i) => y*r-x*up[i]+bank*f[i]);
+  const arc = headQ(nose,back,0);
+  if (t < 7.91) return qSlerp(entry,arc,ss((t-7.55)/.36));
+  return qSlerp(arc,q,ss((t-8.52)/.47));
+}
 function leadPos(s, tf, out) {
   const vb = lv3(...LEAD_V);
   if (tf < LEAD_A) return schoolV(s, tf, out), out;
@@ -352,7 +397,9 @@ function leadAt(s, t, o) {
   // with heading and up both vertical and the body tumbles), so its flank faces the lens. Bird: same plane (wings along the side axis),
   // tipping flat only once it flies off. Both bases match at the morph, so the shape changes without the body turning
   const k = ss((tf - 8.5) / .4), fl = ss((tf - LEAD_F) / .4);
-  const qf = headQ(dir, [LAT[0] * k, 1 - k, LAT[2] * k], 0), qb = headQ(dir, [HDIR.x * (1 - fl), fl, HDIR.z * (1 - fl)], 1);
+  let qf = headQ(dir, [LAT[0] * k, 1 - k, LAT[2] * k], 0);
+  if (tf > 7.55 && tf < 8.99) qf = turnPose(s,tf,qf);
+  const qb = headQ(dir, [HDIR.x * (1 - fl), fl, HDIR.z * (1 - fl)], 1);
   o.q = qSlerp(qf, qb, bird);
   // Lean into the first turn while the tips finish opening.
   const lean = .098*bird*(1-fl);
@@ -361,6 +408,12 @@ function leadAt(s, t, o) {
   o.bird = bird; o.swim = .5 * (1 - ss((tf - LEAD_T + .1) / .15));
   // The wrist is already on its upstroke when the tips separate.
   o.flap = bird * (.55 + .4 * ss((t - T.SNAP + .1) / .12));
+  // Before the wings open, the flap channel carries signed tail deflection.
+  if (tf > 7.91 && tf < 8.53) {
+    const stroke = bmp(tf,7.91,8.18,8.18,8.45);
+    o.swim += .66*stroke;
+    o.flap = s.turn.side * (.12*bmp(tf,8.27,8.4,8.4,8.53)-.38*stroke);
+  }
   o.ph = t < 10.04 ? 13*tf+s.sw : Math.PI/2 - .82*(1-bird)
     + 11*Math.max(0,t-T.SLOW1-.02)*ss((t-T.SLOW1)/.06);
   return o;
@@ -392,7 +445,7 @@ export function pieceAt(s, tr, o) {
     // surface read as a stack of glass blades seen edge-on; roll the steep ones to show their flank to the lens, as the leapers do
     // (eased in over 9.3–9.6)
     if (tr > 9.3) {
-      const X = nrm(dir), vk = ss((Math.abs(X[1]) - .6) / .35) * ss((tr - 9.3) / .3);
+      const X = nrm(dir), vk = ss((Math.abs(X[1]) - .6) / .35) * ss((tr - 9.3) / .3) * (.61+.29*Math.sin(s.bs));
       if (vk > 0) {
         const cp = seaCam(tr)[0], V = nrm([cp[0] - o.x, cp[1] - o.y, cp[2] - o.z]);
         let Y = cross(V, X);
@@ -420,7 +473,9 @@ export function pieceAt(s, tr, o) {
       dir = [hx * .6 + SUNA.x * v, SUNA.y * v + kc * (320 + 440 * u), hz * .6 + SUNA.z * v];
     }
     // Fins open into wings on the way up, done just before the apex (over .7 of the climb they hung as half-formed chips for most of a second)
-    bird = ss((tau - ta * .4) / (ta * .4));
+    // Unfurl on the launch, catching air immediately. The front
+    // ranks brake first while the slower fish are still rising.
+    bird = ss((tau - ta*(.04+.04*Math.cos(s.sw))) / (ta*(.39+.16*Math.sin(s.bs))));
     // The column climbs toward the sun, straight away from the lens, so level wings were seen edge-on and the column read as a heap
     // of pale sticks; the birds flare nose-up as they climb, which turns the spread wings toward the lens. Gone by 11.75, before the
     // sky path takes over at 11.9
@@ -437,13 +492,16 @@ export function pieceAt(s, tr, o) {
       let Y = cross(V, X);
       if (Math.hypot(...Y) > .05) {
         Y = nrm(Y); if (Y[1] < 0) Y = [-Y[0], -Y[1], -Y[2]];
-        const k = 1 - bird; up = nrm([Y[0] * k, 1 - k + Y[1] * k, Y[2] * k]);
+        const k = (1 - bird)*(.61+.29*Math.sin(s.bs)); up = nrm([Y[0] * k, 1 - k + Y[1] * k, Y[2] * k]);
       }
     }
     o.q = headQ(dir, up, bird);
-    swim = .5 * (1 - bird);
+    swim = (1 - bird)*(.89+.38*Math.cos(s.sw+9*tau));
   }
-  o.bird = bird; o.swim = swim; o.flap = .75 * bird; o.ph = (bird > .5 ? 10 : 13) * t + s.sw;
+  o.bird = bird; o.swim = swim; o.flap = .75 * bird;
+  // Match the nearest wing cycle. A direct 13t to 10t switch
+  // otherwise snaps both the fins and the tail during the leap.
+  o.ph = 10*t+s.sw + (1-bird)*(3*t-5*TAU);
   return o;
 }
 
@@ -517,7 +575,7 @@ export function buildBubbles(shards, P, simAt, rng, fish, trail = []) {
           2 + 4.5 * r2() * r2(), .7 + .5 * r2(), 1.3, 2);
       }
       F.push(LEAD_Q[0], LEAD_Q[2], st, s.hl * .9);
-      exits.push(LEAD_Q[0], LEAD_Q[2], st-.026, -46);
+      exits.push(LEAD_Q[0], LEAD_Q[2], st-.053, -46);
       return;
     }
     const [hx, hz] = leapV(s, lt), big = s.hl > 28, nc = big ? 22 : 12, nk = big ? 10 : 5;
@@ -552,7 +610,7 @@ export function createSea(renderer, scene, W, H, DPR) {
     // One hard shaft of light through the hovering shards (3.4–4.6): axis point + strength, axis direction + radius, falloff below the point
     uBeamP: { value: new THREE.Vector4(0, 0, 0, 0) }, uBeamD: { value: new THREE.Vector4(0, 1, 0, 50) }, uBeamF: { value: 700 },
     uBreak: { value: new THREE.Vector3(CB[0],CB[2],0) },
-    uDome: { value: new THREE.Vector4(0, 0, 0, 60) }, uWet: { value: 0 },
+    uDome: { value: new THREE.Vector4(0, 0, 0, 60) }, uWet: { value: 0 }, uLensAge: { value: 0 },
   };
   // Project panes onto a narrow slice containing the beam. Each column
   // accumulates shadow downstream, softening as scattered light fills in.
@@ -605,7 +663,11 @@ export function createSea(renderer, scene, W, H, DPR) {
   const sg = new THREE.BufferGeometry();
   sg.setAttribute('position', new THREE.BufferAttribute(sp, 3)); sg.setAttribute('aRnd', new THREE.BufferAttribute(sr, 4));
   const snowU = { ...U, uCen: { value: new THREE.Vector3() }, uPx: { value: 1 } };
-  const snow = new THREE.Points(sg, new THREE.ShaderMaterial({ uniforms: snowU, vertexShader: SNOW_VS, fragmentShader: SNOW_FS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  // Motes add light only. Preserve the underlying lens data even
+  // where an out-of-focus particle covers a large square sprite.
+  const snow = new THREE.Points(sg, new THREE.ShaderMaterial({ uniforms: snowU, vertexShader: SNOW_VS, fragmentShader: SNOW_FS,
+    transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
+    blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }));
   snow.frustumCulled = false; snow.renderOrder = 4; scene.add(snow);
 
   // The lead splash keeps falling as the fish hangs at the apex.
@@ -631,7 +693,8 @@ export function createSea(renderer, scene, W, H, DPR) {
     setBreach(t) {
       const tf = fishW(t);
       uSprayLead.value = .42*(t-tf);
-      crown.visible = tf>LEAD_TV-.026 && tf<11.16;
+      U.uLensAge.value = tf-LEAD_TV+uSprayLead.value;
+      crown.visible = tf>LEAD_TV-.053 && tf<11.16;
       U.uBreak.value.z = Math.max(0,tf-10.14);
     },
     U, bg, snow, bubbles, foam, castShadows,
