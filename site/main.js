@@ -2368,20 +2368,27 @@ function knockThird(P, live = true) {
   if (live) { play('crack', 1); vibrate(40); }
 }
 // Glass: same cobweb fracture as opening. Each shard is triangle-fanned with aE = (center weight, center-to-edge dist); their product gives pixel distance to the crack
+const PANE_THICKNESS = 4.5;
 const PANE_VS = `
 attribute vec2 aC; attribute vec2 aE; attribute vec4 aR; attribute float aK; attribute vec4 aV; attribute vec2 aVK;
 uniform float uT, uB; uniform vec2 uP, uWH;
-varying vec2 vUv, vP; varying vec3 vFacet; varying float vE, vB, vS, vK; varying vec4 vV; varying vec2 vVK;
+varying vec3 vNormal; varying float vSide; varying vec2 vUv, vP; varying vec3 vFacet; varying float vE, vB, vS, vK; varying vec4 vV; varying vec2 vVK;
 vec3 rot(vec3 v, vec3 k, float a){ float c = cos(a), s = sin(a); return v * c + cross(k, v) * s + k * dot(k, v) * (1. - c); }
 void main(){
   float dist = length(aC - uP), near = exp(-dist / 320.), tb = uB - dist / 3060. - .044*aR.x;
-  vec3 p = vec3(position.xy - aC, 0.);
+  vec3 p = vec3(position.xy - aC, position.z);
+  vec2 edge = aV.zw - aV.xy;
+  vSide = aE.y < 0. ? 1. : 0.;
+  vNormal = vSide > .5 ? normalize(vec3(edge.y,-edge.x,0.)) : vec3(0.,0.,1.);
   vB = max(tb, 0.);
   // Light pressing from behind: pieces round the ✻ heart bulge toward the lens before the burst
   p.z += 26. * exp(-dist / 160.) * smoothstep(.1, .28, uT) * (1. - smoothstep(0., .05, uB));
   // Shatter: shards near the impact fly first, tumbling toward the camera and outward
   if (tb > 0.) {
-    p = rot(p, normalize(aR.xyz - .5), (aR.w - .5) * 21. * tb);
+    vec3 spin = normalize(aR.xyz - .5);
+    float turn = (aR.w - .5) * 21. * tb;
+    p = rot(p, spin, turn);
+    vNormal = rot(vNormal, spin, turn);
     p.xy += (aC - uP) / max(dist, 1.) * (176. + 651. * near) * tb * (1. + 1.2 * tb);
     p.z += (324. + 946. * near) * tb * (.64 + .85*aR.z + 2.8 * tb);
   }
@@ -2396,12 +2403,12 @@ void main(){
   vUv=(position.xy+axis*(17.*k+390.*vB)+angle*vec2(-tip.y,tip.x))/uWH+.5;
   vS = 1. + (aR.z - .5) * .58 * k;
   vP = position.xy;
-  vE = aE.x * aE.y;
+  vE = vSide > .5 ? -position.z : aE.x * aE.y;
   vK = aK; vV = aV; vVK = aVK;
 }`;
 const PANE_FS = `
 uniform sampler2D uImg, uPosters; uniform float uT, uB; uniform vec2 uP;
-varying vec2 vUv, vP; varying vec3 vFacet; varying float vE, vB, vS, vK; varying vec4 vV; varying vec2 vVK;
+varying vec3 vNormal; varying float vSide; varying vec2 vUv, vP; varying vec3 vFacet; varying float vE, vB, vS, vK; varying vec4 vV; varying vec2 vVK;
 // One crack seen as a slit of light: tier 0 main crack, 1 other spoke, 2 ring; e = pixel distance to it, d = distance from the impact
 // Speeds (px/s) let a main crack take about 0.2 s to reach the screen edge on a phone, so it is seen running out, not standing there whole in one frame
 vec3 slit(float tier, float e, float d, float pr){
@@ -2426,6 +2433,27 @@ void main(){
   float edge=mix(.19,1.,sheen)*(.9+.8*vFacet.y);
   img+=texture2D(uImg,vec2(1.-vUv.x,vUv.y)+shift).rgb*k*(.065+sheen*.61);
   vec3 old=img+vec3(1.,.78,.43)*(line*1.33+glow*.19)*edge*(1.+2.1*smoothstep(0.,.12,vB));
+  // The image leaves the glass as it pitches away from the lens.
+  // The cut faces carry the backlight between two polished rims.
+  if (vB > 0. || vSide > .5) {
+    vec3 n = normalize(vNormal);
+    vec3 light = normalize(vec3(uP - vP, -110.));
+    float hot = abs(dot(n,light));
+    float rake = pow(1.-abs(n.z),3.);
+    vec2 reflected = vUv + n.xy*n.z*.93;
+    vec3 band = texture2D(uImg,1.-abs(mod(reflected,2.)-1.)).rgb;
+    float open = smoothstep(0.,.13,vB);
+    vec3 fire = vec3(1.,.71,.43) * (.36+.64*exp(-d/275.));
+    if (vSide > .5) {
+      float lip = exp(-min(vE,${PANE_THICKNESS}-vE)*2.8);
+      vec3 edgeLight = fire*(.12+hot*hot+lip*.86) + band.bgr*.55;
+      gl_FragColor = vec4(edgeLight,1.);
+      return;
+    }
+    vec3 flare = fire * (.21 + .43*hot*hot + .36*rake);
+    vec3 glass = band*(.22+.6*rake) + reflection*.25 + flare;
+    old = mix(old,glass,open*.85) + fire*open*bevel*(.22+1.15*hot);
+  }
   // Before the burst, light presses out from behind the ✻ heart: 3–4 main cracks (vK 0) shoot out first, the other spokes (1)
   // and then the rings (2) follow in two beats; each crack is a slit of light, white and wide at the heart, a faint hairline far out
   // Each pixel only knows its own shard edge, so a spoke's light would break where a ring meets it: corners on a spoke add a round cap
@@ -2439,7 +2467,7 @@ const v2b = new THREE.Vector2();
 function buildPane(P) {
   disposePane();
   const polys = fracture(P, mulberry32(1234)), rng = mulberry32(77);
-  let nv = 0; polys.forEach(q => { nv += q.length * 3; });
+  let nv = 0; polys.forEach(q => { nv += q.length * 12; });
   const pos = new Float32Array(nv * 3), aC = new Float32Array(nv * 2), aE = new Float32Array(nv * 2), aR = new Float32Array(nv * 4), aK = new Float32Array(nv), aV = new Float32Array(nv * 4), aVK = new Float32Array(nv * 2);
   // Sort crack edges for the light-pressing reveal: spokes (edges pointing at the impact) vs rings; 4 spread-out spokes are the main cracks
   const spk = [];
@@ -2463,10 +2491,24 @@ function buildPane(P) {
     for (let k = 0; k < poly.length; k++) {
       const a = poly[k], b = poly[(k + 1) % poly.length], ex = b[0] - a[0], ey = b[1] - a[1], el = Math.hypot(ex, ey) || 1;
       const apo = Math.abs((cx - a[0]) * ey - (cy - a[1]) * ex) / el, ek = edgeK(a, b);
-      for (const [x, y, e] of [[cx, cy, 1], [a[0], a[1], 0], [b[0], b[1], 0]]) {
-        pos[o * 3] = x; pos[o * 3 + 1] = y; aC[o * 2] = cx; aC[o * 2 + 1] = cy; aE[o * 2] = e; aE[o * 2 + 1] = apo; aR.set(r4, o * 4); aK[o] = ek;
-        aV.set([a[0], a[1], b[0], b[1]], o * 4); aVK[o * 2] = vt.get(vkey(a)) ?? 3; aVK[o * 2 + 1] = vt.get(vkey(b)) ?? 3; o++;
+      // All twelve vertices bordering this cut share the same crack tips.
+      const ends = [a[0], a[1], b[0], b[1]], ka = vt.get(vkey(a)) ?? 3, kb = vt.get(vkey(b)) ?? 3;
+      const put = (x, y, z, e, h) => {
+        pos[o * 3 + 2] = z;
+        pos[o * 3] = x; pos[o * 3 + 1] = y; aC[o * 2] = cx; aC[o * 2 + 1] = cy; aE[o * 2] = e; aE[o * 2 + 1] = h; aR.set(r4, o * 4); aK[o] = ek;
+        aV.set(ends, o * 4); aVK[o * 2] = ka; aVK[o * 2 + 1] = kb; o++;
+      };
+      for (const z of [0, -PANE_THICKNESS]) {
+        put(cx, cy, z, 1, apo);
+        put(a[0], a[1], z, 0, apo);
+        put(b[0], b[1], z, 0, apo);
       }
+      put(a[0], a[1], 0, 0, -1);
+      put(b[0], b[1], 0, 0, -1);
+      put(b[0], b[1], -PANE_THICKNESS, 0, -1);
+      put(b[0], b[1], -PANE_THICKNESS, 0, -1);
+      put(a[0], a[1], -PANE_THICKNESS, 0, -1);
+      put(a[0], a[1], 0, 0, -1);
     }
   });
   const g = new THREE.BufferGeometry();
@@ -2485,7 +2527,7 @@ function buildPane(P) {
 function paneMat(tex, P) {
   return new THREE.ShaderMaterial({
     uniforms: { uImg: { value: tex }, uPosters: {value:atlasTex}, uT: { value: 0 }, uB: { value: -1 }, uP: { value: new THREE.Vector2(P[0], P[1]) }, uWH: { value: new THREE.Vector2(W, H) } },
-    vertexShader: PANE_VS, fragmentShader: PANE_FS, side: THREE.DoubleSide, depthTest: false, depthWrite: false,
+    vertexShader: PANE_VS, fragmentShader: PANE_FS, side: THREE.DoubleSide,
   });
 }
 function disposePane() { if (!pane) return; pane.mesh.geometry.dispose(); pane.mat.dispose(); pane.tex.dispose(); pane = null; }
@@ -2834,7 +2876,7 @@ function renderFrame() {
   if (pane) {
     renderer.setRenderTarget(null);
     if (!pane.cap) { renderer.copyFramebufferToTexture(pane.tex); pane.cap = true; }
-    renderer.autoClear = false; renderer.render(pane.sc, paneCam); renderer.autoClear = true;
+    renderer.autoClear = false; renderer.clearDepth(); renderer.render(pane.sc, paneCam); renderer.autoClear = true;
   }
 }
 // Speed watch while the intro plays: the probe only timed the black hole, so a device can still fall behind elsewhere. When 24 of the last 30 frames
