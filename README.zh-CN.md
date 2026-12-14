@@ -13,10 +13,10 @@ Claude、ChatGPT 和 Gemini 在终端里等你。敲两下，带着它们的三�
 ## 本地预览
 
 ```bash
-python3 tools/serve.py
+python3 -m http.server 8830 --bind 127.0.0.1 --directory site
 ```
 
-然后打开服务器打印出来的本地地址。
+在仓库根目录运行上面的命令，然后打开[本地预览](http://127.0.0.1:8830/)。
 
 ## 改成你自己的
 

@@ -13,10 +13,10 @@ Claude, ChatGPT and Gemini are waiting in a terminal. Knock twice and watch thre
 ## Local Preview
 
 ```bash
-python3 tools/serve.py
+python3 -m http.server 8830 --bind 127.0.0.1 --directory site
 ```
 
-Then open the local URL printed by the server.
+Run the command from the repository root and open [the local preview](http://127.0.0.1:8830/).
 
 ## Make It Your Own
 
