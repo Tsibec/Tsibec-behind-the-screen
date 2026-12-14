@@ -405,7 +405,7 @@ void main(){
 }`;
 
 const SHARD_FS = SEA_COMMON + CLOUD_BASE + CLOUD_FOG + `
-uniform sampler2D uTerm; uniform sampler2D uAtlas; uniform vec3 uStarW; uniform float uIgnite; uniform float uSeaOn; uniform sampler2D uRefr;
+uniform bool uCasting; uniform sampler2D uTerm; uniform sampler2D uAtlas; uniform vec3 uStarW; uniform float uIgnite; uniform float uSeaOn; uniform sampler2D uRefr;
 // Edge widths are counted in full-resolution pixels (uPxK = DPR / render scale), so a weak device drawn at lower resolution keeps
 // the same hairlines and the same fish/shard detail instead of everything getting thicker
 uniform float uPxK;
@@ -599,6 +599,18 @@ void main(){
       m = clamp(h * 1.7 - .35 + (nz - .5) * .9, 0., 1.);
     } else m = 1. - smoothstep(h * 1.35 - .2, h * 1.35, vEF.x + (vnoise(vW.xy * .07) - .5) * .45);
     col = mix(col, heatCol(clamp(h * (.6 + .4 * m) * (.72 + .56 * vnoise(vW.xy * .11 + 3.)), 0., 1.)), m);
+    if (vHeat.y>.5 && vEF.y<.5 && uCasting) {
+      // The pane and the new facets share a view of the last sky.
+      // Follow the reflected ray until the hot rim closes on the poster.
+      vec2 uv=gl_FragCoord.xy / uRes;
+      vec2 path=uv+.153*R.xy+.28*N.xy;
+      vec3 previous=texture2D(uTerm,clamp(path,.002,.998)).rgb;
+      float angle=1.-smoothstep(.21,.95,ndv);
+      float fade=smoothstep(.12,.53,h);
+      float surface=1.-smoothstep(.043,.31,vEF.x);
+      float silver=fade*(.58+.35*angle)*(1.-.78*surface);
+      col=mix(col,previous*previous*1.37+env*F+.18*glint,silver);
+    }
   }
   if (sea) col = cloudFog(seaFog(col, vW), vW);
   // Aerial perspective over the cloud sea: far birds fade a little toward the sky behind them
@@ -999,7 +1011,7 @@ if (renderer) {
   const blank = new THREE.DataTexture(new Uint8Array([38, 38, 36, 255]), 1, 1); blank.needsUpdate = true;
   stateTex = new THREE.DataTexture(new Float32Array(20), 1, 5, THREE.RGBAFormat, THREE.FloatType); stateTex.needsUpdate = true;
   shardMat = new THREE.ShaderMaterial({
-    uniforms: { ...sea.U, uFaces: {value: Array.from({length:3},()=>new THREE.Vector4())}, uGuides: {value:new THREE.Vector3(-1,-1,-1)}, uCk: { value: new THREE.Vector2(0, 0) }, uState: { value: stateTex }, uTerm: { value: blank }, uAtlas: { value: atlasTex }, uStarW: { value: new THREE.Vector3(0, 0, -380) }, uIgnite: { value: 0 }, uSeaOn: { value: 0 }, uPxK: { value: DPR / RS }, uTxtA: { value: new THREE.Vector4(0, 0, 0, 0) }, uTxtB: { value: new THREE.Vector4(0, 0, 0, 0) } },
+    uniforms: { ...sea.U, uFaces: {value: Array.from({length:3},()=>new THREE.Vector4())}, uGuides: {value:new THREE.Vector3(-1,-1,-1)}, uCk: { value: new THREE.Vector2(0, 0) }, uState: { value: stateTex }, uCasting: {value:false}, uTerm: { value: blank }, uAtlas: { value: atlasTex }, uStarW: { value: new THREE.Vector3(0, 0, -380) }, uIgnite: { value: 0 }, uSeaOn: { value: 0 }, uPxK: { value: DPR / RS }, uTxtA: { value: new THREE.Vector4(0, 0, 0, 0) }, uTxtB: { value: new THREE.Vector4(0, 0, 0, 0) } },
     vertexShader: SHARD_VS, fragmentShader: SHARD_FS, side: THREE.DoubleSide,
   });
   shardMesh = new THREE.Mesh(new THREE.BufferGeometry(), shardMat); shardMesh.frustumCulled = false; scene.add(shardMesh);
@@ -2066,13 +2078,13 @@ function updateCast(t, live) {
     // Continue the radial travel of the drops. Each facet flips out
     // of the stream, catches the light and seats in its own plane.
     const phase=2.39996*i, x=Math.cos(phase), y=Math.sin(phase);
-    const fall=1-smooth01(a/.385), roll=(.74+.39*y)*fall, sn=Math.sin(roll);
-    const back=fall*(.42+.12*x), side=.052*fall*y;
+    const fall=1-smooth01(a/(.485+.069*x)), roll=(.77+.45*y)*fall, sn=Math.sin(roll);
+    const back=fall*(.55+.13*x), side=.087*fall*y;
     hq[0]=sn*x; hq[1]=sn*y; hq[2]=0; hq[3]=Math.cos(roll);
     const dx=s.dx-SW.x, dy=s.dy-SW.y;
-    writeState(i, s.dx-back*dx-side*dy, s.dy-back*dy+side*dx, D*fall*(.18+.117*x), 1, hq, 1, 0,
+    writeState(i, s.dx-back*dx-side*dy, s.dy-back*dy+side*dx, D*fall*(.14+.29*x), 1, hq, 1, 0,
       (.91+.36*y)*Math.exp(-a/.22)+SEAM*smooth01(a/.44), 0,
-      1-.42*fall, (.64+.15*x)*(1-smooth01(a/.69)), 1);
+      1-.41*fall, (.67+.11*x)*(1-smooth01(a/.69)), 1);
   }
   stateTex.needsUpdate = true;
   // Tiles land in three rings (center, edges, corners): one buzz per ring, its notes rolled a beat apart instead of stacked into one cluster
@@ -2744,6 +2756,9 @@ function renderFrame() {
     const box = (u, L) => { if (L) u.set(L[0] / W, L[1] / W, 1 - L[2] / H, L[3] * .5 / H); else u.set(0, 0, 0, 0); };
     box(shardMat.uniforms.uTxtA.value, term.reL); box(shardMat.uniforms.uTxtB.value, term.hint ? term.hintL : null);
   }
+  const castView=castOn && pane && pane.cap;
+  shardMat.uniforms.uTerm.value=castView ? pane.tex : termTex;
+  shardMat.uniforms.uCasting.value=!!castView;
   shardMat.uniforms.uCk.value.set(tIntro, mode === 'intro' ? 1 - smooth01((tIntro - .55) / .4) : 0);
   camera.updateMatrixWorld();
   const wake=sea.U.uWake.value;
