@@ -594,7 +594,7 @@ void main(){
     if (vK>2.5) {
       // Skylight reflected off the lower edge of a droplet.
       float sun = exp(-dot(q-vec2(.08,.41),q-vec2(.08,.41))*8.);
-      gl_FragColor=vec4(vec3(1.,.74,.41)*vA*(.14+vF.x)*(.25+sun*4.8+glint),1.);
+      gl_FragColor=vec4(vec3(1.,.74,.41)*vA*(.14+vF.x)*(.18+sun*2.32+glint*.66),1.);
       return;
     }
     gl_FragColor = vec4(vec3(1.,.81,.64)*(.12*exp(-dot(q,q)*4.)+.8*glint+.14*exp(-abs(dot(q,q)-.66)*6.))*vA*(.15+vF.x),1.);

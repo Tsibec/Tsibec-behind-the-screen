@@ -27,7 +27,7 @@ export function planPassage(shards) {
     const r=s.sw/2.55, a=(s.bs*1.37)%1,b=(s.bth*2.8)%1;
     const p={i, phase:s.bs, x:(a-.52)*760, z:485+720*b, depth:48+184*r,
       speed:36+42*b, when:40.4+5.9*r+.4*Math.sin(s.bth), crest:a*80};
-    if(s.guide) Object.assign(p,{x:s.guide===2?-15:-152,z:451+s.guide*33,depth:s.guide*51,when:s.guide===2?42.7:45.75,speed:46,crest:s.guide===2?93:59});
+    if(s.guide) Object.assign(p,{x:s.guide===2?-15:-205,z:451+s.guide*33,depth:s.guide*51,when:s.guide===2?42.7:43.69,speed:s.guide===2?46:67,crest:s.guide===2?90:60});
     p.guide=s.guide;
     p.impact=path(p,p.when);
     s.passage=p; group.push(p);

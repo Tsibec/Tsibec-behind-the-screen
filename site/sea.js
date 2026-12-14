@@ -242,21 +242,31 @@ function vortex(s, t, out) {
   // Break the circular rim into crossing ribbons as the wake decays.
   const eddy=ss((t-7.32)/.65)*(1-ss((t-8.57)/.61));
   const braid=.31*Math.sin(2*a+5*hf-t)+.24*Math.sin(3*a-7*hf+1.6*t);
-  const rr = (221+203*q)*(1-.62*k*hf)*(1+drift-cut)*(1+eddy*braid);
+  // The first fish cut behind the retreating fluke, while a second
+  // shoal rides the outer return current. A gap opens on the lee side.
+  const lag=.17*hf+.06*q;
+  const crossFlow = bmp(t-lag,7.16,7.68,8.31,8.97);
+  const inside = ss((stream-.36)/.49);
+  const rr = (195+248*q)*(1-.62*k*hf)*(1+drift-cut)*(1+eddy*braid)
+    *(1-crossFlow*inside*(.63+.33*Math.cos(2*a+hf)));
   let dy = k * (hf * 900 - 100) + (1 - k) * (hf - .5) * 287 + 41 * Math.sin(2.1 * t + s.bs) + 83*Math.sin(2*a-s.bth*.5);
   let X = CB[0] + rr * Math.cos(a), Z = CB[2] + rr * Math.sin(a);
   X+=eddy*(105*Math.sin(4*hf+t)+43*Math.sin(4*a-2*t));
+  const sweep=crossFlow*(.33+.67*inside);
+  X+=sweep*(238*Math.sin(3.9*hf-2.27*t)+84*Math.cos(2*a+1.1*t));
+  Z+=sweep*(181*Math.cos(2.48*t-5.2*hf)+106*Math.sin(a+.63*t));
+  dy+=sweep*(172*Math.sin(5*hf-2*t)+68*Math.sin(s.bth+1.8*t));
   Z+=eddy*89*Math.sin(3*hf-1.25*t);
   dy+=eddy*107*Math.cos(2*a+hf*3);
   const tl = k * Math.max(0, dy);
   X += TILT[0] * tl; Z += TILT[1] * tl;
   // Dip below the axis before pulling up, carrying a little momentum past it.
   if (s.lead && t > 7.5) {
-    const l = ss((t - 7.55) / .7), [cp, cl] = seaCam(t);
+    const l = ss((t - 7.55) / .72), [cp, cl] = seaCam(t);
     const f = nrm(cl.map((v,i) => v-cp[i])), u = cross(nrm(cross(f,[0,1,0])), f);
     const lift = -32*bmp(t,7.73,8.07,8.07,8.36) + 27*bmp(t,8.19,8.43,8.43,8.75);
     const right=cross(f,u);
-    const drift=35*bmp(t,7.72,8.13,8.13,8.56)-16*bmp(t,8.29,8.55,8.55,8.82);
+    const drift=46*bmp(t,7.72,8.13,8.13,8.59)-28*bmp(t,8.29,8.55,8.55,8.86);
     X += (cp[0] + f[0]*260 + u[0]*lift+right[0]*drift - X)*l;
     dy += (cp[1] + f[1]*260 + u[1]*lift - y0 - dy)*l;
     Z += (cp[2] + f[2]*260 + u[2]*lift+right[2]*drift - Z)*l;
@@ -388,9 +398,16 @@ function leadAt(s, t, o) {
   leadPos(s, tf, P0); leadPos(s, tf + .02, P1);
   o.x = P0[0]; o.y = P0[1]; o.z = P0[2];
   let dir = [P1[0] - P0[0], P1[1] - P0[1], P1[2] - P0[2]];
-  // Stays upright at the top of the leap, leaning a little toward the sun, so we look up at its back and the spread wings curve
+  // The breast pitches forward at the apex, drops below its ballistic
+  // line, then rises as the first downstroke takes up the load.
+  const load = bmp(t,10.045,10.269,10.284,10.54);
+  const pitch = bmp(t,10.06,10.35,10.39,10.64);
+  const bank = bmp(t,9.96,10.24,10.24,10.53);
+  o.y -= 29*load;
+  o.x += 25*bank*LAT[0]+24*pitch*HDIR.x;
+  o.z += 25*bank*LAT[2]+24*pitch*HDIR.z;
   const up = ss((tf - LEAD_T + .15) / .1) * (1 - ss((tf - LEAD_F - .05) / .3));
-  dir = [dir[0] + 7 * up * HDIR.x, dir[1] + 14 * up, dir[2] + 7 * up * HDIR.z];
+  dir = [dir[0] + (7*up+9*pitch)*HDIR.x+6*bank*LAT[0], dir[1] + 14*up-6*load, dir[2] + (7*up+9*pitch)*HDIR.z+6*bank*LAT[2]];
   // Climbing straight up away from the lens it would be seen end-on, a shapeless lump; it leans across the frame
   // for that stretch so its profile shows, straightening before the breach
   const dl = Math.hypot(...dir) * -.6 * ss((tf - 8.8) / .15) * (1 - ss((tf - 9.28) / .2));
@@ -409,21 +426,21 @@ function leadAt(s, t, o) {
   const qb = headQ(dir, [HDIR.x * (1 - fl), fl, HDIR.z * (1 - fl)], 1);
   o.q = qSlerp(qf, qb, bird);
   // Lean into the first turn while the tips finish opening.
-  const lean = .098*bird*(1-fl);
+  const lean = (.098*bird-.193*bank)*(1-fl);
   const [x,y,z,w] = o.q, c = Math.cos(lean), h = Math.sin(lean);
   o.q = [x*c+w*h, y*c+z*h, z*c-y*h, w*c-x*h];
   o.bird = bird;
   const kick=bmp(t,9.72,9.91,9.94,10.16);
   o.swim = .5 * (1 - ss((tf - LEAD_T + .1) / .15))+.92*kick;
   // The wrist is already on its upstroke when the tips separate.
-  o.flap = bird * (.55 + .4 * ss((t - T.SNAP + .1) / .12));
+  o.flap = bird * (.48 + .45 * ss((t-10.21)/.15));
   // Before the wings open, the flap channel carries signed tail deflection.
   if (tf > 7.91 && tf < 8.53) {
     const stroke = bmp(tf,7.91,8.18,8.18,8.45);
     o.swim += .66*stroke;
     o.flap = s.turn.side * (.12*bmp(tf,8.27,8.4,8.4,8.53)-.38*stroke);
   }
-  o.ph = t < 10.04 ? 13*tf+s.sw+kick*4.1*(t-9.72) : Math.PI/2 - .82*(1-bird)
+  o.ph = t < 10.04 ? 13*tf+s.sw+kick*4.1*(t-9.72) : Math.PI/2 - .82*(1-bird) + 3.54*ss((t-10.196)/.232)
     + 11*Math.max(0,t-T.SLOW1-.02)*ss((t-T.SLOW1)/.06);
   return o;
 }
@@ -597,7 +614,7 @@ export function buildBubbles(shards, P, simAt, rng, fish, trail = []) {
         const coat=peel ? Math.min(1,delay*2.5) : 0;
         const back=peel ? Math.max(0,1.-delay*2.9) : 0;
         add(x+(6+9*coat)*Math.sin(a)+delay*45,YS+2+delay*211-18*back,z+6*Math.cos(a)-delay*47,lift+delay,
-          43+r*.7*Math.sin(a),132+229*rng()-coat*196,r*.43*Math.cos(a)-48,1.8+(s.guide?5.2:1.9)*rng(),.71,.91,3);
+          43+r*.7*Math.sin(a),132+229*rng()-coat*196,r*.43*Math.cos(a)-48,1.4+(s.guide?4.1:1.9)*rng(),.71,.91,3);
       }
       F.push(x,z,lift,s.hl);
       return;

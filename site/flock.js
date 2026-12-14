@@ -339,7 +339,10 @@ void main() {
     float line = vPart.y-.06+.13*sin(p.x*4.+shoal*4.);
     float stripe = exp(-abs(line)*26.)*detail*(.12+1.45*tint)*flecks;
     float band = exp(-abs(line+.18)*5.)*(.19+.7*sky)*(.35+.62*shoal);
-    skin *= mix(vec3(.78,.94,1.),vec3(1.23,1.04,.77),shoal);
+    skin *= mix(vec3(.61,.86,1.),vec3(1.19,1.06,.71),shoal);
+    float mantle = smoothstep(.19,.74,pattern+.38*(tint-.5));
+    skin *= .47+.72*mantle;
+    silver *= .48+.63*mantle;
     vec3 iridescent = mix(vec3(.35,.69,1.09),vec3(1.2,1.1,.55),shoal);
     float saddle = smoothstep(.15,.51,vPart.y+.23*speckle);
     float pepper = smoothstep(.52,.75,flecks-.2*speckle);
@@ -467,7 +470,8 @@ void main() {
     float wash = max(0.,dot(n,normalize(vec3(.092,.71,-.74))));
     float grazing = pow(1.-abs(dot(n,V)),2.);
     col += (wash*.36+grazing*.28)*uStorm.w*vec3(.43,.61,1.);
-    col += tint*heat*(.15+.41*wash+.47*grazing);
+    float vane=texture2D(uNoise,vPart.yz*.78+vSeed).r;
+    col += tint*heat*(.013+.38*wash+.24*grazing)*(.26+1.08*vane);
   }
   col += tint*heat*heat*(.12+1.65*max(0.,1.-abs(dot(n,V))));
   col = cloudFog(seaFog(col,vW),vW);

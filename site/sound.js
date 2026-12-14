@@ -70,8 +70,9 @@ export function createSound(ac, out, real = (a, d) => d) {
   const at = (t0, f) => { if (t0 <= ac.currentTime + .12) f(); else queue.push([t0, f]); };
   const flush = n => { for (let i = queue.length - 1; i >= 0; i--) if (queue[i][0] <= n + .12) { const f = queue[i][1]; queue.splice(i, 1); f(); } };
   const blip = (t0, f, v) => {
-    const o = ac.createOscillator(), g = gain(0); o.frequency.setValueAtTime(f, t0); o.frequency.exponentialRampToValueAtTime(f * 1.9, t0 + .07);
-    g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(v, t0 + .008); g.gain.exponentialRampToValueAtTime(.0001, t0 + .09);
+    const o = ac.createOscillator(), g = gain(0); o.frequency.setValueAtTime(f, t0); o.frequency.exponentialRampToValueAtTime(f * 1.39, t0 + .041);
+    g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(v*.49, t0 + .004); g.gain.exponentialRampToValueAtTime(.0001, t0 + .056);
+    burst(t0,.13,'bandpass',f*1.2,1.28,v*1.16);
     o.connect(g).connect(osb); o.start(t0); o.stop(t0 + .12);
   };
   // Glassy ping: a soft sine with a faint overtone, panned, for each shard as it turns into a fish
@@ -106,7 +107,7 @@ export function createSound(ac, out, real = (a, d) => d) {
       }
     }],
     [storyAt(22.1),n=>{burst(n,2.25,'lowpass',235,.7,.64,.44); thump(n,49,.21,1.95);}],
-    ...[40.95,41.53,42.7,43.38,44.21,45.75,46.28].map((sec,i)=>[storyAt(sec),n=>{
+    ...[40.95,41.53,42.7,43.38,44.21,43.69,46.28].map((sec,i)=>[storyAt(sec),n=>{
       const pan=.58*Math.sin(i*2.4);
       burst(n,.46,'bandpass',1350+170*i,1,.22,pan);
       burst(n+.09,.38,'highpass',3000,.62,.072,pan);
@@ -116,6 +117,11 @@ export function createSound(ac, out, real = (a, d) => d) {
         burst(n+.77,.55,'bandpass',405,.78,.28,pan*.7);
       }
     }]),
+    [storyAt(49.4),n=>{
+      // Carry the air from the wings through to the first rain.
+      burst(n,3.7,'bandpass',488,.49,.32,-.25);
+      burst(n+1.21,3.4,'lowpass',868,.63,.31,.29);
+    }],
     [storyAt(57.1),n=>{
       thump(n,39,.36,1.7); burst(n,.35,'lowpass',1300,.66,.39,-.3);
       for(let i=0;i<8;i++){
@@ -171,7 +177,7 @@ export function createSound(ac, out, real = (a, d) => d) {
       burst(n, .32, 'bandpass', 1100, .8, .22);
       for (let i=0;i<10;i++) {
         const u=i/9;
-        burst(w(.04+.26*u),.42,'bandpass',680+450*Math.sin(u*3.1),.98,.098*(1-.4*u),Math.cos(u*Math.PI)*.8);
+        burst(w(.04+.26*u),.42,'bandpass',440+340*Math.sin(u*3.1),.78,.059*(1-.4*u),Math.cos(u*Math.PI)*.8);
       }
     }],
     // The ring lifts into a funnel: a rising swirl of water, swinging left to right
@@ -232,7 +238,7 @@ export function createSound(ac, out, real = (a, d) => d) {
       for (const [te, f] of ONE) if (last < te && t >= te) f(n, d => n + real(te, d));
       flush(n);
       // Underwater bubbles: individual blips rising
-      if (t > ST.SPLASH && t < ST.BREACH && (t < ST.HANG0 - .1 || t > ST.HANG1 + .05) && Math.random() < dt * (t < ST.FISH1 ? 9 : 4)) blip(n + Math.random() * .03, 380 + Math.random() * 900, (.035 + .03 * Math.random())*(1-.93*bump(t,5.7,6.32,7.53,8.3)));
+      if (t > ST.SPLASH && t < ST.BREACH && (t < ST.HANG0 - .1 || t > ST.HANG1 + .05) && Math.random() < dt * (t < ST.FISH1 ? 9 : 4)) blip(n + Math.random() * .03, 380 + Math.random() * 900, (.022 + .023 * Math.random())*(1-.93*bump(t,5.7,6.32,7.53,8.3)));
       last = t;
       const live = t < SPU.STOP, sec=elapsed(t);
       const hush = 1-.988*bump(sec,79.6,83.5,85.7,87.4);

@@ -473,9 +473,9 @@ void main(){
     line *= cg;
     // The first crack runs across the dry screen. Once submerged, use
     // the actual bevel reflection below, including during the fold.
-    float rk = sea ? smoothstep(.9,1.2,uCk.x) : 0.;
+    float rk = sea ? smoothstep(.53,.94,uCk.x) : 0.;
     float tx = uCk.y * max(txtBox(uTxtA), txtBox(uTxtB));
-    col += (line * 1.9 + glow * .3) * vFx.y * (sea ? vec3(.2,.74,1.) : lin(vec3(1.,.72,.5))) * (1.-rk) * (1.-.96*tx);
+    col += (line * 1.52 + glow * .18) * vFx.y * (sea ? vec3(.22,.53,.68) : lin(vec3(1.,.72,.5))) * (1.-rk) * (1.-.96*tx);
     if (!sea) col += (line * 1.7 + glow * .55) * vFx.z * lin(vec3(.93, .6, .34)) * 1.5;
   } else if (vEF.y < 1.5) {
     col = lin(vec3(.04, .045, .055)) + env * (.35 + F) + glint * .8;
@@ -501,7 +501,7 @@ void main(){
     inward -= Ng*dot(Ng,inward);
     inward /= max(1e-7,length(inward));
     float chip = texture2D(uNoise,vLoc*.34).a;
-    float bevel = vEF.y<1.5 ? 1.-smoothstep(.1,1.1+1.75*chip,e) : 0.;
+    float bevel = vEF.y<1.5 ? 1.-smoothstep(.08,.56+1.22*chip,e) : 0.;
     Ng = normalize(Ng-inward*bevel*(.51+chip));
     vec3 Rg = reflect(-V, Ng);
     float Fg = .04 + .96 * pow(1. - clamp(dot(Ng, V), 0., 1.), 5.), rg = max(dot(Rg, uSunW), 0.);
@@ -514,7 +514,7 @@ void main(){
     float dispersion = .004+.016*bevel;
     vec3 tr = vec3(texture2D(uRefr,suv-o*(1.-dispersion)).r,texture2D(uRefr,suv-o).g,texture2D(uRefr,suv-o*(1.+dispersion)).b);
     float rimB = bevel * smoothstep(.06,.95,Rg.y) * (.18+1.35*chip);
-    float rimD = vEF.y<1.5 ? .4*smoothstep(.75,1.5,e)*(1.-smoothstep(1.5,4.,e)) : 0.;
+    float rimD = vEF.y<1.5 ? .26*smoothstep(.75,1.5,e)*(1.-smoothstep(1.5,4.,e)) : 0.;
     vec3 up = waterCol(vW, vec3(0., 1., 0.));
     vec3 g;
     if (vEF.y > 1.5) {
@@ -561,7 +561,9 @@ void main(){
     // Right after the burst, shards near the screen plane still read as the dark screen with its text; they turn to glass as they sink away
     // Once the pane has burst (uCk.y fades out over .55–.95) the cut edges are glass right away: a matte grey side made the fresh
     // shards read as board
-    col = mix(col, g, 1. - smoothstep(-700., -150., vW.z) * (1. - ff) * (vEF.y > 1.5 ? uCk.y : 1.));
+    float dive = smoothstep(.47,1.35,uCk.x);
+    g /= 1.+(.41+.78*(1.-chip))*max(0.,max(g.r,max(g.g,g.b))-.63)*(1.-ff);
+    col = mix(col, g, 1. - smoothstep(-695., -91., vW.z)*(1.-.46*dive) * (1. - ff) * (vEF.y > 1.5 ? uCk.y : 1.));
   }
   if (sea && vW.y < uYs) {
     // Caustics: animated light web focused by the surface onto upward-facing surfaces
@@ -1205,11 +1207,19 @@ function aimBurst(P, full = true) {
   shards.forEach(s => {
     if (s.school) return;
     const dist = Math.hypot(s.cx - P[0], s.cy - P[1]), near = Math.exp(-dist / 240), dl = dist || 1;
-    const sp = 110 + 560 * near + s.r1 * 170;
-    s.vx = (s.cx - P[0]) / dl * sp; s.vy = (s.cy - P[1]) / dl * sp + 40 * s.r2;
+    // Fissures shed adjacent splinters in fans. The broad panes pivot
+    // slowly while small fragments roll in the forward current.
+    const a = Math.atan2(s.cy-P[1],s.cx-P[0]);
+    const fan = .26*Math.cos(3*a+.3)+.17*Math.sin(5*a-.72)+.08*Math.sin(9*a+dist*.028);
+    const heft = Math.min(1, Math.sqrt(s.area)/78);
+    const sp = (126+510*near+225*s.r1)*(1+fan)*(.99-.31*heft);
+    const angle = a+.16*Math.cos(a*4)+(.52*s.r2-.26)*(1-heft);
+    s.vx = Math.cos(angle)*sp;
+    s.vy = Math.sin(angle)*sp+40*s.r2;
     s.vz = -(240 + 720 * near) * (.7 + .6 * s.r3);
     s.w = (1.4 + 7 * near + s.r4 * 2.6) * (s.r2 < .5 ? -1 : 1);
-    s.bs = T_BURST + dist / 5200;
+    s.w *= 1.16-.59*heft;
+    s.bs = T_BURST + dist / 5100 + .026*heft+.022*s.r3;
   });
   orbit.yaw = (P[0] > 0 ? -1 : 1) * .82;
   orbit.ax = (P[0] + SW.x) / 2; orbit.ay = (P[1] + SW.y) / 2; orbit.az = -170;
@@ -1370,8 +1380,8 @@ function planDrop(rng) {
     const d2 = isH ? 190 : 230 + 220 * b, l2 = isH ? 0 : side * (40 + 170 * c), h2 = isH ? 10 : (d - .5) * 300;
     const p2 = [0, 1, 2].map(k => c2[k] + f2[k] * d2 + r2[k] * l2 + u2[k] * h2);
     if (s.guide) {
-      const side=s.guide-2, distance=190+Math.sqrt(s.area)*1.1;
-      for(let k=0;k<3;k++) p2[k]=c2[k]+distance*(f2[k]+side*.136*r2[k]+(.036-.302*side)*u2[k]);
+      const side=s.guide===1 ? 0 : s.guide===2 ? -1 : 1, distance=244+Math.sqrt(s.area)*1.21;
+      for(let k=0;k<3;k++) p2[k]=c2[k]+distance*(f2[k]+side*.099*r2[k]+(.036-.255*side)*u2[k]);
     }
     else {
       const sign=j%2?1:-1;
@@ -1429,12 +1439,12 @@ function shardAt(s, t, out, sim = simT) {
     const w = smooth01((t - 2.86) / .52) * (1 - smooth01((t - 5.13) / .29));
     const side=s.guide===1 ? 0 : s.guide===2 ? 1 : -1;
     const range = (side ? 363 : 309) + 19*Math.sin(t*3.1+s.guide)
-      + 155*(1-smooth01((t-3.56)/.82));
-    const run = 48*(t-4.85)+side*31;
+      + 58*(1-smooth01((t-3.45)/.88));
+    const run = 39*(t-4.85)+side*25;
     const rise = side*(W>H ? 76 : 107)+4+18*Math.sin(4*t+s.guide);
     for (let k = 0; k < 3; k++)
       out[k] += w * (eye[k] + forward[k] * range + right[k] * run + up[k] * rise - out[k]);
-    const tilt=.24*Math.sin(t*4+s.guide)+1.07*Math.sin(6*(t-3.13)+s.guide)*Math.max(0,1-Math.abs(t-3.65)/.61);
+    const tilt=.24*Math.sin(t*4+s.guide)+1.77*Math.sin(6*(t-3.13)+s.guide)*Math.max(0,1-Math.abs(t-3.65)/.61);
     const face=headQ(right.map((a,i)=>a+tilt*forward[i]+.12*side*up[i]),up,0);
     return qSlerp(qMul(qAxis(0,0,1,sk[4]),qAxis(s.ax,s.ay,s.az,s.tilt*ck+sk[3])),face,w);
   }
@@ -1504,7 +1514,7 @@ function flashAt(s, t, p, q) {
   if (t < 2) {
     // Bullet time: sea light through the hole catches each pane in turn as the camera sweeps round the crown
     const h = nrm3([SEA_L[0] + V[0], SEA_L[1] + V[1], SEA_L[2] + V[2]]);
-    return 1.5 * Math.pow(Math.abs(nx * h[0] + ny * h[1] + nz * h[2]), 30) * smooth01((t - .75) / .15) * (1 - smooth01((t - 1.7) / .2));
+    return 0.64 * Math.pow(Math.abs(nx * h[0] + ny * h[1] + nz * h[2]), 30) * smooth01((t - .75) / .15) * (1 - smooth01((t - 1.7) / .2));
   }
   const _ = V, h = nrm3([SUNW.x + V[0], SUNW.y + V[1], SUNW.z + V[2]]);
   const g = Math.pow(Math.abs(nx * h[0] + ny * h[1] + nz * h[2]), 24) * smooth01((t - 3.35) / .25) * (1 - smooth01((t - 4.35) / .3));
@@ -1550,11 +1560,11 @@ function planSkim(rng) {
     // Out over the side of the column and over the top of its arc
     const tc = t0 + .14, [, , rc] = cam(tc), ko = side * (45 + 80 * r8);
     const pc = [b0[0] + v0[0] * .1 + rc[0] * ko, b0[1] + v0[1] * .1 + 35 + 45 * r5, b0[2] + v0[2] * .1 + rc[2] * ko];
-    const ta = t0 + .3 + .12 * r2, [ca, fa, ra] = cam(ta), da = 400 + 775 * depth, la = side * (23 + (247 + 230*outer)*r4) * reach;
-    const pa = [ca[0] + fa[0] * da + ra[0] * la, Math.max(YS + 42 + (94+245*depth)*r5*r5 + 74*r8, ca[1] - 110 + 150 * r5), ca[2] + fa[2] * da + ra[2] * la];
+    const ta = t0 + .3 + .12 * r2, [ca, fa, ra] = cam(ta), da = 400 + 775 * depth, la = side * (69 + (234 + 262*outer)*r4) * reach;
+    const pa = [ca[0] + fa[0] * da + ra[0] * la, Math.max(YS + 41 + (60+170*depth)*r5*r5 + 51*r8, ca[1] - 110 + 150 * r5), ca[2] + fa[2] * da + ra[2] * la];
     const tb = Math.max(11.49 + .21*r6 + .13*outer, ta + .20), [cb, fb, rb] = cam(tb), db = 318 + 849*depth + 3.1*Math.max(0,s.hl-26) - (s.lead ? 136 : 0), lb = side * (61 + 79*outer + (285 + 482*outer)*r4) * reach;
     const pb = [cb[0] + fb[0] * db + rb[0] * lb, cb[1] + 32 + (170 + 217*outer) * r5 * r5 + 46*Math.sin(5*r4+side), cb[2] + fb[2] * db + rb[2] * lb];
-    const clearance=16+.87*s.hl+23*r7+68*depth*r5;
+    const clearance=16+.87*s.hl+16*r7+49*depth*r5;
     pb[1]=Math.max(pb[1],YS+clearance+33*r6+82*r2*r2);
     const ts = [t0, tc, ta, tb, SKIM[1]], ps = [b0, pc, pa, pb, b1];
     const ms = [v0, null, null, null, b1.map((v, c) => (v - b1p[c]) / .02)];
@@ -1919,7 +1929,7 @@ function updateShards(t) {
       if (s.drop && t > DROP[0] && t < DROP[1]) {
         dropAt(s.drop, t, hp);
         if (s.drop.hero) {
-          const turn = s.guide ? (t - 3.13) / .34 : (t - 2.98) / .25;
+          const turn = s.guide ? (t - 2.96) / .48 : (t - 2.98) / .25;
           q = qSlerp(q, s.drop.face, smooth01((t - 2.55) / .2) * (1 - smooth01(turn)));
         }
       }
