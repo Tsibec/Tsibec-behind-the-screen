@@ -107,7 +107,13 @@ vec4 disk(vec3 p, float r, vec3 k){
   float wind = vn(cloud*2.2+.81*plume);
   float smoke = .49*wind+.28*vn(cloud*4.8+wind)+.23*vn(cloud*11.9);
   float depth = smoothstep(.27,.72,smoke)*(.21+.76*detail);
-  tex *= .57+1.12*smoothstep(.22,.79,fibre);
+  // Cross the thin, hot mid-plane and its cooler, offset upper skin.
+  // Along grazing rays the foreground can hide the foot of a bright knot.
+  float path = min(3.8, .22/(.028+abs(k.y)));
+  vec3 cap = vec3(q*r, lane*1.3) + vec3(-q.y,q.x,los)*path;
+  float gap = vn(cap*3.6+1.52*wind)*.65 + vn(cap*10.7+1.37*plume)*.35;
+  float absorption = smoothstep(.32,.81,gap)*detail;
+  tex *= .42+1.48*smoothstep(.22,.79,fibre);
   tex = mix(tex,.26+1.68*smoke*smoke+.53*skin,depth);
   tex = mix(tex,.21+1.36*plume*plume,.36*smoothstep(.32,.81,plume));
   tex *= (.58+1.07*smoothstep(.24,.8,cell))*(.21+1.52*smoothstep(.25,.71,gas));
@@ -121,7 +127,7 @@ vec4 disk(vec3 p, float r, vec3 k){
   // Art direction: drop the transverse (time-dilation) redshift so the near disk, seen side-on up close, burns instead of going dull; keep only the beaming
   float gn = g / max(sqrt(max(1. - beta * beta, .05)) * sqrt(1. - 2. / r), .05);
   float T = pow(RIN / r, .95) * pow(gn, .8) * (1. - .55 * uCool * (1. - .3 * smoothstep(1.3, 2.2, gn)));
-  T *= .76+.44*gas+.095*skin;
+  T *= .71+.56*gas+.115*skin-.142*absorption;
   vec3 col = mix(vec3(.34, .04, .012), vec3(.9, .2, .04), smoothstep(.12, .38, T));
   col = mix(col, vec3(1., .5, .12), smoothstep(.36, .62, T));
   col = mix(col, vec3(1., .74, .34), smoothstep(.68, 1.02, T));
@@ -131,6 +137,8 @@ vec4 disk(vec3 p, float r, vec3 k){
   float opacity = edge*(.39+.48*n2+.27*n1+.24*fibre);
   float lower = max(0.,-k.y);
   x *= 1.-.32*lower*smoothstep(.28,.8,plume);
+  x *= exp(-absorption*vec3(.26,.64,.98)*path);
+  x += vec3(.85,.33,.085)*pow(gap,5.)*cell*detail;
   return vec4(1.6 * (1. - exp(-x / 1.6)), clamp(opacity,0.,.96));
 }
 // Black hole: trace rays backward from camera. Geodesics stay in the camera-BH-ray plane, integrating Schwarzschild u'' = 3u² − u (u = 1/r) over deflection angle φ;

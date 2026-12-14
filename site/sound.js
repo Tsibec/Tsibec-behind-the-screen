@@ -129,10 +129,21 @@ export function createSound(ac, out, real = (a, d) => d) {
       burst(n+.065,.28,'highpass',2250,.96,.053,pan);
     }]),
     [storyAt(63.85),n=>burst(n,2.3,'lowpass',115,.71,.29,.5)],
-    ...voices.map((f,i)=>[storyAt(106.62+.26*(2-i)),n=>ping(n,f,.033,(i-1)*.33)]),
-    [storyAt(107.96),n=>{
-      thump(n,141,.39,.21); burst(n,.092,'lowpass',1950,1.1,.42);
-      ping(n+.004,959,.064,0); ping(n+.008,1831,.026,-.04);
+    ...voices.map((f,i)=>[storyAt(106.21+.26*(2-i)),n=>ping(n,f,.037,(i-1)*.33)]),
+    [storyAt(107.67),n=>{
+      // The first knock heard through the other side of intact glass.
+      // Same resonances, less treble, no running cracks.
+      thump(n,103,.51,.36);
+      burst(n,.035,'bandpass',738,1.48,.62);
+      burst(n,.016,'highpass',1800,.7,.24);
+      for (const [f,level,tail] of [[421,.15,.16],[924,.083,.24],[2350,.068,.47],[3710,.032,.28],[5180,.018,.2]]) {
+        const o=ac.createOscillator(), g=gain(0);
+        o.frequency.value=f;
+        g.gain.setValueAtTime(0,n);
+        g.gain.linearRampToValueAtTime(level,n+.003);
+        g.gain.exponentialRampToValueAtTime(.0001,n+tail);
+        o.connect(g).connect(osb); o.start(n); o.stop(n+tail);
+      }
     }],
     // Dive into the sea: deep thump + splash
     [ST.SPLASH, n => { thump(n, 55, .55, .7); burst(n, .9, 'lowpass', 1400, .7, .5); }],

@@ -651,6 +651,7 @@ uniform sampler2D uNoise;
 ${LENS}
 uniform sampler2D tDiffuse; uniform sampler2D uField; uniform vec2 uTexel; uniform float uAmt;
 uniform vec4 uReturn;
+uniform float uKnuckle;
 uniform vec2 uStarUv; uniform float uAspect; uniform vec2 uShockC; uniform vec3 uShock; uniform float uSoft;
 uniform sampler2D uRays; uniform float uRaysK; uniform vec2 uRaySun; uniform float uBeamK; uniform float uBeamA;
 varying vec2 vUv;
@@ -706,6 +707,16 @@ void main(){
       blur += cap*.006;
       glint += cap*.12*exp(-6.*dot(n+vec2(.18,.59),n+vec2(.18,.59)));
     }
+  }
+  // The reply travels out through the pane before the viewer can tap.
+  // Displace the image below the glass, leaving the lettering still.
+  float stress=0.;
+  if (uKnuckle>0. && uKnuckle<.42) {
+    vec2 gap=(vUv-uReturn.xy)*asp;
+    float r=length(gap), x=r-uKnuckle*1.18;
+    float decay=(1.-smoothstep(.04,.42,uKnuckle))*smoothstep(0.,.028,uKnuckle);
+    stress=(exp(-6200.*x*x)-.54*exp(-3000.*(x+.03)*(x+.03)))*decay;
+    uv+=gap/max(.005,r)*(.012*stress/asp);
   }
   vec4 frame = texture2D(tDiffuse,uv);
   vec3 col = frame.rgb + vec3(1.,.71,.42)*glint + lin(vec3(1., .8, .6)) * ring * ring * .3;
@@ -804,17 +815,21 @@ void main(){
   }
   if (uReturn.z>0.) {
     vec2 q=(vUv-uReturn.xy)*asp;
-    float age=uReturn.z, merge=smoothstep(.29,.91,age);
+    float age=uReturn.z, merge=smoothstep(.24,.97,age);
+    float press=exp(-32.*abs(uKnuckle));
+    float echo=max(0.,stress)*smoothstep(.13,.37,abs(q.x)+.5*abs(q.y));
+    col+=vec3(1.,.63,.34)*(.12*echo+.82*press*exp(-75.*length(q)));
     for (int i=0;i<3;i++) {
-      float a=float(i)*2.0944+age*1.51+.6;
+      float a=float(i)*2.0944+age*1.15+.6;
       vec2 p=q-.053*(1.-merge)*vec2(cos(a),sin(a));
       vec3 ink=i==0?vec3(1.,.26,.06):i==1?vec3(.07,1.,.45):vec3(.12,.39,1.);
       float d=length(p);
-      col+=ink*(exp(-800.*d)+.33*exp(-130.*d))*smoothstep(.0,.28,age)*(1.-smoothstep(.74,.98,age));
+      float strike=exp(-22.*abs(age-.47+.144*float(i)));
+      col+=ink*((1.45+strike)*exp(-597.*d)+.31*exp(-159.*d))*smoothstep(.0,.24,age)*(1.-smoothstep(.84,1.,age));
     }
-    vec2 xy=abs(q)-vec2(.005,.009);
+    vec2 xy=abs(q)-vec2(.005,.009)*(1.+.68*press);
     float box=1.-smoothstep(-.0007,.0007,max(xy.x,xy.y));
-    col=mix(col,vec3(.97,.28,.092),box*smoothstep(.81,.98,age)*uReturn.w);
+    col=mix(col,vec3(.97,.28,.092),box*smoothstep(.96,1.,age)*uReturn.w);
   }
   gl_FragColor = vec4(col, 1.);
 }`;
@@ -951,6 +966,7 @@ if (renderer) {
   whale = createWhale(scene, sea);
   for (const name of ['uYs','uSeaT','uWet','uWake','uLensAge','uNoise','uCamMat','uLens']) comp.uniforms[name] = sea.U[name];
   comp.uniforms.uReturn = {value:new THREE.Vector4()};
+  comp.uniforms.uKnuckle = {value:-1};
   comp.uniforms.uCapture = { value: 0 }; comp.uniforms.uShutter = { value: 0 };
   comp.uniforms.uFilm = { value: 0 }; comp.uniforms.uOptics = { value: 0 };
   sky = createSky(renderer, sea.U, W, H, RS, scene);
@@ -2673,9 +2689,10 @@ function renderFrame() {
   if (comp.enabled) {
     const cu = comp.uniforms;
     const ending = mode==='intro' && tIntro>22.24 && tIntro<T_BANG;
+    cu.uKnuckle.value = ending ? elapsed(tIntro)-107.67 : -1;
     if (ending) {
       v3.copy(rimPoint()).project(camera);
-      cu.uReturn.value.set(.5+.5*v3.x,.5+.5*v3.y,Math.min(1,(elapsed(tIntro)-elapsed(22.24))/1.95),knock3||freezeAt>=0||cursorOn()?1:0);
+      cu.uReturn.value.set(.5+.5*v3.x,.5+.5*v3.y,Math.min(1,(elapsed(tIntro)-elapsed(22.24))/(107.67-elapsed(22.24))),knock3||freezeAt>=0||tIntro<SPU.WAIT||cursorOn()?1:0);
     } else cu.uReturn.value.z=0;
     cu.uCapture.value = sOn ? smooth01((tIntro-.52)/.84)*(1-smooth01((tIntro-SPU.FREEZE+.45)/.45)) : 0;
     cu.uShutter.value = Math.floor(elapsed(tIntro)*48);
