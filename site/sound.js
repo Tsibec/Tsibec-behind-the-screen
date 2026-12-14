@@ -139,10 +139,15 @@ export function createSound(ac, out, real = (a, d) => d) {
     [storyAt(107.67),n=>{
       // The first knock heard through the other side of intact glass.
       // Same resonances, less treble, no running cracks.
-      thump(n,103,.51,.36);
-      burst(n,.059,'bandpass',659,1.12,.85);
-      burst(n,.016,'highpass',1800,.7,.24);
-      for (const [f,level,tail] of [[318,.27,.18],[624,.096,.13],[2350,.033,.21],[3710,.019,.15],[5180,.012,.1]]) {
+      thump(n,87,.49,.25);
+      burst(n,.016,'highpass',1820,.7,.49);
+      burst(n+.004,.068,'bandpass',2600,.84,.58);
+      // The finger pad releases before the pane has stopped vibrating.
+      burst(n+.068,.039,'bandpass',581,1.6,.34);
+      thump(n+.069,137,.19,.092);
+      burst(n,.074,'bandpass',706,1.91,1.39);
+      burst(n+.016,.17,'lowpass',869,.83,.41);
+      for (const [f,level,tail] of [[318,.21,.24],[624,.098,.13],[2350,.061,.28],[3710,.034,.24],[5180,.021,.17]]) {
         const o=ac.createOscillator(), g=gain(0);
         o.frequency.value=f;
         g.gain.setValueAtTime(0,n);

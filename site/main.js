@@ -312,7 +312,7 @@ function makeTargets(rng) {
 
 // ———————————————— WebGL ————————————————
 const BG_FS = `
-uniform vec2 uRes; uniform float uDpr; uniform vec2 uStar; uniform float uStarR; uniform float uIgnite; uniform float uTime; uniform vec2 uPar; uniform vec2 uSky;
+uniform vec2 uRes; uniform float uDpr; uniform vec2 uStar; uniform float uCast; uniform float uStarR; uniform float uIgnite; uniform float uTime; uniform vec2 uPar; uniform vec2 uSky;
 float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float noise(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3. - 2. * f);
   return mix(mix(hash(i), hash(i + vec2(1., 0.)), u.x), mix(hash(i + vec2(0., 1.)), hash(i + vec2(1., 1.)), u.x), u.y); }
@@ -345,6 +345,10 @@ void main(){
   vec3 orange = lin(vec3(.843, .467, .341)), hot = lin(vec3(1., .79, .66));
   float core = exp(-r * r * 150.), halo = exp(-r * 2.4);
   vec3 star = orange * s * 1.15 + hot * s * (1. - smoothstep(0., .5, r)) * .9 + vec3(1., .94, .86) * core * 2.1 + orange * halo * .16 + orange * rays * .38;
+  // The first light is still the ring reflected in the molten glass.
+  float rim = length(d*vec2(1.,1.33));
+  float hotEdge = exp(-abs(rim-.91)*10.)*(.32+.96*n1)*(.45+.53*cos(a+1.4));
+  star=mix(star,orange*(hotEdge+halo*.37+rays*.59)+hot*core*(1.+1.65*uCast),uCast);
   float ig = uIgnite;
   col *= mix(.35, 1., clamp(ig, 0., 1.));
   col += star * ig + orange * exp(-r * 1.4) * max(ig - 1., 0.) * .9;
@@ -838,9 +842,9 @@ void main(){
   if (uReturn.z>0.) {
     vec2 q=(vUv-uReturn.xy)*asp;
     float age=uReturn.z, merge=smoothstep(.24,.97,age);
-    float press=exp(-32.*abs(uKnuckle));
+    float press=exp(-19.*abs(uKnuckle));
     float echo=max(0.,stress)*smoothstep(.16,.37,abs(q.x)+.5*abs(q.y));
-    col+=vec3(1.,.63,.34)*(.021*echo+.82*press*exp(-75.*length(q)));
+    col+=vec3(1.,.63,.34)*(.057*echo+1.47*press*exp(-57.*length(q)));
     for (int i=0;i<3;i++) {
       float a=float(i)*2.0944+age*1.15+.6;
       vec2 p=q-.053*(1.-merge)*vec2(cos(a),sin(a));
@@ -978,7 +982,7 @@ if (renderer) {
 
   bgMat = new THREE.ShaderMaterial({
     uniforms: { uRes: { value: new THREE.Vector2(W * RS, H * RS) }, uDpr: { value: RS }, uStar: { value: new THREE.Vector2(W / 2, H / 2) },
-      uStarR: { value: 240 }, uIgnite: { value: 0 }, uTime: { value: 0 }, uPar: { value: new THREE.Vector2() }, uSky: { value: new THREE.Vector2() } },
+      uCast: {value:0}, uStarR: { value: 240 }, uIgnite: { value: 0 }, uTime: { value: 0 }, uPar: { value: new THREE.Vector2() }, uSky: { value: new THREE.Vector2() } },
     vertexShader: 'void main(){ gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: BG_FS, depthTest: false, depthWrite: false,
   });
   const bgGeo = new THREE.BufferGeometry();
@@ -1099,9 +1103,10 @@ function layout() {
   if (shardMat) shardMat.uniforms.uStarW.value.copy(SW);
   // After the burst, molten gold casts tiles radially: center first, then edges, corners last
   const dm = Math.max(...tiles.map(T => Math.hypot(T.cx - gridC.x, T.cy - gridC.y))) || 1;
-  castT = tiles.map(T => T_BANG + .12 + .32 * Math.hypot(T.cx - gridC.x, T.cy - gridC.y) / dm);
+  castT = tiles.map(T => T_BANG + .172 + .394 * Math.hypot(T.cx - gridC.x, T.cy - gridC.y) / dm
+    + .034*(1+Math.sin(T.i*2.84)));
   castOrder = tiles.map((T, i) => i).sort((a, b) => castT[a] - castT[b]);
-  castEnd = Math.max(...castT) + 1.1;
+  castEnd = Math.max(...castT) + .88;
 }
 
 function rebuildGeometry() {
@@ -1355,8 +1360,12 @@ function updateDrops(t) {
     } else {
       // Burst: launch from ✻ along an arc into each drop's target tile
       const e = clamp01((t - T_BANG) / (d.ta - T_BANG)), ee = 1 - Math.pow(1 - e, 1.6);
-      sp3[0] = SW.x + (d.tx - SW.x) * ee; sp3[1] = SW.y + (d.ty - SW.y) * ee; sp3[2] = SW.z * (1 - ee) + 150 * Math.sin(Math.PI * ee);
-      size = d.r * .55 * smooth01((t - T_BANG) / .04) * (1 - smooth01((t - d.ta) / (d.hold ? .16 : .06)));
+      const travel=ee*(.58+.42*smooth01((t-d.ta)/.385));
+      const curl=.11*Math.sin(Math.PI*travel)*(1.+d.jr*4.);
+      sp3[0]=SW.x+(d.tx-SW.x)*travel-(d.ty-SW.y)*curl;
+      sp3[1]=SW.y+(d.ty-SW.y)*travel+(d.tx-SW.x)*curl;
+      sp3[2]=SW.z*(1-ee)+D*.18*ee*(1-smooth01((t-d.ta)/.385))+D*(.16+1.2*d.jr)*Math.sin(Math.PI*ee);
+      size = d.r * (.36+1.38*d.jr) * smooth01((t - T_BANG) / .057) * (1 - smooth01((t - d.ta) / (d.hold ? .16 : .06)));
       heat = .45 - .2 * e;
     }
     P3[i * 3] = sp3[0]; P3[i * 3 + 1] = sp3[1]; P3[i * 3 + 2] = sp3[2]; SZ[i] = t < T_BANG ? sm : size * 3.1; HT[i] = heat; GL[i] = glow;
@@ -2045,8 +2054,16 @@ function updateCast(t, live) {
   for (let i = 0; i < N; i++) {
     const s = shards[i], a = t - castT[s.tile] - s.pd;
     if (a < 0) { writeState(i, s.dx, s.dy, 0, 1, Q0, 1, 0, 0, 0, 0, 0, 1); continue; }
-    writeState(i, s.dx, s.dy, -70 * Math.exp(-a / .12), 1, Q0, 1, 0, 1.5 * Math.exp(-a / .3) + SEAM * smooth01(a / .4), 0,
-      1 - .42 * Math.exp(-a / .07), .75 * (1 - smooth01(a / .75)), 1);
+    // Continue the radial travel of the drops. Each facet flips out
+    // of the stream, catches the light and seats in its own plane.
+    const phase=2.39996*i, x=Math.cos(phase), y=Math.sin(phase);
+    const fall=1-smooth01(a/.385), roll=(.74+.39*y)*fall, sn=Math.sin(roll);
+    const back=fall*(.42+.12*x), side=.052*fall*y;
+    hq[0]=sn*x; hq[1]=sn*y; hq[2]=0; hq[3]=Math.cos(roll);
+    const dx=s.dx-SW.x, dy=s.dy-SW.y;
+    writeState(i, s.dx-back*dx-side*dy, s.dy-back*dy+side*dx, D*fall*(.18+.117*x), 1, hq, 1, 0,
+      (.91+.36*y)*Math.exp(-a/.22)+SEAM*smooth01(a/.44), 0,
+      1-.42*fall, (.64+.15*x)*(1-smooth01(a/.69)), 1);
   }
   stateTex.needsUpdate = true;
   // Tiles land in three rings (center, edges, corners): one buzz per ring, its notes rolled a beat apart instead of stacked into one cluster
@@ -2206,6 +2223,9 @@ function enterSteady(fromIntro) {
   comp.enabled = false; dustMat.uniforms.uShock.value = 0;
   seaOn = false;
   setFov(FOV); resetCam();
+  // The new geometry owns a fresh state texture. Fill it before
+  // rendering the transition frame, including a paused seek.
+  updateSteady(0);
   skipBtn.hidden = true; langBtn.hidden = false;
   sndBtn.classList.remove('lead'); term.sndMsg = false; sndLabel();
   termCanvas.classList.add('gone'); uiShown(true);
@@ -2338,8 +2358,8 @@ void main(){
   // Shatter: shards near the impact fly first, tumbling toward the camera and outward
   if (tb > 0.) {
     p = rot(p, normalize(aR.xyz - .5), (aR.w - .5) * 21. * tb);
-    p.xy += (aC - uP) / max(dist, 1.) * (220. + 980. * near) * tb * (1. + 1.2 * tb);
-    p.z += (355. + 1370. * near) * tb * (.64 + .85*aR.z + 2.8 * tb);
+    p.xy += (aC - uP) / max(dist, 1.) * (176. + 651. * near) * tb * (1. + 1.2 * tb);
+    p.z += (324. + 946. * near) * tb * (.64 + .85*aR.z + 2.8 * tb);
   }
   p.xy += aC;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.);
@@ -2356,7 +2376,7 @@ void main(){
   vK = aK; vV = aV; vVK = aVK;
 }`;
 const PANE_FS = `
-uniform sampler2D uImg; uniform float uT, uB; uniform vec2 uP;
+uniform sampler2D uImg, uPosters; uniform float uT, uB; uniform vec2 uP;
 varying vec2 vUv, vP; varying vec3 vFacet; varying float vE, vB, vS, vK; varying vec4 vV; varying vec2 vVK;
 // One crack seen as a slit of light: tier 0 main crack, 1 other spoke, 2 ring; e = pixel distance to it, d = distance from the impact
 // Speeds (px/s) let a main crack take about 0.2 s to reach the screen edge on a phone, so it is seen running out, not standing there whole in one frame
@@ -2376,6 +2396,9 @@ void main(){
   float bevel = exp(-vE*.51)*k;
   vec3 img=texture2D(uImg,vUv+shift*bevel).rgb*vS;
   float sheen=pow(max(0.,cos(vFacet.z*5.+vFacet.x*7.)),10.);
+  vec2 peek=clamp(vUv+vFacet.xy*(.15+.86*vB),.001,.999);
+  vec3 reflection=texture2D(uPosters,peek).rgb;
+  img+=sqrt(max(vec3(0.),reflection))*smoothstep(.01,.12,vB)*(.16+.61*sheen);
   float edge=mix(.19,1.,sheen)*(.9+.8*vFacet.y);
   img+=texture2D(uImg,vec2(1.-vUv.x,vUv.y)+shift).rgb*k*(.065+sheen*.61);
   vec3 old=img+vec3(1.,.78,.43)*(line*1.33+glow*.19)*edge*(1.+2.1*smoothstep(0.,.12,vB));
@@ -2437,7 +2460,7 @@ function buildPane(P) {
 }
 function paneMat(tex, P) {
   return new THREE.ShaderMaterial({
-    uniforms: { uImg: { value: tex }, uT: { value: 0 }, uB: { value: -1 }, uP: { value: new THREE.Vector2(P[0], P[1]) }, uWH: { value: new THREE.Vector2(W, H) } },
+    uniforms: { uImg: { value: tex }, uPosters: {value:atlasTex}, uT: { value: 0 }, uB: { value: -1 }, uP: { value: new THREE.Vector2(P[0], P[1]) }, uWH: { value: new THREE.Vector2(W, H) } },
     vertexShader: PANE_VS, fragmentShader: PANE_FS, side: THREE.DoubleSide, depthTest: false, depthWrite: false,
   });
 }
@@ -2736,6 +2759,7 @@ function renderFrame() {
   const bu = bgMat.uniforms;
   bu.uStar.value.set(sx, sy); bu.uStarR.value = starR0 * (D - SW.z) / Math.max(60, -v3.z);
   bu.uSky.value.set(-camYaw * D, camPitch * D);
+  bu.uCast.value = castOn && mode==='intro' ? 1-smooth01((tIntro-T_BANG-.72)/.77) : 0;
   bu.uTime.value = time; bu.uIgnite.value = ignite;
   bu.uPar.value.set(tilt.y * 70, -tilt.x * 70);
   shardMat.uniforms.uIgnite.value = Math.min(ignite, 1.3);
