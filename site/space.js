@@ -220,14 +220,17 @@ export function starFrame(t, base, cam, F) {
   F.cc[2] = cam.pos.z + F.ez[2] * Z + F.ex[2] * ox + F.ey[2] * oy;
   // Bank the actual formation through the turn. As the camera overtakes
   // one side, the nearer tips sweep past first and the far side recedes.
-  const bank = .85*glide+.81*ss((sec-76.11)/1.76)*(1-ss((sec-77.87)/2.36))+ss((t-U.WARP0+.11)/.56)*(1-ss((t-U.CUT+.28)/.55));
+  const rolling = ss((t-U.STOP+.12)/1.23)*(1.-.54*ss((t-U.FALL0)/.73));
+  const bank = .91*rolling+.85*glide+.81*ss((sec-76.11)/1.76)*(1-ss((sec-77.87)/2.36))+ss((t-U.WARP0+.11)/.56)*(1-ss((t-U.CUT+.28)/.55));
   if (bank>0) {
-    const u = t-U.WARP0 + glide*.74*Math.sin((sec-80)*.83) + .46*ss((sec-76.34)/1.76)*(1-ss((sec-78.1)/1.66));
+    const u = t<U.STOP-.12 ? t-U.WARP0 + glide*.74*Math.sin((sec-80)*.83)
+      + .46*ss((sec-76.34)/1.76)*(1-ss((sec-78.1)/1.66))
+      : .24 + (tauAt(t)-U.STOP)*.68;
     const yaw = bank*.74*Math.cos(2.17*u-.45), pitch = bank*.63*Math.sin(2.17*u-.45);
     const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
     for (let i=0; i<3; i++) {
       const x = F.ex[i], y = F.ey[i], z = F.ez[i];
-      F.cc[i] += Z*tanH*bank*(.105*y*Math.sin(2.1*u)-.094*x*lay.asp*Math.sin(3.2*u));
+      F.cc[i] += Z*tanH*bank*(1.-.63*rolling)*(.105*y*Math.sin(2.1*u)-.094*x*lay.asp*Math.sin(3.2*u));
       F.ex[i] = cy*x+sy*z;
       F.ey[i] = cp*y+sp*(cy*z-sy*x);
       F.ez[i] = cp*(cy*z-sy*x)-sp*y;
@@ -245,6 +248,9 @@ export function starFrame(t, base, cam, F) {
   }
   // Spins partially during warp; turns slowly while hovering, stops when time freezes
   F.spin = spinAt(t);
+  // Inside the shadow, shear peaks on the outer arm as it swings
+  // past the camera. Use slowed local time so it freezes with the core.
+  F.shear=ss((t-U.STOP+.06)/1.26)*(.81+.19*Math.sin(tauAt(t)*4.7));
   F.om = (spinAt(t) - spinAt(t - .05)) / .05;
   return F;
 }
@@ -259,6 +265,15 @@ export function sparkPt(k, t, F, out) {
   if (F.wc < 1) starPt(k, t, F.cs, STAR.E1, STAR.E2, STAR.EZ, F.retreat, 0, out);
   if (F.wc > 0) {
     starPt(k, tauAt(t), F.cc, F.ex, F.ey, F.ez, F.sig, F.spin, tmp, F);
+    if (F.shear>0) {
+      const dx=tmp[0]-F.cc[0],dy=tmp[1]-F.cc[1],dz=tmp[2]-F.cc[2];
+      const x=dx*F.ex[0]+dy*F.ex[1]+dz*F.ex[2];
+      const y=dx*F.ey[0]+dy*F.ey[1]+dz*F.ey[2];
+      const theta=F.shear*k.u*k.u*(.61+.37*Math.sin(k.ph*.14+1.7*k.k+F.spin));
+      const a=Math.sin(theta), b=Math.cos(theta)-1;
+      const side=b*x-a*y, up=a*x+b*y;
+      for(let i=0;i<3;i++) tmp[i]+=side*F.ex[i]+up*F.ey[i]-.38*theta*y*F.ez[i];
+    }
     const w = F.wc;
     for (let c = 0; c < 3; c++) out[c] = w >= 1 ? tmp[c] : out[c] + (tmp[c] - out[c]) * w;
   }
