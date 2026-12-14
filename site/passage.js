@@ -46,6 +46,16 @@ export function passage(group,t,n,arr) {
     // flatten into flight. Stagger the roll along with the exit times.
     const bank=(1-b)*ease((d+1.1)/.77)*(.24+.26*Math.sin(p.phase));
     const axis=[-HDIR.x*dir[1]*.42+bank,1,-HDIR.z*dir[1]*.42];
+    // A rising fish rolls its flank toward the sun. The upper fin
+    // carries that roll into the wing instead of spinning the whole body.
+    if (p.guide) {
+      const bankIn=ease((d+.92)/.66)*(1-ease((d-.095)/.57));
+      const turn=(p.guide===2 ? -1.53 : -1.32)*bankIn;
+      const x=axis[0],z=axis[2];
+      axis[0]=x*Math.cos(turn)+z*Math.sin(turn);
+      axis[2]=z*Math.cos(turn)-x*Math.sin(turn);
+      axis[1]*=1-.68*bankIn;
+    }
     const q=headQ(dir,axis,b);
     const j=i+n*4, rot=qSlerp([arr[j],arr[j+1],arr[j+2],arr[j+3]],q,w);
     arr.set(rot,j);

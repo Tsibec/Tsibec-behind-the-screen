@@ -443,7 +443,14 @@ void main() {
       belly += stripe*SUNC*(.055+.28*glimmer);
       air = mix(air,belly,.83*wetSkin);
       air += SUNC*wetSkin*(.18*exp(-abs(cover)*45.)+.48*glimmer*pow(max(n.y,0.),2.));
-      air *= 1.-wetSkin*(.71*exp(-eye*38.)+.49*exp(-abs(cover+.023)*90.));
+      float glint=exp(-length(p-vec2(.747,.063))*138.);
+      float edge=max(fwidth(eye),.002);
+      float iris=1.-smoothstep(.045-edge,.045+edge,eye);
+      vec3 ring=mix(vec3(.003,.006,.007),vec3(.34,.23,.106),smoothstep(.018,.041,eye));
+      float band=exp(-abs(p.y-.028+.03*sin(3.1*p.x))*37.);
+      air+=wetSkin*detail*(.16*stripe+.048)*band;
+      air *= 1.-wetSkin*(.46*exp(-abs(cover+.023)*90.)+.37*smoothstep(.02,.16,p.y));
+      air=mix(air,ring+glint*1.9,wetSkin*detail*iris);
     }
     air *= 1.-.88*uIn;
     col = mix(air,col,wet);

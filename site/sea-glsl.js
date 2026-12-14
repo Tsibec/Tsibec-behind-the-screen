@@ -29,8 +29,8 @@ float lensDl(vec2 ndc){
     float tear=cos(4.7*dx+9.*age)+.46*sin(8.3*dx-17.*age);
     float grip=smoothstep(-.073,.063,age)*(1.-smoothstep(.126,.37,age));
     float dip=1.-smoothstep(-.06,.05,age)+.84*smoothstep(.12,.23,age);
-    wake=uWake.w*(exp(-.39*dx*dx)*(grip*(2.39+.47*tear)-1.26*dip)+
-      (.89+.25*tear)*exp(-.77*dist*dist)*cos(2.7*dist)*smoothstep(-.064,.12,age));
+    wake=uWake.w*(exp(-.39*dx*dx)*(grip*(1.42+.35*tear)-.88*dip)+
+      (.68+.19*tear)*exp(-.77*dist*dist)*cos(2.7*dist)*smoothstep(-.064,.12,age));
   }
   float wob = wake + (.51 + .52 * uWet) * (.9 * sin(lx * .17 + t * 2.1) + .35 * sin(lx * .43 - t * 3.3 + 1.7) + .12 * sin(lx * 1.1 + t * 4.4));
   // The meniscus and the spray keep moving while the wings hang. The
