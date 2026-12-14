@@ -2336,19 +2336,19 @@ function release(P) {
 }
 
 // ———————————————— Third knock: time freezes before the black hole, the guides type a line; knocking cracks and shatters the void like glass, leading into the burst ————————————————
-const SAY = TEXT.say;
 const sayEl = $('#say');
 function typeSay() {
+  const line = sndOn ? TEXT.say : TEXT.silent;
   let i = 0;
   // The whole line is laid out from the start (the untyped rest invisible), so typing never slides the line sideways or rewraps it
   sayEl.innerHTML = '<b>●</b><span></span><i></i><u></u>'; sayEl.classList.add('on');
   const sp = sayEl.querySelector('span'), rest = sayEl.querySelector('u');
-  rest.textContent = SAY;
+  rest.textContent = line;
   const step = () => {
     if (knock3 || mode !== 'intro') return;
-    sp.textContent = SAY.slice(0, ++i); rest.textContent = SAY.slice(i);
+    sp.textContent = line.slice(0, ++i); rest.textContent = line.slice(i);
     // If no knock within 3s after typing finishes, auto-crack from the ✻ speck
-    sayTimer = i < SAY.length ? later(step, beat(SAY[i - 1], 380, 52, 52)) : later(() => knockThird(null), 3200);
+    sayTimer = i < line.length ? later(step, beat(line[i - 1], 380, 52, 52)) : later(() => knockThird(null), 3200);
   };
   sayTimer = later(step, 260);
 }
