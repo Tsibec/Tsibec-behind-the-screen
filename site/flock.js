@@ -260,7 +260,8 @@ void main() {
   }
   vN = rot(q,n);
   p.x *= smoothstep(0.,.24,life);
-  p.yz *= smoothstep(0.,.75,life);
+  float fill = vGuide>.5 ? smoothstep(0.,.84,life+.23*p.x*life) : smoothstep(0.,.75,life);
+  p.yz *= fill;
   // The long-winged offshore birds are lighter than their diving forms.
   float size = 1.-smoothstep(.66,1.,b)*(.135+.2*build)*(vGuide>.5?0.:1.);
   vW = center + rot(q,p*(move.w*s.x*size) - vec3(0.,0.,3.*s.x));
@@ -462,6 +463,13 @@ void main() {
     float flash=pow(max(0.,dot(n,normalize(V+uSunW))),5.);
     col += hue*(sheen*(.16+.42*max(n.y,0.))*(1.-b)
         +stripe*(.14+.46*flash)*(.42+.72*texture2D(uNoise,vBody.xy*.84).r)*(1.-b)*smoothstep(-.85,-.5,vBody.x));
+  }
+  if (vLife.x<1. && vGuide>.5) {
+    // The pane rounds out under its reflection before the first scales
+    // appear. The water overhead is reflected along the new flank.
+    float silver = smoothstep(.14,.97,vLife.x+.18*vBody.x);
+    vec3 reflection=waterCol(vW,reflect(-V,n));
+    col = mix(reflection*1.83+vec3(.008,.062,.084),col,silver);
   }
   float heat = vLife.w;
   vec3 tint = vec3(1.,.41,.09);

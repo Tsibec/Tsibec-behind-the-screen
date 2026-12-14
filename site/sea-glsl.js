@@ -21,10 +21,16 @@ float lensDl(vec2 ndc){
   float wake=0.;
   if (uWake.w>.001) {
     float dx=(ndc.x-uWake.x)*uLens.x;
-    float dist=abs(dx)-uWake.y*5.3;
-    float tear=cos(3.7*dx+9.*uWake.y)+.43*sin(5.3*dx-15.*uWake.y);
-    wake=uWake.w*(exp(-.53*dx*dx)*(1.18+.32*tear)+
-      .51*exp(-1.7*dist*dist)*cos(3.*dist));
+    // Brief draw-down at contact, two unequal lips, and the trough
+    // collapsing after the tail has slipped free.
+    float age=uWake.y;
+    dx-=1.35*age;
+    float dist=abs(dx)-max(0.,age)*(7.9+.94*sign(dx));
+    float tear=cos(4.7*dx+9.*age)+.46*sin(8.3*dx-17.*age);
+    float grip=smoothstep(-.073,.063,age)*(1.-smoothstep(.126,.37,age));
+    float dip=1.-smoothstep(-.06,.05,age)+.84*smoothstep(.12,.23,age);
+    wake=uWake.w*(exp(-.39*dx*dx)*(grip*(2.39+.47*tear)-1.26*dip)+
+      (.89+.25*tear)*exp(-.77*dist*dist)*cos(2.7*dist)*smoothstep(-.064,.12,age));
   }
   float wob = wake + (.51 + .52 * uWet) * (.9 * sin(lx * .17 + t * 2.1) + .35 * sin(lx * .43 - t * 3.3 + 1.7) + .12 * sin(lx * 1.1 + t * 4.4));
   // The meniscus and the spray keep moving while the wings hang. The
@@ -342,7 +348,7 @@ vec3 seaFog(vec3 col, vec3 p){
     // The grazing path through the underside of a crest veils the school
     // before it passes behind the moving lip. The close fish stays clear.
     float dl = lensDrainDl(gl_FragCoord.xy/uRes*2.-1.);
-    float lip = smoothstep(-2.1,-.1,dl)*smoothstep(340.,740.,L);
+    float lip = smoothstep(-.86,-.06,dl)*smoothstep(421.,821.,L);
     col = mix(col,haze,.89*lip);
   }
   return col;
@@ -461,7 +467,7 @@ void main(){
         vec2 film = texture2D(uNoise,vec2(lx*.057-uLensAge*.28,dl*.063+uLensAge*.24)).ag;
         float bend = dl+.29*(film.x-.5);
         float catchLight = smoothstep(.51,.78,film.x*.7+film.y*.3);
-        float rim = exp(-bend*bend/.043);
+        float rim = exp(-bend*bend/.019);
         float caustic = exp(-abs(bend+.38+.52*film.y)*4.1);
         col *= 1.-(.19+.36*film.y)*rim;
         col += vec3(1.,.78,.51)*uGlow*uSunK*(.14+flash)*
@@ -542,11 +548,11 @@ uniform float uSimT; uniform float uPx; uniform float uMaxPt; uniform float uYs;
 varying float vA; varying float vK; varying vec3 vF; varying vec2 vPulse; varying float vDiameter;
 void main(){
   float age = aC.z>2.5?uElapsed-aA.w:uSimT - aA.w + (aC.z>1.5 ? uSprayLead : 0.);
-  vA = 0.; vK = aC.z; vF = vec3(0.); vPulse = vec2(0.);
+  vA = 0.; vK = aC.z>3.5 ? 0. : aC.z; vF = vec3(0.); vPulse = vec2(0.);
   if (age < 0. || age > aC.x) { gl_Position = vec4(2., 2., 2., 1.); gl_PointSize = 0.; return; }
   float k = aC.w, f = (1. - exp(-k * age)) / k, sz = aB.w;
   vec3 p = aA.xyz + aB.xyz * f;
-  if (aC.z < .5) {
+  if (vK < .5) {
     p.y += (24. + sz * 7.) * max(age - .25 * (1. - exp(-4. * age)), 0.);
     p.x += sin(age * (5. + aC.y * 4.) + aC.y * 30.) * sz * .35;
     p.z += cos(age * (4. + aC.y * 3.) + aC.y * 17.) * sz * .3;
@@ -558,10 +564,11 @@ void main(){
   gl_Position = projectionMatrix * mv;
   gl_PointSize = min(sz * uPx / max(-mv.z, 20.), uMaxPt);
   vA = clamp(age / .05, 0., 1.) * (1. - smoothstep(aC.x * .7, aC.x, age)) * exp(-length(p - cameraPosition) * .0006);
-  if (aC.z > .5 && p.y < uYs) vA = 0.;
+  if (vK > .5 && p.y < uYs) vA = 0.;
+  if (aC.z>3.5) vA*=1.-smoothstep(uYs-24.,uYs-8.,p.y);
   // A physically large bubble rises as a rocking cap. Resolve some of
   // that motion on small bubbles swept right up against the housing too.
-  if (aC.z < .5) {
+  if (vK < .5) {
     float big = max(smoothstep(2.,13.,sz),.72*smoothstep(.008,.056,gl_PointSize/uPx));
     float phase = age*(11.+aC.y*6.)+aC.y*40.;
     vPulse = big*vec2(sin(phase),cos(phase*.63+8.*aC.y));
@@ -739,7 +746,7 @@ void main() {
   }
   if(late) {
     xz+=h*age*vec2(45.,-33.)+dir*age*(100.+108.*h*lobe);
-    top*=(.52+.24*dir.x+.15*sin(angle*3.+seed));
+    top*=(.68+.25*dir.x+.26*sin(angle*3.+seed));
     top+=(5.+8.*lobe)*(1.-smoothstep(.06,.21,age));
   }
   vPos = vec3(xz.x,uYs+mix(root-5.,top,h),xz.y);
@@ -762,10 +769,10 @@ void main() {
   holes += .25*(mist-.5);
   float mask = smoothstep(.215,.35,holes-.35*h*h-1.67*max(0.,age-.079));
   mask = max(mask, (1.-smoothstep(.13,.39,h))*(.62+.38*foam.r));
-  if (vTime<0.) mask *= (.14+.72*smoothstep(.36,.69,holes))*(1.-smoothstep(.105,.265,age));
+  if (vTime<0.) mask *= (.23+.77*smoothstep(.31,.65,holes))*(1.-smoothstep(.135,.32,age));
   if (!pixAbove() || mask<.005) discard;
   vec2 screen = gl_FragCoord.xy/uRes;
-  vec2 bend = (mat3(viewMatrix)*normal).xy*.047 + (foam.ga-.5)*.1;
+  vec2 bend = ((mat3(viewMatrix)*normal).xy*.047 + (foam.ga-.5)*.1)*(vTime<0. ? .27 : 1.);
   vec3 behind = texture2D(uRefr,screen+bend).rgb;
   float glint = smoothstep(.53,.94,foam.r*.56+.45*holes);
   float rim = smoothstep(.46,.9,h)*smoothstep(.33,.61,holes);

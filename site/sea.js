@@ -616,6 +616,19 @@ export function buildBubbles(shards, P, simAt, rng, fish, trail = []) {
         add(x+(6+9*coat)*Math.sin(a)+delay*45,YS+2+delay*211-18*back,z+6*Math.cos(a)-delay*47,lift+delay,
           43+r*.7*Math.sin(a),132+229*rng()-coat*196,r*.43*Math.cos(a)-48,1.4+(s.guide?4.1:1.9)*rng(),.71,.91,3);
       }
+      if (s.guide) {
+        // Air peels off the moving tail under the surface. A second
+        // pocket entrained in the collapsing trough rises behind it.
+        for(let k=0;k<144;k++) {
+          const a=k*2.39996, u=(k%24)/23, back=k>91;
+          const reach=(back?42:14)*Math.sqrt(u);
+          const start=back ? .16+.13*u : -.37+.44*u;
+          const height=back ? 32+12*Math.cos(a) : 116-73*u;
+          B.push([x+reach*Math.sin(a)+start*33,YS-height,z+reach*Math.cos(a)-start*46,lift+start,
+            63*Math.sin(a),back ? -62*u : 53*u,52*Math.cos(a),1.4+3.7*(.5+.5*Math.cos(a*13.)),
+            .45+.42*u,(k*.637)%1,4,3.1]);
+        }
+      }
       F.push(x,z,lift,s.hl);
       return;
     }

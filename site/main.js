@@ -381,7 +381,8 @@ void main(){
   n.x -= n.z * amp * 3.35 * cos(wv);
   // Fold the two faces onto the spine as the silver flank emerges.
   if (uSeaOn > .5) {
-    float close = smoothstep(.06,.74,s3.z);
+    // The tail keeps its reflection a moment longer than the gill.
+    float close = smoothstep(.035,.79,s3.z+.38*(.46-ud)*s3.z);
     lp.y *= 1.-close;
     lp.z = mix(lp.z,-3.*s3.x,close);
     lp.x *= 1.-smoothstep(.53,.86,s3.z);
@@ -465,6 +466,10 @@ void main(){
     }
     base *= mix(.22, 1., smoothstep(.12, .96, ndv));
     col = base + env * F + glint;
+    if (sea && uCk.x<2.) {
+      float turn=smoothstep(.43,.95,uCk.x)*(1.-smoothstep(1.72,2.,uCk.x));
+      col=mix(col,base+env*F+glint/(1.+glint*1.73),turn);
+    }
     // First knock (uCk.y = 1): each edge lights when its crack reaches it, at its own brightness (squared: the lines are added in
     // linear light, so a plain 0.2 still reads as nearly full on screen) and width
     float cg = mix(1., smoothstep(vCK.x, vCK.x + .035, uCk.x) * vCK.y * vCK.y, uCk.y), cw = mix(1., vCK.z, uCk.y);
@@ -569,6 +574,10 @@ void main(){
     // Caustics: animated light web focused by the surface onto upward-facing surfaces
     float c = causticAt(vW);
     col += c * SUNC * exp(-SIG * max(uYs - vW.y, 0.) / uSunW.y) * (.3 + .7 * max(dot(N, uSunW), 0.)) * 1.5 * uGlow;
+    if (uCk.x<2.) {
+      float peak=max(col.r,max(col.g,col.b));
+      col/=1.+smoothstep(.56,1.,uCk.x)*(1.-smoothstep(1.7,2.,uCk.x))*.89*max(0.,peak-.38);
+    }
   }
   col = mix(col, lin(vec3(.02, .016, .015)), vFx.w);
   // Heating: melts inward from shard edges (vHeat.y=0); after casting, cools down unevenly across the piece (vHeat.y=1)
@@ -675,7 +684,12 @@ void main(){
     float wav = texture2D(uNoise, uv*vec2(1.2,.2)+uSeaT*.042).g;
     // Rivulets drag a little image down the back of the meniscus.
     vec2 film = texture2D(uNoise,uv*vec2(.39,.072)+vec2(0.,.14*uLensAge)).ag-.5;
-    vec2 bend = vec2(-slope,1.)*lip*(.003+.004*wav)*tanh(height*.76);
+    vec2 bend = vec2(-slope,1.)*lip*(.002+.003*wav)*tanh(height*.76);
+    if (uWake.w>.001) {
+      float dx=(uv.x*2.-1.-uWake.x)*uLens.x;
+      float pull=uWake.w*exp(-abs(height)*.43-.24*dx*dx);
+      bend+=pull*vec2(.006*sin(dx*3.2+uWake.y*26.),-.018*cos(dx*2.11-uWake.y*19.));
+    }
     uv += (bend + wetEdge*film*vec2(.006,.008))/asp*uFilm;
     // The convex film images the sky upside-down just below the lip.
     // Wind breaks the reflection where the film is thinnest.
@@ -1212,7 +1226,7 @@ function aimBurst(P, full = true) {
     const a = Math.atan2(s.cy-P[1],s.cx-P[0]);
     const fan = .26*Math.cos(3*a+.3)+.17*Math.sin(5*a-.72)+.08*Math.sin(9*a+dist*.028);
     const heft = Math.min(1, Math.sqrt(s.area)/78);
-    const sp = (126+510*near+225*s.r1)*(1+fan)*(.99-.31*heft);
+    const sp = (126+510*near+225*s.r1)*(1+fan)*(1.08-.27*heft);
     const angle = a+.16*Math.cos(a*4)+(.52*s.r2-.26)*(1-heft);
     s.vx = Math.cos(angle)*sp;
     s.vy = Math.sin(angle)*sp+40*s.r2;
@@ -1899,6 +1913,35 @@ function gustPass(t) {
     a[x] = Math.max(a[x],kick*wq);
   }
 }
+// The first tailbeat rolls nearby splinters out of the way. Work in
+// the local plane of each tail so the current follows an off-centre dive.
+function firstStroke(t) {
+  const guides=shardMat.uniforms.uGuides.value;
+  const a=stateArr;
+  for (const id of [guides.x,guides.y,guides.z]) {
+    const lead=shards[id], age=t-lead.ft;
+    if (age<.28 || age>.97) continue;
+    const j=id*4, q=j+N*4;
+    const x=a[q],y=a[q+1],z=a[q+2],w=a[q+3];
+    const range=lead.hl*a[j+12*N];
+    const tx=a[j]-range*(1-2*(y*y+z*z));
+    const ty=a[j+1]-range*2*(x*y+w*z);
+    const tz=a[j+2]-range*2*(x*z-w*y);
+    for(let i=0;i<N;i++) {
+      const s=shards[i];
+      if (s.guide || s.school) continue;
+      const p=i*4,dx=a[p]-tx,dy=a[p+1]-ty,dz=a[p+2]-tz;
+      const rad=Math.sqrt(dx*dx+dy*dy+dz*dz);
+      if (rad>245) continue;
+      const u=age-.28-rad*.00094;
+      const push=smooth01(u/.19)*(1-smooth01((age-.54)/.43))
+        *(1-smooth01(rad/245))*(1-smooth01((t-5.2)/.37));
+      a[p]+=(dx*.19-46)*push;
+      a[p+1]+=(dy*.67+dz*.23)*push;
+      a[p+2]+=(dz*.29-dy*.43)*push;
+    }
+  }
+}
 function updateShards(t) {
   for (let i = 0; i < N; i++) {
     const s = shards[i];
@@ -1944,7 +1987,8 @@ function updateShards(t) {
       q = m < 1 ? qSlerp(shardAt(s, Math.min(t, s.ft + .6), v3s), hq, m) : hq.slice();
       glow = s.first ? 2.8 * (1 - smooth01((t - s.ft - .45) / .4)) : .86 * (1 - smooth01((t - s.ft - .2) / .35));
     }
-    const life = smooth01(((t - s.ft) / fold - .58) / .52);
+    const life = s.guide ? smooth01(((t-s.ft)/fold-.34)/.78)
+      : smooth01(((t-s.ft)/fold-.58)/.52);
     // The first piece to change is drawn larger while it changes alone, back to its size before the dart
     const hs = s.first ? 1 + .45 * smooth01((t - s.ft + .15) / .25) * (1 - smooth01((t - s.ft - .75) / .35)) : 1;
     writeState(i, hp[0], hp[1], hp[2], m, q, 0, glow, flashAt(s, t, hp, q) + ringFlash(hp, t), 0, hs, 0, life, m > 0 ? po.bird || 0 : 0);
@@ -1952,6 +1996,7 @@ function updateShards(t) {
     const fl = m > 0 ? m * (.45 + 2.2 * smooth01((t - s.ft - .5) / .08) * (1 - smooth01((t - s.ft - .62) / .3)) + .5 * smooth01((t - dartT(s)) / .15) * (1 - po.j)) : 0;
     writeFx(i, m > 0 ? fl + (po.swim - fl) * po.j : 0, m > 0 ? po.ph : 0, m > 0 ? po.flap * po.j : 0, s.hl);
   }
+  if (t>4.58 && t<5.57) firstStroke(t);
   if (t>4.6 && t<10.65) {
     const end=elapsed(9.82)-elapsed(4.6)-5.22;
     const extra=Math.min(end,elapsed(t)-elapsed(4.6)-(t-4.6));
@@ -2667,9 +2712,9 @@ function renderFrame() {
   if (sOn && tIntro>11 && tIntro<11.8) {
     for(const p of following) if(shards[p.i].guide) {
       const d=elapsed(tIntro)-p.when;
-      if(d<-.2 || d>.61)continue;
+      if(d<-.2 || d>.78)continue;
       v3.fromArray(p.impact).project(camera);
-      wake.set(v3.x,d,v3.y,smooth01((d+.2)/.23)*(1-smooth01((d-.065)/.545)));
+      wake.set(v3.x,d,v3.y,smooth01((d+.2)/.18)*(1-smooth01((d-.137)/.643)));
     }
   }
   whale.frame(sOn?tIntro:0,camera,shards,stateArr);
