@@ -3,6 +3,8 @@
 // revealing the void was the black hole (✻ holds constant size) → ✻ falls to the rim as time freezes → await the third knock
 // Like sea and sky, purely time-driven (pauses at WAIT before the third knock without consuming timeline)
 import * as THREE from 'three';
+import { elapsed } from './clock.js';
+import { lunarPass } from './lunar.js';
 import { FULL_VS } from './sea-glsl.js';
 import { SPACE_FS, WARP_VS, WARP_FS, SPARK_VS, SPARK_FS } from './space-glsl.js';
 import { SUNA } from './sea.js';
@@ -13,7 +15,7 @@ import { STAR, starPt } from './sky.js';
 // WARP0 warp begins; CUT relocates camera to the black hole at peak warp (only camera-relative elements are visible, hiding the jump); STOP hard-cuts warp
 // STOP–APP0 hush: camera parked just outside the photon sphere, shadow fills the frame; APP0–APP1 pull back to the final framing; FALL0–FREEZE ✻ falls to the rim, slowing to a full stop; WAIT holds for the third knock; BANG burst
 // LIMB0–LIMB1 the cloud sea curves up into Earth's limb and swallows the sun; SUNUP the sun breaks over the limb right under ✻ (orbital sunrise) and sets off the ignition; DROP Earth falls away before warp
-// The journey (round 15): after ignition the camera pulls away until Earth is a whole crescent globe below ✻ and the Moon slides past (IGN1–WARP0, JL longer than before),
+// After ignition the camera pulls away from Earth, skims a lunar ridge and climbs to see Earth rise,
 // then inside the warp it flies through a glowing nebula (NEB0–NEB1) and out over the galaxy, its gold core dead ahead (GAL0–CUT), before the hole opens as before (JS later than before)
 const JL = .85, JS = 2.55;
 export const U = { RISE0: 15.5, OPAQUE: 16.05, DARK: 16.6, LIMB0: 16.0, LIMB1: 16.34, SUNUP: 16.44, DROP: 16.66, AIM0: 16.25, IGN0: 16.47, IGN1: 16.8, WARP0: 16.85 + JL, CUT: 17.15 + JS, STOP: 17.5 + JS,
@@ -39,10 +41,13 @@ export const limbTilt = t => {
 // Warp speed (0–1) and distance traveled: ramps to max in WA seconds, holds until hard-cut at STOP
 const WA = .2, VMAX = 60000;
 const iss = x => (x <= 0 ? 0 : x >= 1 ? x - .5 : x * x * x - x * x * x * x / 2);
-// Over the galaxy the warp eases to half speed, then surges again as it aims at the core (galSlow, and its integral in sAt)
-const galSlow = t => ss((t - U.GAL0) / .15) * (1 - ss((t - U.CUT + .3) / .2));
-const vAt = t => (t >= U.STOP ? 0 : ss((t - U.WARP0) / WA) * (1 - .5 * galSlow(t)));
-const sAt = t => { const u = Math.min(t, U.STOP); return WA * iss((u - U.WARP0) / WA) - .5 * (.15 * iss((u - U.GAL0) / .15) - .2 * iss((u - U.CUT + .3) / .2)); };
+// Inside the nebula the warp eases, then surges again as it aims at the core (galSlow, and its integral in sAt)
+const galSlow = t => ss((t - U.NEB0) / .5) * (1 - ss((t - U.CUT + .38) / .23));
+const vAt = t => (t >= U.STOP ? 0 : ss((t - U.WARP0) / WA) * (1 - .89 * galSlow(t)));
+const sAt = t => {
+  const u = Math.min(t, U.STOP);
+  return WA * iss((u - U.WARP0) / WA) - .89 * (.5 * iss((u - U.NEB0) / .5) - .23 * iss((u - U.CUT + .38) / .23));
+};
 // Mid-warp the black hole shows up dead ahead (radius in screen heights): a black dot from 17.0, a ringed hole by the camera jump at CUT,
 // then it swells past the screen corners just before the hard stop, so the cut lands on the shadow the viewer watched grow. 0 outside the warp
 const HL = [U.CUT - .15, U.CUT, U.CUT + .13, U.STOP - .02];
@@ -182,7 +187,9 @@ export function starFrame(t, base, cam, F) {
   skyCenter(t, va); F.cs[0] = va.x; F.cs[1] = va.y; F.cs[2] = va.z;
   // Recede more slowly than Earth, then stretch back into the warp.
   F.retreat = 1 - .33 * ss((t - U.IGN1) / .88) * (1 - ss((t - U.WARP0) / .63));
-  F.wc = ss((t - U.WARP0 + .12) / .3); F.pf = 0; F.sig = F.sigH = F.retreat;
+  const sec = elapsed(t), glide = ss((sec-76.85)/2.85)*(1-ss((sec-86.15)/2.46));
+  F.retreat *= (1-.54*glide)*(1-.47*galSlow(t));
+  F.wc = ss((sec-75.5)/1.2); F.pf = 0; F.sig = F.sigH = F.retreat;
   if (F.wc <= 0) return F;
   const kz = zoomK(t), tanH = Math.tan(cam.fov * Math.PI / 360);
   // Distance from camera: sky distance → hover distance (tracks FOV narrowing to hold screen size); surges far ahead at warp onset
@@ -199,10 +206,13 @@ export function starFrame(t, base, cam, F) {
   vc.set(0, 0, -1).applyQuaternion(cam.quat); F.ez[0] = vc.x; F.ez[1] = vc.y; F.ez[2] = vc.z;
   // Slide to upper-left near warp end to clear center frame for the black hole; on the fall it glides to the top middle of the shadow, in front of pure black
   const x = Math.min(1, Math.max(0, (t - U.FALL0) / (U.FREEZE - U.FALL0))), m = ss(x / .3);
-  const off = slideOff(t), ox = off[0] * tanH * lay.asp * Z, oy = off[1] * tanH * Z;
+  const off = slideOff(t);
+  const ox = (off[0]-.4*glide*ss((sec-80)/3.76))*tanH*lay.asp*Z;
+  const oy = (off[1]+.28*galSlow(t)+glide*(.61-.21*ss((sec-79.8)/2.6)+.06*Math.sin(sec*1.37)))*tanH*Z;
   // Petal tips trail the slide across the screen: offset against the last 0.08 s of the heart's screen motion, growing toward the tips
   {
-    const o1 = slideOff(t - .08), lx = o1[0] * tanH * lay.asp * Z - ox, ly = o1[1] * tanH * Z - oy;
+    const x0 = off[0], y0 = off[1], o1 = slideOff(t - .08);
+    const lx = (o1[0]-x0)*tanH*lay.asp*Z, ly = (o1[1]-y0)*tanH*Z;
     for (let c = 0; c < 3; c++) F.lag[c] = F.ex[c] * lx + F.ey[c] * ly;
   }
   F.cc[0] = cam.pos.x + F.ez[0] * Z + F.ex[0] * ox + F.ey[0] * oy;
@@ -257,22 +267,6 @@ export function sparkPt(k, t, F, out) {
 // Ignition time per bird: burns into sparks radially from center outward
 export const igniteTime = (sk, r) => U.IGN0 + (U.IGN1 - U.IGN0 - .05) * Math.min(1, Math.max(0, (sk.u - .07) / .87)) + .05 * r;
 
-// The Moon on the way out: placed once in Earth's (tilted) frame, right of and a little behind the camera at MT, so pulling away it slides in from the right edge filling half the frame
-// and shrinks off toward the centre. Earth-frame rotation matches the shader's (pitch uTilt about the horizontal axis across the sun's azimuth)
-const MT = U.IGN1 + .3, MOON = new THREE.Vector4();
-const toEarth = (d, th, out) => {
-  const fh = va.set(SUNA.x, 0, SUNA.z).normalize(), fa = d.x * fh.x + d.z * fh.z, ct = Math.cos(th), st = Math.sin(th), k = fa * ct + d.y * st - fa;
-  return out.set(d.x + fh.x * k, d.y * ct - fa * st, d.z + fh.z * k);
-};
-{
-  const fh = new THREE.Vector3(SUNA.x, 0, SUNA.z).normalize(), side = new THREE.Vector3(-fh.z, 0, fh.x);
-  const d = side.clone().addScaledVector(fh, -.12).add(new THREE.Vector3(0, .3, 0)).normalize(), e = new THREE.Vector3();
-  toEarth(d, limbTilt(MT), e);
-  MOON.set(e.x, 1 + altAt(MT), e.z, e.y);
-}
-// Pulling away, everything near the Earth closes in on its disc, so a Moon left where we passed it ends up as a dark blot on the globe.
-// After its close pass it drifts outward (.34 → 1.6 radii off the line we leave along), so once whole in frame it hangs on black sky beside the Earth
-const moonAt = (out, t) => { const k = .34 + 1.26 * ss((t - MT - .12) / .45); return out.set(MOON.x * k, MOON.y + MOON.w * k, MOON.z * k, .27); };
 // Young stars flashing past in the nebula: start time, screen angle, brightness
 const STF = [[U.NEB0 + .22, 2.3, 1], [U.NEB0 + .58, -.5, .8], [U.NEB0 + .9, 1.0, 1.1]];
 export const starFlashes = STF;
@@ -288,15 +282,15 @@ export function createSpace(scene, W, DPR) {
   const terrain = loader.load(new URL('./ldem_3_8bit.jpg', import.meta.url).href);
   albedo.wrapS = terrain.wrapS = THREE.RepeatWrapping;
   const Un = {
-    uLunar: { value: albedo }, uHeight: { value: terrain },
     uInvProj: { value: new THREE.Matrix4() }, uCamMat: { value: new THREE.Matrix4() }, uRes: { value: new THREE.Vector2(1, 1) },
     uK: { value: 0 }, uTilt: { value: 0 }, uThin: { value: 0 }, uTw: { value: 1 }, uTwK: { value: 0 }, uAlt: { value: A0 }, uA0: { value: A0 }, uPix: { value: .001 }, uStars: { value: 1 }, uSunI: { value: 1 }, uSunH: { value: 0 }, uMWk: { value: 1 },
-    uWarp: { value: 0 }, uWS: { value: 0 }, uBHon: { value: 0 }, uTau: { value: 0 }, uSpin: { value: 1 }, uHole: { value: 0 }, uCool: { value: 0 }, uSparse: { value: 0 }, uRing: { value: 0 }, uRingX: { value: 0 }, uLz: { value: new THREE.Vector3() }, uE: { value: 0 }, uSw: { value: -1.6 }, uDh: { value: .1 }, uFl: { value: 0 }, uG: { value: 0 }, uMoon: { value: new THREE.Vector4(0, 0, 0, 0) },
+    uWarp: { value: 0 }, uWS: { value: 0 }, uBHon: { value: 0 }, uTau: { value: 0 }, uSpin: { value: 1 }, uHole: { value: 0 }, uCool: { value: 0 }, uSparse: { value: 0 }, uRing: { value: 0 }, uRingX: { value: 0 }, uLz: { value: new THREE.Vector3() }, uE: { value: 0 }, uSw: { value: -1.6 }, uDh: { value: .1 }, uFl: { value: 0 }, uG: { value: 0 }, uOrbit: { value: new THREE.Vector3() },
     uNeb: { value: 0 }, uNZ: { value: 0 }, uSt: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] }, uGal: { value: 0 }, uGS: { value: 1 }, uGY: { value: 0 }, uNF: { value: 0 }, uNO: { value: 0 },
     uSun: { value: SUNA.clone() }, uMW: { value: new THREE.Vector3(.42, .78, -.46).normalize() },
     uBHc: { value: new THREE.Vector3(0, 0, 100) }, uBHm: { value: BH.mat },
     uStarStretch: { value: 1 },
   };
+  const moon = lunarPass(scene,albedo,terrain);
   const mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: Un, vertexShader: FULL_VS, fragmentShader: SPACE_FS, depthTest: false, depthWrite: false,
     // Bypass transparent queue: draw before birds so it covers sea and clouds without occluding birds
     blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor }));
@@ -330,12 +324,14 @@ export function createSpace(scene, W, DPR) {
     setDpr(d) { Uw.uW.value = 1.2 * d; },
     warm(renderer, camera, scene, rt) {
       const c = o => () => { renderer.setRenderTarget(rt); return renderer.compile(o, camera, scene); };
-      return [c(mesh), c(warp)];
+      return [c(mesh), c(moon.mesh), c(warp)];
     },
     frame(camera, renderer, t, on) {
       const k = on ? ss((t - U.RISE0 - .1) / (U.OPAQUE - U.RISE0 - .1)) : 0;
       mesh.visible = k > 0; this.opaque = k >= 1;
       warp.visible = on && t > U.WARP0 - .02 && t < U.STOP;
+      const sec = elapsed(t);
+      moon.frame(on ? sec : 0);
       if (!mesh.visible) return;
       renderer.getDrawingBufferSize(v2);
       Un.uRes.value.copy(v2); Un.uK.value = k; Un.uAlt.value = altAt(t);
@@ -351,10 +347,12 @@ export function createSpace(scene, W, DPR) {
       // Planet look (15.9–16.85 s): uSw is where the light ends, in horizon distances ahead (−1.6 all lit … 1.2 all dark); dusk runs out from the camera as the limb hides the sun,
       // sunrise runs back in from the horizon over 0.3 s; one double lightning flash in the storm at 16.3 s
       // The planet look comes in under the climb's crossfade, so the cloud sea below turns into Earth's own cloud cover instead of a grey haze
-      Un.uE.value = ss((t - U.RISE0 - .1) / .35) * (1 - ss((t - U.WARP0 - .23) / .13));
-      // Leaving Earth: the ground lighting turns from the sunrise sweep to the true day/night of a globe; the Moon (fixed in Earth's frame) slides in from the right as we pass it
+      Un.uE.value = ss((t - U.RISE0 - .1) / .35) * (1 - ss((t - U.WARP0 - .02) / .27));
+      // Climb over the near ridge and bring the lit hemisphere up above it.
       Un.uG.value = ss((t - U.IGN1 + .05) / .35);
-      moonAt(Un.uMoon.value, t);
+      const earthrise = ss((sec-82.14)/3.16)*(1-ss((sec-86.7)/1.65));
+      Un.uTilt.value += earthrise*.49;
+      Un.uOrbit.value.set(sec-70,earthrise,ss((sec-72.48)/.85)*(1-ss((sec-74.1)/1.25)));
       // Dusk edge moves out geometrically (most of the screen is ground close below), so the shadow is seen running from the frame bottom to the horizon
       // Sunrise runs back the same way, geometrically from the horizon in toward the frame bottom (1.2 → .03 over .3 s), then the last of the ground below lights up
       const xs = ss((t - U.SUNUP) / .3);
@@ -366,7 +364,7 @@ export function createSpace(scene, W, DPR) {
       Un.uTwK.value = t < U.STOP ? ss((t - U.OPAQUE + .1) / .2) * (1 - ss((t - U.DROP) / .2)) : 0;
       // On the climb only a sparse scatter of fine stars comes out, late; the full field returns after the hard stop
       Un.uThin.value = t < U.STOP ? 1 : 0;
-      Un.uStars.value = t < U.STOP ? (.014 * ss((t - U.OPAQUE + .1) / .35) + .05 * ss((t - U.IGN1 - .3) / .58)) * (1 - ss((t - U.WARP0) / .12)) : .62 + .38 * ss((t - U.APP0) / 1.2);
+      Un.uStars.value = t < U.STOP ? .11*galSlow(t) + (.014 * ss((t - U.OPAQUE + .1) / .35) + .05 * ss((t - U.IGN1 - .3) / .58)) * (1 - ss((t - U.WARP0) / .12)) : .62 + .38 * ss((t - U.APP0) / 1.2);
       const far = t >= U.CUT;
       Un.uMW.value.copy(far ? MW2 : MW1); Un.uMWk.value = far ? 1.25 : 1;
       const v = vAt(t);
@@ -390,13 +388,13 @@ export function createSpace(scene, W, DPR) {
       // In: from NEB0-.1 over .6 s the gas comes from far ahead to the edges (uNF); out: from NEB1-.22 over .55 s it opens around the galaxy core (uNO)
       Un.uNF.value = Math.min(Math.max((t - U.NEB0 + .1) / .6, 0), 1); Un.uNO.value = Math.min(Math.max((t - U.NEB1 + .22) / .55, 0), 1);
       Un.uNeb.value = t < U.STOP ? ss((t - U.NEB0 + .1) / .03) * (1 - ss((t - U.NEB1 - .26) / .1)) : 0;
-      Un.uNZ.value = sAt(t) * 9;
+      Un.uNZ.value = sec - 88;
       STF.forEach(([t0, a, br], i) => { const x = (t - t0) / .42, r = .05 * Math.exp(3.4 * x);
         Un.uSt.value[i].set(Math.cos(a) * r, Math.sin(a) * r, .006 + .05 * x * x, x > 0 && x < 1 ? br * Math.sin(Math.PI * Math.pow(x, .7)) : 0); });
-      Un.uGal.value = t < U.STOP ? ss((t - U.GAL0 + .22) / .25) * (1 - .8 * ss((t - U.CUT + .38) / .22)) * (1 - ss((t - U.CUT + .02) / .15)) : 0;
-      Un.uGS.value = .55 * Math.exp(.7 * (t - U.GAL0)) * (1 + .8 * ss((t - U.CUT + .32) / .34));
+      Un.uGal.value = t < U.STOP ? ss((t - U.GAL0 + .22) / .25) * (1 - .64 * ss((t - U.CUT + .26) / .21)) * (1 - ss((t - U.CUT + .02) / .15)) : 0;
+      Un.uGS.value = Math.min(1,lay.asp)*(.217+.058*ss((t-U.GAL0+.2)/.55)+1.26*ss((t-U.CUT+.32)/.38));
       // The galaxy spreads out below ✻; in the last moments the warp swings onto its core, so the core lands dead centre where the hole opens
-      Un.uGY.value = -.3 * (1 - ss((t - U.CUT + .36) / .3));
+      Un.uGY.value = -.19 * (1 - ss((t - U.CUT + .36) / .3));
       Un.uCool.value = ss((t - U.FALL0) / (U.FREEZE - U.FALL0));
       Un.uTau.value = tauAt(t); Un.uSpin.value = lay.sb[3] < 0 ? -1 : 1;
       toLocal([camera.position.x, camera.position.y, camera.position.z], cp);
@@ -404,7 +402,7 @@ export function createSpace(scene, W, DPR) {
       if (warp.visible) {
         const w = warp.material.uniforms;
         w.uRes.value.copy(v2); w.uS.value = VMAX * sAt(t); w.uLen.value = VMAX * v * .027 + 20;
-        w.uK.value = ss((t - U.WARP0 + .02) / .1); w.uHole.value = holeAt(t);
+        w.uK.value = ss((t - U.WARP0 + .02) / .1)*(1-.76*galSlow(t)); w.uHole.value = holeAt(t);
       }
       // Sparks: boost small points during warp so distant ✻ isn't drowned by streaks; redshift near the black hole as time slows
       const su = sparkMat.uniforms;
@@ -414,7 +412,7 @@ export function createSpace(scene, W, DPR) {
       // ...and again while the bright disk swells in behind ✻ (its thin gold got lost against the band), easing off as the fall begins and the sparks stretch into threads
       su.uBoost.value = Math.max(Math.max(.53 * ss((t - U.IGN1 + .05) / .3), .93 * v) * (1 - ss((t - U.STOP + .25) / .25)),
         .4 * ss((t - U.APP0 - .2) / .4) * (1 - ss((t - U.FALL0) / .35)));
-      su.uTail.value = ss((t - U.WARP0 - .03) / .12) * (1 - ss((t - U.STOP + .28) / .22));
+      su.uTail.value = v * ss((t - U.WARP0 - .03) / .12) * (1 - ss((t - U.STOP + .28) / .22));
       su.uSub.value = ss((t - U.FALL0) / .3);
       su.uRed.value = .9 * ss((t - U.FALL0) / .2);   // per-spark redness (aHeat) is set in main.js: tips first, heart last
     },

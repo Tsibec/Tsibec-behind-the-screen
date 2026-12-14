@@ -2,7 +2,7 @@
 
 [中文](README.zh-CN.md)
 
-Knock on a terminal until it breaks: a Three.js trip through sea, sky, and a black hole that shatters into a 3x3 grid of nine interactive projects.
+Claude, ChatGPT and Gemini are waiting in a terminal. Knock twice and watch three shards dive into the sea. Follow a whale, climb through a thunderhead and skim the Moon. At the edge of a black hole, listen for a knock from the other side.
 
 **Live:** [tsibec.com](https://tsibec.com/). Put on headphones and knock.
 
@@ -24,7 +24,11 @@ Everything rendered on the page lives in `site/content.js`: terminal intro scrip
 
 `site/index.html` also lists the nine links as plain HTML, so they still work if the scene never starts. They are copied from the English `TILES`: after editing them, run `node tools/sync-links.mjs` (`--check` only compares).
 
-The Three.js scene engine (`site/main.js`, `site/sea*.js`, `site/flock.js`, `site/sky*.js`, `site/space*.js`, `site/sound.js`, `site/rays.js`, `site/style.css`) stays unchanged.
+You can customize the grid without changing the Three.js animation. The journey runs for about 110 seconds, excluding time spent waiting for input.
+
+- `site/clock.js` maps story cues to playback seconds for both the scene and the synthesized soundtrack.
+- `site/guides.js` draws the three guides. `site/main.js` handles input, glass and the grid.
+- `site/whale.js`, `site/passage.js` and `site/storm.js` handle the humpback, the second school surfacing and the rain. `site/lunar.js` builds terrain for the lunar flyover.
 
 ## Lunar surface
 

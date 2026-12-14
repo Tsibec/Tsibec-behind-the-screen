@@ -94,6 +94,23 @@ export function makeFloorTex(N = 512) {
     // Rock noise read rotated a quarter turn so its biggest cluster stands ahead of the camera, toward the sun
     const r = sm(.46, .74, rock[x * N + (N - y) % N]) * (.25 + .75 * sm(1100, 2600, Math.hypot(dx, dz)));
     const h = (dune[i] - .5) * 380 + r * r * (900 + 900 * crag[i]);
+    // Two weathered shoulders leave a winding cut open for the camera.
+    const ridge = Math.abs(dx-142*Math.sin(.004*dz)-.14*dz);
+    const shore = ridge-178*sm(350,-160,dz);
+    const faults = crag[y*N+(x+39)%N]-.5;
+    const cliff = sm(184,485,shore+223*(crag[i]-.5)+161*faults)*sm(990,765,ridge) *
+      (sm(-690,-163,dz)*sm(1060,658,dz));
+    const ledge = cliff*(804+623*rock[i]+702*(crag[i]-.45)+202*faults);
+    let outcrop=0;
+    if (Math.abs(dx)<740 && Math.abs(dz)<630) {
+      const left = Math.hypot(dx+349,1.13*(dz-72));
+      const right = Math.hypot(dx-413,1.25*(dz-184));
+      const edge = Math.min(left,right)+139*(crag[i]-.47)+95*faults;
+      outcrop=sm(282,53,edge)*(1205+236*crag[i]+215*faults);
+    }
+    const wall = Math.max(ledge,outcrop);
+    data[i*4+2] = THREE.DataUtils.toHalfFloat(Math.max(h,wall+(dune[i]-.5)*380));
+    data[i*4+3] = THREE.DataUtils.toHalfFloat(Math.max(r,sm(0,340,wall)));
     data[i * 4] = THREE.DataUtils.toHalfFloat(h); data[i * 4 + 1] = THREE.DataUtils.toHalfFloat(r);
   }
   const tex = new THREE.DataTexture(data, N, N, THREE.RGBAFormat, THREE.HalfFloatType);

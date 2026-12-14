@@ -32,14 +32,14 @@ export const LANG = pickLang();
 
 const TEXTS = {
   en: {
-    name: '✻ Claude', model: 'Opus 5.5 · guide mode', dir: '~/Tsibec',
+    names: ['Claude', 'ChatGPT', 'Gemini'], guides: ['Claude', 'ChatGPT', 'Gemini'], online: '3 online', dir: '~/Tsibec',
     ask: "Heard there's something behind the screen?",
-    answer: ['Yep. Nine sites, all right back here.', 'Give it a knock.'],
+    answer: ['Yep. Nine sites, all right back here.', 'First, we need to break the glass.', 'Give it a knock.'],
     think: 'Pondering…',
     cracked: 'It cracked. Knock again.',
     say: "It's right behind this. One more knock.",
     hint: ['Click anywhere, or press Enter', 'Tap anywhere'],          // [mouse, touch]
-    sound: { lead: 'Headphones on, sound up, then knock', leadOn: 'Sound is on. Knock on the screen.', on: 'Sound: on', off: 'Sound: off' },
+    sound: { lead: 'Headphones on, sound up', leadOn: 'Sound is on. Knock on the screen.', on: 'Sound: on', off: 'Sound: off' },
     pick: ['Pick one and click to break it open.<small>1–9 opens a tile, arrow keys move, Enter goes</small>',
       'Tap one to break it open. Hold to peek.<small>Coded alongside Claude, Gemini and ChatGPT</small>'],
     // Page chrome outside the canvas. other: the language button, which switches to the other language.
@@ -48,12 +48,12 @@ const TEXTS = {
       // Read out by screen readers as the intro moves on (the canvas itself is hidden from them)
       live: { start: 'Press Enter to knock, or Escape to skip to the nine links.', intro: 'The screen cracked. Press Enter to knock again, or Escape to skip.',
         third: 'Time has stopped. Press Enter for one more knock.', grid: 'Nine links. Numbers 1 to 9 open one, arrow keys move between them.' },
-      sr: "Claude, in guide mode. You ask: Heard there's something behind the screen? Claude: Yep. Nine sites, all right back here. Give it a knock." },
+      sr: "You ask: Heard there's something behind the screen? Claude: Yep. Nine sites, all right back here. ChatGPT: First, we need to break the glass. Gemini: Give it a knock." },
   },
   zh: {
-    name: '✻ 小克 Claude', model: 'Opus 5.5 · 带路模式', dir: '~/Tsibec',
+    names: ['Claude', 'ChatGPT', 'Gemini'], guides: ['小克', '鸡屁踢', '哈基米'], online: '3 人在线', dir: '~/Tsibec',
     ask: '听说屏幕后面还有东西？',
-    answer: ['有。这个页面的主人做的九样东西，全在这后面。', '敲一下试试。'],
+    answer: ['有。这个页面的主人做的九样东西，全在这后面。', '不过，得先把这块玻璃弄碎。', '敲一下试试。'],
     think: '琢磨中…',
     cracked: '裂了。再敲一下。',
     say: '就在这后面。再敲一下。',
@@ -65,7 +65,7 @@ const TEXTS = {
       other: ['en', 'EN'], sndW: '98px',
       live: { start: '按回车敲屏幕，按 Esc 直接看九个入口。', intro: '屏幕裂了。按回车再敲一下，按 Esc 跳过。',
         third: '时间停住了。按回车再敲最后一下。', grid: '九个入口。按 1 到 9 直接打开，方向键在入口之间移动。' },
-      sr: '小克 Claude，带路模式。你问：听说屏幕后面还有东西？小克：有。这个页面的主人做的九样东西，全在这后面。敲一下试试。' },
+      sr: '你问：听说屏幕后面还有东西？小克：有。这个页面的主人做的九样东西，全在这后面。鸡屁踢：不过，得先把这块玻璃弄碎。哈基米：敲一下试试。' },
   },
 };
 export const TEXT = TEXTS[LANG];

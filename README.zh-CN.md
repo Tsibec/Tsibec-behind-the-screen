@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-敲一个终端，敲到它碎掉：一段 Three.js 做的旅程，穿过大海、天空和黑洞，最后碎成 3x3 九宫格，每一格是一个能玩的作品。
+Claude、ChatGPT 和 Gemini 在终端里等你。敲两下，带着它们的三块玻璃沉入海中。穿过座头鲸的航道、雷云和月球山脊，到了黑洞边缘，听听玻璃另一面传来的声音。
 
 **在线：**[tsibec.com](https://tsibec.com/)。戴上耳机，然后敲。
 
@@ -24,7 +24,11 @@ python3 tools/serve.py
 
 `site/index.html` 里还用普通 HTML 列了一遍九个链接，这样就算动画没跑起来，链接也能点。它们是从英文 `TILES` 抄过来的：改完以后运行 `node tools/sync-links.mjs`（加 `--check` 只比对不改）。
 
-Three.js 场景引擎（`site/main.js`、`site/sea*.js`、`site/flock.js`、`site/sky*.js`、`site/space*.js`、`site/sound.js`、`site/rays.js`、`site/style.css`）不用动。
+自定义九宫格只需改内容。开场动画由 Three.js 实时渲染，敲击之间的旅程共约 110 秒。
+
+- `site/clock.js` 把剧情时间换算成播放秒数，画面和合成音效共用。
+- `site/guides.js` 画出终端里的三位向导，`site/main.js` 负责互动、玻璃和九宫格。
+- `site/whale.js`、`site/passage.js` 和 `site/storm.js` 分别负责鲸、追着鸟群出水的鱼和风雨。`site/lunar.js` 为月面低飞生成地形。
 
 ## 月球表面
 

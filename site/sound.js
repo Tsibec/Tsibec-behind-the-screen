@@ -1,3 +1,4 @@
+import { elapsed, storyAt } from './clock.js';
 // Full procedural WebAudio, zero samples: muffled splash & bubbles, breaching wingbeats, cloud wind, warm sunrise chord, warp shriek building to peak →
 // hard cut to near-silence with a sub drone and faint ringing → drone swells with the black hole → pitches down to nothing as time freezes → chord returns bright on burst
 // Set continuous targets from time each frame (handles seeking and freeze-frame); one-shots trigger as time crosses their cue
@@ -58,7 +59,7 @@ export function createSound(ac, out, real = (a, d) => d) {
 
   // One-shots: filtered/panned noise burst, upward sine blip (bubble), low thump
   const burst = (t0, dur, type, f, q, v, pan = 0) => {
-    const s = ac.createBufferSource(); s.buffer = nb; s.loopStart = Math.random();
+    const s = ac.createBufferSource(); s.buffer = nb; s.loop = true; s.loopStart = Math.random();
     const b = filt(type, f, q), g = gain(0), p = ac.createStereoPanner(); p.pan.value = pan;
     g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(v, t0 + Math.min(.012, dur * .2)); g.gain.exponentialRampToValueAtTime(.0001, t0 + dur);
     s.connect(b).connect(g).connect(p).connect(osb); s.start(t0, Math.random() * 1.5); s.stop(t0 + dur + .05);
@@ -84,7 +85,37 @@ export function createSound(ac, out, real = (a, d) => d) {
     g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(v, t0 + .01); g.gain.exponentialRampToValueAtTime(.0001, t0 + dur);
     o.connect(g).connect(osb); o.start(t0); o.stop(t0 + dur + .05);
   };
+  // Three close glass harmonics return in reverse order at the rim.
+  const voices=[523.25,659.25,783.99];
   const ONE = [
+    ...voices.map((f,i)=>[storyAt(4.05+i*.64),n=>ping(n,f*2,.046,(i-1)*.55)]),
+    [storyAt(15.7),n=>{
+      thump(n,42,.23,3.4);
+      for(let i=0;i<9;i++) {
+        const t=n+i*.73;
+        at(t,()=>burst(t,2.6,'lowpass',87+31*Math.sin(i*.55),.9,.32,-.7+i*.17));
+      }
+    }],
+    [storyAt(22.1),n=>{burst(n,2.25,'lowpass',235,.7,.64,.44); thump(n,49,.21,1.95);}],
+    ...[40.95,41.53,42.7,43.38,44.21,45.75,46.28].map((sec,i)=>[storyAt(sec),n=>{
+      const pan=.58*Math.sin(i*2.4);
+      burst(n,.46,'bandpass',1350+170*i,1,.22,pan);
+      burst(n+.09,.38,'highpass',3000,.62,.072,pan);
+      blip(n+.18,500+67*i,.042);
+    }]),
+    [storyAt(57.1),n=>{
+      thump(n,39,.36,1.7); burst(n,.35,'lowpass',1300,.66,.39,-.3);
+      for(let i=0;i<8;i++){
+        const t=n+.1+i*.21+.07*Math.sin(5*i);
+        at(t,()=>burst(t,2.35,'lowpass',285-21*i,.82,.81-.072*i,-.38+i*.105));
+      }
+    }],
+    [storyAt(63.85),n=>burst(n,2.3,'lowpass',115,.71,.29,.5)],
+    ...voices.map((f,i)=>[storyAt(106.62+.26*(2-i)),n=>ping(n,f,.033,(i-1)*.33)]),
+    [storyAt(107.96),n=>{
+      thump(n,141,.39,.21); burst(n,.092,'lowpass',1950,1.1,.42);
+      ping(n+.004,959,.064,0); ping(n+.008,1831,.026,-.04);
+    }],
     // Dive into the sea: deep thump + splash
     [ST.SPLASH, n => { thump(n, 55, .55, .7); burst(n, .9, 'lowpass', 1400, .7, .5); }],
     // The shaft of light drops through the hovering shards: a soft low swell, then sparse high glass pings as panes flash crossing it
@@ -170,11 +201,12 @@ export function createSound(ac, out, real = (a, d) => d) {
       // Underwater bubbles: individual blips rising
       if (t > ST.SPLASH && t < ST.BREACH && (t < ST.HANG0 - .1 || t > ST.HANG1 + .05) && Math.random() < dt * (t < ST.FISH1 ? 9 : 4)) blip(n + Math.random() * .03, 380 + Math.random() * 900, .035 + .03 * Math.random());
       last = t;
-      const live = t < SPU.STOP;
+      const live = t < SPU.STOP, sec=elapsed(t);
+      const hush = 1-.988*bump(sec,79.6,83.5,85.7,87.4);
       // Time all but stops under water: the sea sinks to a low murmur under a sub hum
       const hang = bump(t, ST.HANG0 - .15, ST.HANG0 + .05, ST.HANG1, ST.HANG1 + .2);
-      set(wG.gain, .5 * bump(t, ST.SPLASH - .05, ST.SPLASH + .25, ST.BREACH - .15, ST.BREACH + .1) * (1 - .6 * hang) * (1 - .75 * bump(t, 6.95, 7.03, 7.3, 7.42)) * (1 + .45 * bump(t, 7.42, 8.1, 8.8, 9.4)), n, .05);
-      set(wF.frequency, (300 + 90 * Math.sin(t * 1.3)) * (1 - .45 * hang), n, .1);
+      set(wG.gain, .38*bump(sec,38.8,40.2,45.7,47.3) + .5 * bump(t, ST.SPLASH - .05, ST.SPLASH + .25, ST.BREACH - .15, ST.BREACH + .1) * (1 - .6 * hang) * (1 - .75 * bump(t, 6.95, 7.03, 7.3, 7.42)) * (1 + .45 * bump(t, 7.42, 8.1, 8.8, 9.4)), n, .05);
+      set(wF.frequency, (300 + 90 * Math.sin(sec * 1.3)) * (1 - .45 * hang), n, .1);
       const air0 = .5 * bump(t, ST.DIVE, ST.DIVE + .3, ST.SPLASH - .05, ST.SPLASH + .05) + .06 * bump(t, ST.BREACH, ST.BREACH + .05, ST.SLOW0 - .02, ST.SLOW0 + .06) + .3 * bump(t, ST.SNAP - .04, ST.SNAP + .12, ST.FLY, ST.END)
         + .5 * bump(t, SK.IN - .5, SK.IN, SK.OUT, SK.OUT + .5) + .2 * bump(t, SK.OUT, SK.VISTA, SPU.RISE0, SPU.RISE0 + .3)
         + .5 * bump(t, SPU.RISE0, SPU.RISE0 + .4, SPU.LIMB0 + .05, SPU.LIMB1);
@@ -201,7 +233,7 @@ export function createSound(ac, out, real = (a, d) => d) {
       set(prG.gain, t > SPU.WAIT + .01 && t < T_RES ? .3 * ss((t - SPU.WAIT) / .25) : 0, n, t < T_RES ? .03 : .006);
       set(prO.frequency, 48 + 50 * ss((t - SPU.WAIT) / .3), n, .03); set(prF.frequency, 220 + 500 * ss((t - SPU.WAIT) / .3), n, .03);
       // Hard cut
-      set(bed.gain, live ? 1 : 0, n, live ? .02 : .004);
+      set(bed.gain, live ? hush : 0, n, live ? .02 : .004);
       // Sub drone: enters after hard stop, swells with the black hole, pitches down to silence as time freezes
       // True silence through the hush after the cut, then creeps up from below as the camera pulls back (much quieter than warp, audible on headphones)
       const sv = live ? .13 * bump(t, ST.HANG0 - .15, ST.HANG0 + .1, ST.FISH1 - .2, ST.FISH1 + .4) + .1 * bump(t, ST.SLOW0 - .04, ST.SLOW0 + .08, ST.SLOW1, ST.SNAP) : t >= T_RES ? 0 : .34 * ss((t - SPU.APP0 + .05) / 1.1) * (1 - ss((t - SPU.FALL0 - .2) / (SPU.FREEZE - SPU.FALL0 - .1)));

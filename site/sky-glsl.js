@@ -3,6 +3,8 @@
 import { SEA_BASE } from './sea-glsl.js';
 
 export const CLOUD_BASE = `
+uniform vec4 uStorm;
+uniform float uAfter;
 uniform sampler2D uNoiseRG; uniform float uCloudK; uniform float uCloudT; uniform vec2 uAsc; uniform float uIn;
 // Climbing at the light (12.56–13.1): uRush tints and sharpens the cloud interior, uSunIn grows the sun's glow and beams ahead,
 // uTear is the angular radius of the hole ripped in the cloud around the sun, uTearE its gold edge
@@ -34,7 +36,15 @@ float covAt(vec2 xz){
   float dA = length(xz - uAsc);
   c = max(c, .92 * smoothstep(1500., 600., dA));
   // Keep only the overhead patch while below (avoiding overcast sky from the sea); expand to full cloud sea once inside
-  return c * mix(smoothstep(3200., 1600., dA), 1., uCloudT);
+  c = mix(c,max(c,.82),uStorm.y);
+  // The updraft opens onto a lower stretch of the deck. Let the
+  // camera see several crests in depth instead of slicing one vertically.
+  // The storm sits over a lower, continuous deck. Through breaks
+  // between towers the rays should meet cloud, never the flat horizon fill.
+  float deck=uCloudT*smoothstep(6.8,10.2,uStorm.x);
+  c=mix(c,.705+.295*c,deck);
+  c *= 1.-.34*uCloudT*(1.-smoothstep(1170.,2400.,cameraPosition.y-uYs-CBASE));
+  return c * mix(smoothstep(3200., 1600., dA), 1., max(uCloudT,uStorm.y));
 }
 // Cloud top height above base
 float topAt(float c){ return 180. + 1500. * pow(c, 1.4); }
@@ -53,6 +63,7 @@ float rawD(vec3 p, float c, float bil, float soft){ return rawC(p, c, bil, soft,
 float denAt(vec3 p, float c, float bil){ return clamp(rawC(p, c, bil, 90., .5), 0., 1.) * smoothstep(.04, .22, c) * uCloudK; }
 // Climb interior: vertically stretched puffs whip past with hazy gaps between them (contrast rises with uIn)
 float wispW(vec3 p){
+  p += uStorm.z*vec3(97.,-21.,-35.)*(uStorm.x-5.);
   float n = n3(p / vec3(210., 900., 210.) + vec3(0., uSeaT * .05, 0.)) * .58 + n3(p / vec3(80., 320., 80.) + vec3(5.1, 1.3, 0.)) * .28 + n3(p / vec3(30., 130., 30.) + vec3(2.3, 8.1, 0.)) * .14;
   return smoothstep(mix(mix(.28, .4, uIn), .47, uRush), mix(mix(.72, .64, uIn), .55, uRush), n);
 }
@@ -78,7 +89,7 @@ float tearK(vec3 p, float a, float R){
 // Loose vapour above the opaque deck. Apply the same foreground extinction to birds and sky.
 vec4 crestMist(vec3 rd, float dist){
   float h = cameraPosition.y - uYs - CBASE;
-  float layer = smoothstep(980., 1320., h) * (1. - smoothstep(1570., 2690., h));
+  float layer = smoothstep(760., 1060., h) * (1. - smoothstep(1040., 2150., h));
   if (layer <= 0.) return vec4(0., 0., 0., 1.);
   vec3 q = (cameraPosition + 480. * rd) / vec3(360., 680., 360.);
   // Wind drives streaks at different heights across the emerging sun.
@@ -100,7 +111,7 @@ vec3 ambAt(float hk){ return mix(vec3(.075, .065, .1), vec3(.11, .12, .22), hk);
 // Inside the cloud: light pours down from the top (grey low, warm white near the top). Puffs are lit from above and shade
 // what hangs below them; in the haze between puffs the light falls as vertical beams
 vec3 inLight(vec3 p, float top, float h, float W){
-  if (uIn < .001) return vec3(0.);
+  if (uIn < .001 || uStorm.y >= 1.) return vec3(0.);
   float up = exp(-max(top - h, 0.) / 650.);
   float sh = exp(-2.2 * wispW(p + vec3(0., 200., 0.)));
   float bm = smoothstep(.45, .8, n3(vec3(p.xz / 140., 5.3)));
@@ -123,11 +134,13 @@ void main(){
   vec2 ndc = gl_FragCoord.xy / uCRes * 2. - 1.;
   vec3 rd = rayDir(ndc), ro = cameraPosition;
   float yb = uYs + CBASE, yt = yb + CTOP, t0 = 0., t1 = 70000.;
+  // Include the underside of the descending shelf in the march.
+  float floorY = yb - uStorm.y*325.;
   vec4 outc = vec4(0., 0., 0., 1.);
   bool hit = true;
-  if (rd.y > 1e-4) { if (ro.y > yt) hit = false; t0 = max(0., (yb - ro.y) / rd.y); t1 = min(t1, (yt - ro.y) / rd.y); }
-  else if (rd.y < -1e-4) { if (ro.y < yb) hit = false; t0 = max(0., (yt - ro.y) / rd.y); t1 = min(t1, (yb - ro.y) / rd.y); }
-  else if (ro.y < yb || ro.y > yt) hit = false;
+  if (rd.y > 1e-4) { if (ro.y > yt) hit = false; t0 = max(0., (floorY - ro.y) / rd.y); t1 = min(t1, (yt - ro.y) / rd.y); }
+  else if (rd.y < -1e-4) { if (ro.y < floorY) hit = false; t0 = max(0., (yt - ro.y) / rd.y); t1 = min(t1, (floorY - ro.y) / rd.y); }
+  else if (ro.y < floorY || ro.y > yt) hit = false;
   vec3 acc = vec3(0.);
   float T = 1.;
   if (hit && t1 > t0) {
@@ -149,7 +162,10 @@ void main(){
       if (t >= t1 || T < .015) break;
       vec3 p = ro + rd * t;
       // Larger steps inside the cloud where visibility is short and camera moves fast
-      float dtc = 50. + t * .055, dtf = (14. + t * .012) * (1. + 2. * uIn), soft = mix(48. + t * .023, 90. + t * .02, uIn), lod = 2. - smoothstep(7000., 14000., t) - smoothstep(1500., 4000., t);
+      float dtc = 50. + t * .055, dtf = (14. + t * .012) * (1. + 2. * uIn);
+      float soft = mix(mix(48. + t * .023,37. + t*.016,uCloudT),90. + t * .02,uIn);
+      float lod = 2. - smoothstep(7000.+4400.*uCloudT,14000.+8000.*uCloudT,t)
+        - smoothstep(1500.+2850.*uCloudT,4000.+4200.*uCloudT,t);
       float c = covAt(p.xz), h = p.y - yb, top = topAt(c);
       if (!inside) {
         if (c < .03) { lastOut = t; t += dtc * 3.; continue; }
@@ -198,11 +214,22 @@ void main(){
       vec3 amb = ambAt(hk) * (.45 + .55 * occ) * mix(1., .56 + .65 * relief, crest);
       vec3 direct = SUNCL * (Tl * ph + .32 * Tm * mix(1., ph, .16)) + vec3(1., .5, .22) * Tl * phR;
       vec3 S = direct * (.3 + .7 * hk) * (1. - .32 * crest - .48 * uIn) + amb;
+      // Resolve sunlight and small self-shadows in world space.
+      // Fade before these folds get smaller than a march step.
+      if (uCloudT > 0. && h > 300. && t < 19500.) {
+        float level = uCloudT*smoothstep(300.,570.,h)*(1.-smoothstep(6300.,19500.,t));
+        vec3 q = p / vec3(132.,93.,137.) + .82*bil;
+        float fold = fbm2(q);
+        float lee = fbm2(q+.48*uSunA);
+        float flecks = n3(3.15*q+fold*1.18);
+        float fringe = clamp(1.+2.24*(fold-lee)+1.23*(fold-.5)+.72*(flecks-.5),.14,2.23);
+        S *= mix(1.,fringe,level);
+      }
       // Underside: pouches are lit by the sunlit sea, warm on the faces turned toward the sun's glitter, cool violet on the far sides;
       // the seams between them sink into shadow. Normal from the relief gradient (only near the bottom surface)
       float bot = exp(-max(h + dn, 0.) / 110.) * smoothstep(900., 500., h);
       if (bot > .15) {
-        float cs = smoothstep(.3, .7, cv);
+        float cs = smoothstep(.27, .74, cv+.53*(fbm2(p/164.+bil)-.5));
         float gs = (dnAt(h, bil, cellAt(p + normalize(vec3(uSunA.x, 0., uSunA.z)) * 50.)) - dn) / 50.;
         // n = (-∇dn, -1) normalized, light = sun-side horizontal ×1.4 + down; only the slope toward the sun side is sampled
         float kd = pow(clamp((1. - 1.4 * gs) / (sqrt(1. + gs * gs) * 1.72) * .6 + .4, 0., 1.), 1.6);
@@ -217,6 +244,12 @@ void main(){
         if (uTear > 0.) S += vec3(1., .55, .2) * uTearE * .37 * exp(-pow(abs(a0 - R0) / (.025 + .21 * R0), 2.)) * step(R0 * .78, a0) * smoothstep(cameraPosition.y - 300., cameraPosition.y - 60., p.y);
       }
       S = mix(S, haze, 1. - exp(-t / 15400.));
+      if (uStorm.y > 0.) {
+        float under = 1.-smoothstep(0.,360.,h);
+        vec3 cold = vec3(.037,.061,.096)*(.43+.74*relief+.41*occ);
+        cold += (S*vec3(.23,.29,.36)+.025)*under;
+        S = mix(S,cold,uStorm.y);
+      }
       float a = 1. - exp(-den * dtf * .011);
       acc += T * a * S;
       T *= 1. - a;
@@ -244,16 +277,52 @@ void main(){
     }
   }
   vec4 mist = crestMist(rd, 70000.);
-  gl_FragColor = vec4(mist.rgb + mist.a * acc, mist.a * T);
+  acc = mist.rgb + mist.a*acc;
+  T *= mist.a;
+  if (uStorm.y > 0.) {
+    // A scud layer shears sideways below the shelf. Closer rags
+    // overtake the soft bank behind them as the camera climbs.
+    vec3 drift = vec3(112.,-35.,-54.)*(uStorm.x-5.);
+    vec3 puff = (ro+rd*575.+.54*drift)/vec3(448.,284.,435.);
+    float roll = fbmL(puff*1.64,2.);
+    vec3 nearQ = (ro+rd*215.+drift)/vec3(191.,92.,268.);
+    float filaments = fbm4(nearQ*vec3(8.4,10.,9.8)+roll*.49);
+    // Independent layers of vapour cross the light at different depths.
+    // Keep their coordinates independent to avoid contour bands.
+    float middle = fbmL((ro+rd*363.+.72*drift)/vec3(94.,70.,124.),2.);
+    float lace = .62*fbmL(nearQ*1.83+.28*roll,2.)+.38*middle;
+    lace += .15*(filaments-.5);
+    float shadow = smoothstep(.35,.66,.77*lace+.23*filaments);
+    float bank = smoothstep(.29,.73,.65*roll+.35*lace);
+    float tr = exp(-uStorm.y*(.15+1.36*bank)-uStorm.z*(1.4+1.65*lace));
+    vec3 fog = vec3(.074,.108,.164)*(.12+1.26*bank)*(.5+.81*lace)*(.67+.59*shadow);
+    fog += vec3(.067,.073,.079)*smoothstep(.2,.66,roll)*(1.-bank)*(.54+.67*filaments);
+    acc = mix(fog,acc,tr);
+    T *= tr*(1.-uStorm.z);
+    if (uStorm.w > 0.) {
+      // A buried discharge backlights the cloud body. The nearer
+      // folds stay dark, even when the distant bank is luminous.
+      vec3 src = normalize(vec3(.092,.71,-.74));
+      float shape = 1.-dot(rd,src)+.076*(roll-.52)+.052*(middle-.5);
+      float glow = .1+.84*exp(-max(0.,shape)*7.)+.72*exp(-max(0.,shape)*37.);
+      float relief = exp(-1.04*shadow-.43*(middle-.5));
+      acc += vec3(.61,.77,1.)*uStorm.w*glow*relief*(.46+1.2*roll);
+    }
+  }
+  if (uAfter > 0. && rd.y < 0.) {
+    vec3 q = (ro + rd*((uYs+3560.-ro.y)/min(-.1,rd.y)))/vec3(640.,795.,640.);
+    float folds = fbm4(q);
+    float charge = exp(-13.*max(0.,1.-dot(rd,normalize(vec3(-.39,-.52,-.73)))+.23*(folds-.51)));
+    acc += vec3(.16,.33,.6)*charge*uAfter*smoothstep(.0,.24,-rd.y);
+  }
+  gl_FragColor = vec4(acc,T);
 }`;
 
 // Shards (birds) in clouds: sample transmittance along camera-to-bird ray and blend occluded portion into cloud color
 export const CLOUD_FOG = `
-vec3 cloudFog(vec3 col, vec3 p){
-  if (uCloudK < .001) return col;
-  vec3 ro = cameraPosition, d = p - ro;
-  float L = length(d);
-  vec3 rd = d / max(L, 1e-3);
+uniform sampler2D uCloud;
+uniform vec2 uFlockDepth;
+vec3 deckFog(vec3 col, vec3 ro, vec3 rd, float L){
   vec4 mist = crestMist(rd, L);
   float yb = uYs + CBASE, yt = yb + CTOP, t0 = 0., t1 = L;
   if (abs(rd.y) > 1e-4) {
@@ -275,5 +344,34 @@ vec3 cloudFog(vec3 col, vec3 p){
     Tr *= 1. - a;
   }
   return mist.rgb + mist.a * (col * Tr + acc);
+}
+vec3 cloudFog(vec3 col, vec3 p){
+  if (uCloudK < .001) return col;
+  vec3 ro = cameraPosition, d = p - ro;
+  float L = length(d);
+  vec3 rd = d / max(L, 1e-3);
+  if (uFlockDepth.y > 0.) {
+    float farWing = smoothstep(-400.,410.,dot(p,uSunA)-uFlockDepth.x);
+    col = mix(col,skyScatter(rd),.32*uFlockDepth.y*farWing);
+  }
+  float volume = smoothstep(0.,2.55,uStorm.x)*(1.-smoothstep(9.6,10.9,uStorm.x));
+  if (volume > 0.) {
+    // Use the actual illuminated volume behind each bird, so that
+    // distant silhouettes disappear into the same folds of fog.
+    vec4 cl = texture2D(uCloud,gl_FragCoord.xy/uRes);
+    vec3 sky = cl.rgb+cl.a*skyScatter(rd);
+    float blind = smoothstep(3.01,4.62,uStorm.x)*(1.-smoothstep(5.19,5.50,uStorm.x));
+    float depth = L*mix(.00048,.00158,uStorm.z)*(1.-.65*uStorm.w);
+    float rag = smoothstep(5.8,6.86,uStorm.x)*(1.-smoothstep(7.94,9.45,uStorm.x));
+    depth += max(0.,L-158.)*.011*blind;
+    depth = mix(depth,depth*.4 + max(0.,L-395.)*.0053,rag);
+    float air = exp(-depth*(.59+1.51*wispW(ro+rd*256.)));
+    vec3 bird = col*mix(vec3(1.),vec3(.31,.46,.65),uStorm.y)*(1.+1.65*uStorm.w);
+    bird += vec3(1.,.37,.085)*rag*max(0.,col.r-col.b)*1.45;
+    vec3 fogged = mix(sky,bird,air);
+    if (volume >= 1.) return fogged;
+    return mix(deckFog(col,ro,rd,L),fogged,volume);
+  }
+  return deckFog(col,ro,rd,L);
 }
 `;

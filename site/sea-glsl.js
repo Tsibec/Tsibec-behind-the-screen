@@ -3,6 +3,7 @@
 
 export const LENS = `
 uniform float uLensAge;
+uniform vec4 uWake;
 // Near-lens sample point: where the waterline slices the frame during the split-surface shot
 vec3 lensP(vec2 ndc){ return uCamMat[3].xyz + mat3(uCamMat) * vec3(ndc * uLens, -uLens.y * 1.3); }
 // Lens waterline tracks only slow swells (full wave spectrum would make it jitter wildly)
@@ -17,7 +18,15 @@ float lensX(vec2 ndc){ return ndc.x * min(uLens.x, 21.); }
 // Water on the lens itself runs in bulges and tongues, so the waterline across the frame is never a ruled line
 float lensDl(vec2 ndc){
   vec3 lp = lensP(ndc); float lx = lensX(ndc), t = uSeaT;
-  float wob = (.51 + .52 * uWet) * (.9 * sin(lx * .17 + t * 2.1) + .35 * sin(lx * .43 - t * 3.3 + 1.7) + .12 * sin(lx * 1.1 + t * 4.4));
+  float wake=0.;
+  if (uWake.w>.001) {
+    float dx=(ndc.x-uWake.x)*uLens.x;
+    float dist=abs(dx)-uWake.y*5.3;
+    float tear=cos(5.4*dx+9.*uWake.y)+.43*sin(8.3*dx-15.*uWake.y);
+    wake=uWake.w*(exp(-.53*dx*dx)*(1.87+.57*tear)+
+      .51*exp(-1.7*dist*dist)*cos(3.*dist));
+  }
+  float wob = wake + (.51 + .52 * uWet) * (.9 * sin(lx * .17 + t * 2.1) + .35 * sin(lx * .43 - t * 3.3 + 1.7) + .12 * sin(lx * 1.1 + t * 4.4));
   // The meniscus and the spray keep moving while the wings hang. The
   // first pulse travels outwards from the fish, leaving short ripples.
   if (abs(lp.y-uYs)<22.) {
@@ -36,6 +45,7 @@ float lensDl(vec2 ndc){
     wob += .36*fold+.15*cap+.064*sin(3.8*lx+21.*age+fold)+wind*.61;
     wob += wake*(1.21*cos(.57*front+.41*fold)+.37*sin(1.4*front));
     wob += .52*sin(lx*.23-8.7*age+.35*fold);
+    wob += .08*(texture2D(uNoise,vec2(lx*.19-age*.27,age*.29)).g-.5);
   }
   // The dome housing admits more of the sky as it lifts.
   float air = smoothstep(-.065,.064,uLensAge)*(1.-smoothstep(.39,.67,uLensAge));
@@ -171,14 +181,14 @@ vec3 underSurf(vec3 P, vec3 rd, float dist){
   // Average a small spread of slopes around the critical angle. Preserve
   // a continuous reflected image even when no ray can reach the sky.
   float ci = dot(rd,n), eta = 1.333;
-  float width = mix(.052,.031,nearK);
+  float width = mix(.105,.071,nearK)+.031*abs(ripple.x);
   float openSky = smoothstep(.661-width,.661+width,ci);
   if (openSky <= 0.) return mirror;
   float ct = sqrt(max(.012,1.-eta*eta*(1.-ci*ci)));
   vec3 skyRay = normalize(eta*(rd-ci*n)+ct*n);
   vec2 f = (vec2(eta*ci,ci)-vec2(ct,eta*ct))/(vec2(eta*ci,ci)+vec2(ct,eta*ct));
   float trans = openSky*(1.-.5*dot(f,f));
-  return mix(mirror, skyCol(skyRay)*5.1, trans);
+  return mix(mirror, skyCol(skyRay)*(4.7+.55*cap.x), trans);
 }
 // Surface from above: sky reflection (sun glitter path) + refracted water color
 vec3 overSurf(vec3 P, vec3 rd, float dist){
@@ -210,7 +220,7 @@ vec3 overSurf(vec3 P, vec3 rd, float dist){
   }
   float edge = 1.-smoothstep(3.,68.,abs(cameraPosition.y-uYs));
   vec2 fine = texture2D(uNoise,q/19.+vec2(.13,-.075)*t).ag-.5;
-  n.xz += .22*fine*(1.-smoothstep(180.,1350.,dist));
+  n.xz += .22*fine*(1.-smoothstep(180.,1350.,dist)) + .073*(texture2D(uNoise,P.xz*.0018+vec2(.016,-.028)*t).ag-.5);
   // At a distance of only a few centimetres, a swell covers the
   // entire frame. Resolve the small transverse capillary waves too.
   float close = 1.-smoothstep(45.,172.,dist);
@@ -278,6 +288,17 @@ float causticAt(vec3 p){
 `;
 // Helpers below use gl_FragCoord and must stay fragment-only
 export const SEA_COMMON = SEA_BASE + `
+// Soft projection along the refracted sun, shared by the sand and the school.
+uniform vec4 uWhale;
+float whaleShadow(vec3 p){
+  if (uWhale.w<=0. || p.y>=uWhale.y) return 0.;
+  float rise = uWhale.y-p.y;
+  vec2 q = p.xz+rise*uSunW.xz/uSunW.y-uWhale.xz;
+  q = mat2(.866,-.5,.5,.866)*q;
+  float d = length((q+vec2(1320.,0.))*vec2(.24,1.));
+  return 1.-smoothstep(220.,470.+rise*.25,d);
+}
+
 // Light shafts are marched at quarter res with per-pixel jitter; a 4-tap tent hides the jitter's cross-hatch when upsampling
 vec3 shaftAt(){
   vec2 uv = gl_FragCoord.xy / uRes, e = 2.5 / uRes;
@@ -311,6 +332,11 @@ vec3 seaFog(vec3 col, vec3 p){
   vec3 T = exp(-SIG * path * 1.45);
   vec3 veil = 1. - exp(-vec3(.00135,.00084,.00072) * path);
   vec3 haze = waterCol(ro + rd * t0, rd) + shaftAt() * .8;
+  if (uWhale.w>0.) {
+    float blocked = whaleShadow(p);
+    col *= 1.-.79*blocked;
+    haze *= 1.-.53*blocked;
+  }
   col = col*T+haze*veil;
   if (abs(ro.y-uYs)<65.) {
     // The grazing path through the underside of a crest veils the school
@@ -324,15 +350,18 @@ vec3 seaFog(vec3 col, vec3 p){
 `;
 
 export const SEA_BG_FS = SEA_COMMON + `
-uniform sampler2D uCloud; uniform float uCloudOn;
+uniform sampler2D uCloud; uniform float uCloudOn, uCloudT;
 // Seabed 2900 below the surface (baked in uFloor): dunes and ripples in a clearing under the school, rock pinnacles rising out of the haze beyond it
 uniform sampler2D uFloor; uniform float uFloorD;
 const float YF = -2900.;
 const vec2 CBX = vec2(0., -1700.);
-vec2 floorTex(vec2 p){ return textureLod(uFloor, (p - CBX) / uFloorD + .5, 0.).rg; }
-float floorH(vec2 p){ return uYs + YF + floorTex(p).r; }
+vec2 floorTex(vec2 p, bool cut){
+  vec4 terrain = textureLod(uFloor, (p - CBX) / uFloorD + .5, 0.);
+  return cut ? terrain.ba : terrain.rg;
+}
+float floorH(vec2 p, bool cut){ return uYs + YF + floorTex(p,cut).r; }
 // Heightfield march from where the ray dips below the tallest rock; fog blends the hit into the water color
-vec3 seaFloor(vec3 ro, vec3 rd, vec3 c){
+vec3 floorLayer(vec3 ro, vec3 rd, vec3 c, bool cut){
   // March only the stretch of ray between the seabed base and the tallest pinnacle (rays may climb slightly to reach peaks ahead)
   float top = uYs + YF + 1900., bot = uYs + YF - 260., t, tMax = 7800.;
   if (rd.y < -1e-4) t = max(0., (ro.y - top) / -rd.y);
@@ -343,17 +372,17 @@ vec3 seaFloor(vec3 ro, vec3 rd, vec3 c){
   // Pinnacle flanks are steep (slope up to ~5), so step a fifth of the height gap to avoid tunnelling through them
   for (int i = 0; i < 96; i++) {
     vec3 p = ro + rd * t;
-    float dh = p.y - floorH(p.xz);
+    float dh = p.y - floorH(p.xz,cut);
     if (dh < 0.) { hit = t; break; }
     tp = t; t += max(dh * .2, 4. + t * .006);
     if (t > tMax || p.y < bot) break;
   }
   if (hit < 0.) return c;
   float a = tp, b = hit;
-  for (int i = 0; i < 5; i++) { float m = .5 * (a + b); vec3 q = ro + rd * m; if (q.y < floorH(q.xz)) b = m; else a = m; }
+  for (int i = 0; i < 5; i++) { float m = .5 * (a + b); vec3 q = ro + rd * m; if (q.y < floorH(q.xz,cut)) b = m; else a = m; }
   vec3 p = ro + rd * b;
-  float e = 24., r = floorTex(p.xz).g;
-  vec3 n = normalize(vec3(floorH(p.xz - vec2(e, 0.)) - floorH(p.xz + vec2(e, 0.)), 2. * e, floorH(p.xz - vec2(0., e)) - floorH(p.xz + vec2(0., e))));
+  float e = 24., r = floorTex(p.xz,cut).g;
+  vec3 n = normalize(vec3(floorH(p.xz - vec2(e, 0.),cut) - floorH(p.xz + vec2(e, 0.),cut), 2. * e, floorH(p.xz - vec2(0., e),cut) - floorH(p.xz + vec2(0., e),cut)));
   // Rock faces: craggy bump finer than the bake resolution
   vec2 g = vec2(texture2D(uNoise, p.xz / 170.).g - texture2D(uNoise, p.xz / 170. + vec2(.004, 0.)).g, texture2D(uNoise, p.xz / 170.).g - texture2D(uNoise, p.xz / 170. + vec2(0., .004)).g);
   n = normalize(n + vec3(g.x, 0., g.y) * 9. * smoothstep(.1, .5, r));
@@ -374,8 +403,26 @@ vec3 seaFloor(vec3 ro, vec3 rd, vec3 c){
   // Sand mottled by patches of darker grit; rock is dark and reads as a silhouette through the haze
   float mot = textureLod(uNoise, p.xz / 90., 0.).a, pat = textureLod(uNoise, p.xz / 1300. + .5, 0.).g;
   vec3 alb = mix(vec3(.78, .7, .52) * (.55 + .5 * mot) * (.46 + .91 * pat), vec3(.12, .16, .16) * (.6 + .6 * mot), smoothstep(.08, .4, r));
+  if (cut) {
+    vec2 slope = vec2(p.z+.54*p.x,p.y-.21*p.z);
+    vec2 folds = texture2D(uNoise,slope/311.).ga;
+    vec2 grain = texture2D(uNoise,slope/74.+folds*.27).ga;
+    float bed = texture2D(uNoise,slope*vec2(.004,.009)+grain*.15+folds*.26).a;
+    float cracks = smoothstep(.27,.62,bed)*(.56+grain.x+.91*grain.y);
+    alb *= mix(vec3(1.),vec3(.31+cracks)*mix(vec3(.94,.98,1.),vec3(1.47,1.15,.87),folds.x),r);
+    amb *= 1.+r*(1.21*folds.y-.38);
+    sun *= 1.-.9*whaleShadow(p);
+  }
   vec3 T = exp(-SIG * b * mix(.6, .42, smoothstep(.08, .4, r))) * (1. - smoothstep(4500., 7800., b));
   return (alb * (sun + amb) * uGlow) * T + c * (1. - T);
+}
+vec3 seaFloor(vec3 ro, vec3 rd, vec3 c){
+  // Keep the rock stationary, revealing the cut through the haze.
+  vec3 floorCol = floorLayer(ro,rd,c,uWhale.w>0.);
+  if (uWhale.w>0. && uWhale.w<1.) {
+    return mix(floorLayer(ro,rd,c,false),floorCol,uWhale.w);
+  }
+  return floorCol;
 }
 void main(){
   vec2 ndc = gl_FragCoord.xy / uRes * 2. - 1.;
@@ -398,7 +445,7 @@ void main(){
       if (uCloudOn > .5) {
         // Clouds render at half-res: 4-tap average hides dithering noise
         // Clouds use dithered half-res raymarching: 3×3 1-2-1 blur smooths out the dither stipple
-        vec2 uv = gl_FragCoord.xy / uRes, e = 2. / uRes;
+        vec2 uv = gl_FragCoord.xy / uRes, e = mix(2.,.84,uCloudT) / uRes;
         cl = vec4(0.);
         for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++)
           cl += texture2D(uCloud, uv + vec2(float(i), float(j)) * e) * float((2 - i * i) * (2 - j * j));
@@ -414,11 +461,11 @@ void main(){
         vec2 film = texture2D(uNoise,vec2(lx*.057-uLensAge*.28,dl*.063+uLensAge*.24)).ag;
         float bend = dl+.29*(film.x-.5);
         float catchLight = smoothstep(.51,.78,film.x*.7+film.y*.3);
-        float rim = exp(-bend*bend/.17);
+        float rim = exp(-bend*bend/.074);
         float caustic = exp(-abs(bend+.38+.52*film.y)*4.1);
         col *= 1.-(.19+.36*film.y)*rim;
         col += vec3(1.,.78,.51)*uGlow*uSunK*(.14+flash)*
-          (.75*rim*catchLight+.17*caustic*smoothstep(.24,.77,film.y));
+          (1.4*rim*catchLight+.36*caustic*smoothstep(.24,.77,film.y));
       }
       if (dr > 0. && dl > 0.) {
         // Short drips only: long ones smeared the sea behind into vertical stripes
@@ -430,7 +477,11 @@ void main(){
       }
     }
   }
-  if (wet) { col += shaftAt(); if (uBeamP.w > 0.) col += beamVol(cameraPosition, rd); }
+  if (wet) {
+    col += shaftAt();
+    if (uBeamP.w > 0.) col += beamVol(cameraPosition, rd);
+    if (uWhale.w>0.) col *= 1.-.5*whaleShadow(ro+rd*440.)-.21*whaleShadow(ro);
+  }
   gl_FragColor = vec4(col, 1.);
 }`;
 
@@ -480,11 +531,11 @@ export const FULL_VS = 'void main(){ gl_Position = vec4(position.xy, 0., 1.); }'
 // Bubbles (rising and wobbling underwater) and droplets (falling under gravity in air); driven by simT so bullet time slows them too
 export const BUBBLE_VS = `
 attribute vec4 aA; attribute vec4 aB; attribute vec4 aC;
-uniform float uSprayLead;
+uniform float uSprayLead, uElapsed;
 uniform float uSimT; uniform float uPx; uniform float uMaxPt; uniform float uYs;
 varying float vA; varying float vK; varying vec3 vF; varying vec2 vPulse; varying float vDiameter;
 void main(){
-  float age = uSimT - aA.w + (aC.z>1.5 ? uSprayLead : 0.);
+  float age = aC.z>2.5?uElapsed-aA.w:uSimT - aA.w + (aC.z>1.5 ? uSprayLead : 0.);
   vA = 0.; vK = aC.z; vF = vec3(0.); vPulse = vec2(0.);
   if (age < 0. || age > aC.x) { gl_Position = vec4(2., 2., 2., 1.); gl_PointSize = 0.; return; }
   float k = aC.w, f = (1. - exp(-k * age)) / k, sz = aB.w;
@@ -531,10 +582,10 @@ void main(){
   // RGB carries the cap reflection. Alpha carries the direction and
   // magnitude of refraction through the curved water-air interface.
   if (vK>.5) {
-    q.x *= 1.+1.6*vF.y;
+    q.x += q.y*.34*(vF.x-.52); q.x *= 1.+1.6*vF.y;
     if (dot(q,q)>1.) discard;
     float glint = exp(-dot(q-vec2(.2,.4),q-vec2(.2,.4))*18.);
-    gl_FragColor = vec4(vec3(1.,.81,.64)*(.16*exp(-dot(q,q)*4.)+1.24*glint)*vA*(.15+vF.x),1.);
+    gl_FragColor = vec4(vec3(1.,.81,.64)*(.12*exp(-dot(q,q)*4.)+.8*glint+.14*exp(-abs(dot(q,q)-.66)*6.))*vA*(.15+vF.x),1.);
     return;
   }
   float size = .5*vDiameter;
@@ -552,9 +603,11 @@ void main(){
   float foot = along+.72*lean+.21*vPulse.y;
   float ridge = r-.84+.064*foot*foot-.045*vPulse.y;
   float skirt = exp(-ridge*ridge*108.-foot*foot*(3.+4.*vF.z))*smoothstep(.16,.78,-orient);
-  float shine = (.11+.64*exp(-window*window*6.))*glint + .35*skirt + .025*smoothstep(.49,.96,r);
+  float polarity=smoothstep(.16,.78,vF.z+.29*vPulse.x);
+  float shine = (.035+.64*exp(-window*window*(6.+15.*polarity)))*glint*(.28+.85*polarity)
+    + (.055+.42*(1.-polarity))*skirt + .012*smoothstep(.49,.96,r);
   float angle = floor(atan(q.y,q.x+.000001)*10.18592+32.5);
-  float amount = lens*vA*min(1.,.024*size)*smoothstep(.0,.66,r)*edge;
+  float amount = lens*vA*min(1.,.049*size)*smoothstep(.0,.66,r)*edge;
   float code = amount<.024 ? 1. : (mod(angle,64.)+64.*floor(1.+13.*amount))/1024.;
   gl_FragColor = vec4(vA*vec3(.68,.9,1.)*shine*edge,code);
 }`;
@@ -596,10 +649,10 @@ void main(){
 // elevation so they lie flat; only drawn on the above-water part of the frame
 export const FOAM_VS = SEA_BASE + `
 attribute vec4 aF;
-uniform float uSimT; uniform float uPx;
+uniform float uSimT, uElapsed; uniform float uPx;
 varying float vAge; varying float vEl; varying float vRnd;
 void main(){
-  float age = uSimT - aF.z;
+  float age = (aF.z>30.?uElapsed:uSimT) - aF.z;
   vAge = age; vRnd = fract(aF.x * .0137 + aF.y * .0291);
   // A ring is fully faded by 1.6 s (life below): drop it from then on rather than draw a hundred invisible quads
   if (age < 0. || age > 1.6 || uGlow * uSunK < 1e-4) { gl_Position = vec4(2., 2., 2., 1.); gl_PointSize = 0.; return; }
@@ -640,15 +693,16 @@ void main(){
 // The rim spreads faster than the foot. Each lobe follows a different arc.
 export const CROWN_VS = SEA_BASE + `
 attribute vec4 aExit;
-uniform float uSimT, uSprayLead;
+uniform float uSimT, uSprayLead, uElapsed;
 varying float vTime;
 varying vec3 vPos;
 varying vec2 vSheet;
 void main() {
-  float age = uSimT-aExit.z + (aExit.w<0. ? uSprayLead : 0.);
+  bool late=aExit.w>100.;
+  float age = (late?uElapsed:uSimT)-aExit.z + (aExit.w<0. ? uSprayLead : 0.);
   if (age<=0. || age>.37) { gl_Position = vec4(2.,2.,2.,1.); return; }
-  vTime = age;
-  float angle = uv.x*6.283185, h = uv.y, scale = abs(aExit.w)/46.;
+  vTime = late ? -age : age;
+  float angle = uv.x*6.283185, h = uv.y, scale = (late?aExit.w-100.:abs(aExit.w))/46.;
   float seed = aExit.x*.17+aExit.y*.19;
   vec2 dir = vec2(cos(angle),sin(angle));
   float lobe = .51+.17*sin(7.*angle+seed)+.16*cos(13.*angle-seed)+.15*sin(19.*angle+seed);
@@ -669,6 +723,11 @@ void main() {
     xz += h*h*vec2(.75,-.66)*(3.+28.*age);
     xz -= pull*h*dir*min(5.,radius*.43);
   }
+  if(late) {
+    xz+=h*age*vec2(45.,-33.)+dir*age*(100.+108.*h*lobe);
+    top*=.47+.18*dir.x;
+    top+=(5.+8.*lobe)*(1.-smoothstep(.06,.21,age));
+  }
   vPos = vec3(xz.x,uYs+mix(root-5.,top,h),xz.y);
   vSheet = vec2(angle,h);
   gl_Position = projectionMatrix*viewMatrix*vec4(vPos,1.);
@@ -681,7 +740,7 @@ varying vec2 vSheet;
 void main() {
   vec3 normal = cross(dFdx(vPos),dFdy(vPos));
   normal /= max(.00001,length(normal));
-  float h = vSheet.y, age = vTime;
+  float h = vSheet.y, age = abs(vTime);
   vec2 uv = vec2(cos(vSheet.x),sin(vSheet.x))*(.16+.09*h)+age*.27;
   vec4 foam = texture2D(uNoise,uv);
   float holes = texture2D(uNoise,uv*4.3).a*.55+texture2D(uNoise,uv*10.3).g*.45;
@@ -689,6 +748,7 @@ void main() {
   holes += .25*(mist-.5);
   float mask = smoothstep(.215,.35,holes-.29*h*h-1.67*max(0.,age-.079));
   mask = max(mask, (1.-smoothstep(.13,.39,h))*(.62+.38*foam.r));
+  if (vTime<0.) mask *= (.14+.72*smoothstep(.36,.69,holes))*(1.-smoothstep(.105,.265,age));
   if (!pixAbove() || mask<.005) discard;
   vec2 screen = gl_FragCoord.xy/uRes;
   vec2 bend = (mat3(viewMatrix)*normal).xy*.047 + (foam.ga-.5)*.1;

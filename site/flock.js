@@ -32,11 +32,14 @@ function anatomy() {
     const [x,y,z,h] = body[i], [l,w,d,r] = gull[i];
     return [[x,h+y*c,z*s],[l,w*c,r+d*s],[0,c,s]];
   });
-  // Forked caudal fin and tail feathers
-  patch(10, 2, (u,v) => {
-    const y = 2*u-1, tip = Math.abs(y);
-    return [[-.63-v*(.17+.27*tip),y*(.04+.245*v),0],
-      [-.26-v*(.35-.055*tip+.014*Math.cos(u*31.4)),y*(.038+.093*v),.026+.032*v],[1,u,v]];
+  // Nine overlapping rectrices fan out from the two lobes of the caudal fin.
+  for (let i=0;i<9;i++) patch(4,2,(v,u) => {
+    const a = (i+u)/9, y = 2*a-1, tip = Math.abs(y), shaft=i/4-1;
+    const lift=Math.sin(Math.PI*u), web=1-.23*v*v;
+    const len=.319-.046*shaft*shaft+.013*Math.cos(i*1.7)+.024*lift;
+    return [[-.63-v*(.17+.27*tip),y*(.04+.245*v),.021*Math.sin(3.4*y)*v],
+      [-.237-v*len,shaft*(.022+.102*v)+(u-.5)*.051*web,
+       .035+.029*v+.043*shaft*shaft*v+.009*lift+.003*Math.cos(3*i)],[1,a,v]];
   });
   // Dorsal and anal fins flatten back into the body during the breach.
   for (const side of [-1,1]) patch(5,1,(u,v) => {
@@ -47,10 +50,10 @@ function anatomy() {
   for (const side of [-1,1]) {
     // An arched forearm with a rounded wrist. The hand carries overlapping
     // vanes, each with its own rachis, taper, sweep and tip deflection.
-    const wing = [[.035,.148,-.177,0],[.12,.125,-.19,.018],[.21,.098,-.192,.046],
-      [.32,.091,-.183,.074],[.43,.115,-.168,.098],[.52,.137,-.151,.112],
-      [.59,.143,-.134,.117],[.65,.132,-.125,.116],[.72,.097,-.124,.106],
-      [.79,.044,-.13,.091],[.85,-.026,-.135,.074],[.89,-.114,-.125,.061]];
+    const wing = [[.035,.131,-.168,0],[.12,.123,-.19,.022],[.21,.118,-.202,.047],
+      [.32,.126,-.205,.068],[.43,.135,-.192,.084],[.52,.134,-.174,.091],
+      [.59,.122,-.161,.092],[.65,.103,-.155,.089],[.72,.07,-.15,.078],
+      [.79,.022,-.155,.062],[.85,-.034,-.157,.043],[.89,-.084,-.164,.028]];
     // Both wing surfaces grow out of a single pectoral fin. The
     // primaries share its attachment even while the wrist is unfolding.
     function finAt(f,v) {
@@ -65,16 +68,16 @@ function anatomy() {
       fin[2] += side*.006*Math.sin(a)*(1-f*f);
       return [fin,[front+(back-front)*v,side*y,z+section],[3,y/1.23,v]];
     });
-    const tips = [[1.26,-.316],[1.19,-.33],[1.111,-.321],[1.034,-.29],
-      [.962,-.254],[.886,-.215],[.801,-.188],[.705,-.164]];
+    const tips = [[1.232,-.376],[1.203,-.398],[1.139,-.394],[1.064,-.361],
+      [.981,-.299],[.905,-.261],[.824,-.21],[.739,-.183]];
     tips.forEach(([endY,endX],i) => {
-      const startY = .703-i*.026, startX = .065-.021*i;
+      const startY = .673-i*.026, startX = .061-.024*i;
       const dx = endX-startX, dy = endY-startY, len = Math.hypot(dx,dy);
       patch(5,2,(u,v,j) => {
-        const w = [.024,.047,.056,.06,.048,.011][j]*(2*v-1);
-        const x = startX+dx*u+.044*Math.sin(Math.PI*u)+w*dy/len;
+        const w = [.026,.061,.078,.079,.058,.009][j]*(2*v-1);
+        const x = startX+dx*u+.043*Math.sin(Math.PI*u)+w*dy/len;
         const y = startY+dy*u-w*dx/len;
-        const z = .117-.20*(y-.60)+.011*Math.sin(Math.PI*v)-.002*i;
+        const z = .093-.19*(y-.56)-.097*(y-.66)**2+.013*Math.sin(Math.PI*v)-.001*i;
         return [finAt(startY/.89,.46),[x,side*y,z],[4+i,u,v]];
       });
     });
@@ -89,10 +92,11 @@ function anatomy() {
 const FLOCK_VS = `
 uniform highp sampler2D uState;
 uniform vec2 uRes;
+uniform vec3 uGuides;
 attribute vec3 aBird, aPart;
 varying vec3 vW, vN, vPart, vBody;
 varying vec4 vLife;
-varying float vSeed;
+varying float vSeed, vGuide;
 varying vec2 vMotion;
 vec3 rot(vec4 q, vec3 p) { return p + 2.*cross(q.xyz, cross(q.xyz,p) + q.w*p); }
 void main() {
@@ -103,6 +107,7 @@ void main() {
   vec4 q = texelFetch(uState,ivec2(id,1),0), move = texelFetch(uState,ivec2(id,4),0);
   float b = s.w, life = s.z;
   vSeed = fract(float(id)*.618034);
+  vGuide = float(id)==uGuides.x?1.:float(id)==uGuides.y?2.:float(id)==uGuides.z?3.:0.;
   vec4 fx = texelFetch(uState,ivec2(id,2),0);
   vLife = vec4(life,b,fx.z,s.y);
   vPart = aPart; vBody = position;
@@ -117,7 +122,7 @@ void main() {
   // cross sections carry the attached fins along with them.
   float build = smoothstep(.16,.83,fract(vSeed*21.19));
   float trunk = 1.-smoothstep(.11,.96,abs(p.x-.09));
-  p.y *= 1.+(1.-f)*trunk*(build-.5)*.54;
+  p.y *= 1.+(1.-f)*trunk*(build-.5)*.76;
   p.z *= 1.+(1.-f)*trunk*(.24+.31*(build-.5));
   p.x += (1.-f)*smoothstep(.32,1.,p.x)*(.14*(brood-.5)-.12*(build-.5));
   // Narrow silver sprats and deep-bodied jacks have different
@@ -133,8 +138,8 @@ void main() {
   p.y += (1.-f)*(.056*(build-.5)*brow+.08*(individual-.5)*p.x*p.x);
   float wave = (2.91+.97*brood)*p.x-move.y;
   float fork = 1.-smoothstep(-.76,-.43,p.x);
-  p.y *= 1.+(1.-f)*fork*(brood-.5)*.36;
-  p.x *= 1.+(1.-f)*(.14*(individual-.5)-.12*fork*(brood-.5));
+  p.y *= 1.+(1.-f)*fork*(brood-.5)*.68;
+  p.x *= 1.+(1.-f)*(.23*(individual-.5)-.16*fork*(brood-.5));
   // Keep the front third rigid even on the first kick. Bend along the
   // spine, rotating the cross section with it so the tail retains its girth.
   float bend = clamp((.46-p.x)/1.5,0.,1.);
@@ -196,14 +201,19 @@ void main() {
   float bank = smoothstep(.72,.99,b)*smoothstep(.56,.9,move.z);
   if (aPart.x>.5 && aPart.x<1.5) {
     p.x += bank*(.09*(individual-.5)+.09*abs(aPart.y*2.-1.)*(vSeed-.5))*aPart.z;
-    p.y *= 1.+f*(.64*(brood-.5)+.21*abs(move.x))*aPart.z;
+    float brake = smoothstep(.37,.96,cos(move.y-.19)+.41*abs(move.x));
+    p.y *= 1.+f*(-.31+.79*(brood-.5)+.75*brake)*aPart.z;
+    p.x -= f*aPart.z*.135*pow(abs(2.*aPart.y-1.),2.)*smoothstep(.37,.97,individual);
     p.x += f*(.06+.04*individual)*aPart.z*(.5-brood)*cos(6.283*aPart.y);
     p.z += f*aPart.z*(.11*move.x*(aPart.y-.5)-.08*stroke*load);
   }
   if (aPart.x > 2.5) {
-    float wrist = smoothstep(.29+.23*vSeed,1.18,span);
-    p.x += f*(.23*(brood-.5)*wrist+.085*(individual-.5)*sin(3.8*span));
-    p.y *= 1.+f*(.19*(individual-.5)+.085*steering);
+    float wrist = smoothstep(.23+.17*vSeed,1.23,span);
+    float curveOut = span*span*(.38+.62*build);
+    p.z += f*curveOut*(.138*sin(move.y+individual)-.09+.065*side*move.x);
+    p.x -= f*curveOut*.095;
+    p.x += f*(.31*(brood-.5)*wrist+.076*(individual-.5)*sin(3.8*span));
+    p.y *= 1.+f*(.31*(individual-.5)+.085*steering);
     float tuck = smoothstep(-.45,.96,cos(phase+.17))*clamp(move.z,0.,1.);
     float fold = clamp(tuck*(.54+.34*individual)+.38*steering,0.,1.);
     float coast = smoothstep(.42,.91,brood)*(1.-smoothstep(.14,.78,move.z));
@@ -219,34 +229,42 @@ void main() {
     float outer = arm*.78-.15*move.z*cos(shoulder)-.18*recovery;
     float hand = .73*arm-.38*move.z*cos(shoulder)-.41*recovery+.31*(individual-.5);
     vec2 joints = span-vec2(.335,.715);
-    vec2 rest = .5*(joints+sqrt(joints*joints+vec2(.042,.069)));
+    vec2 rest = .5*(joints+sqrt(joints*joints+vec2(.092,.156)));
     vec3 len = vec3(span-rest.x,rest.x-rest.y,rest.y);
     vec3 angles = vec3(inner,outer,hand);
     float reach = dot(len,cos(angles))/max(span,.01);
     p.y *= mix(1.,reach*(1.-.19*recovery*wrist),f);
     p.z += f*(dot(len,sin(angles))-.056*sin(span*2.6));
-    p.x += f*(recovery*(.091*sin(span*3.14)-.24*wrist)
+    p.x += f*(recovery*(.041*sin(span*3.14)-.14*wrist)
       +wrist*(.13*(individual-.5)-.06*bank*(1.-vSeed)));
     if (aPart.x>3.5) {
       float vane = (aPart.x-4.)/7., tip = aPart.y*aPart.y*f;
-      float spread = .5+.5*sin(phase+.5*side+individual*4.);
-      p.y += side*tip*(.5-vane)*(.009+.041*spread);
-      p.x -= tip*(.012+.026*spread)*vane;
-      p.z += tip*(.028*sin(phase+aPart.x*.9)+.033*(aPart.z-.5));
+      float spread = .43+.41*sin(phase+.5*side+individual*4.);
+      p.y += side*tip*(.5-vane)*(.005+.028*spread);
+      p.x -= tip*(.014+.036*spread)*vane;
+      p.z += tip*(.012*sin(phase+aPart.x*.9)+.017*(aPart.z-.5));
     }
   }
   vec3 n = vec3((position.x-.12)*.38,aPart.y,aPart.z*1.48);
   n.x -= slope*n.z + curve*n.y;
+  if (aPart.x<.5) {
+    // A section's two radial coordinates remain smooth as it turns
+    // from a vertical flank to a bird's back.
+    vec3 bodyN=vec3(.31*(aBird.x-.08)+.48*smoothstep(.33,.41,aBird.x),aPart.y,aPart.z);
+    n=mix(n,bodyN,b);
+  }
   vN = rot(q,n);
   p.x *= smoothstep(0.,.24,life);
   p.yz *= smoothstep(0.,.75,life);
-  vW = center + rot(q,p*(move.w*s.x) - vec3(0.,0.,3.*s.x));
+  // The long-winged offshore birds are lighter than their diving forms.
+  float size = 1.-smoothstep(.66,1.,b)*(.135+.2*build)*(vGuide==1.?0.:1.);
+  vW = center + rot(q,p*(move.w*s.x*size) - vec3(0.,0.,3.*s.x));
   gl_Position = projectionMatrix * viewMatrix * vec4(vW,1.);
   // Subpixel wingtips lose their individual barbs. Thicken the
   // projected airfoil toward one pixel instead of leaving dotted lines.
   if (b>.85 && gl_Position.w>0.) {
     float px = uRes.y*projectionMatrix[1][1]*move.w*s.x*.5/gl_Position.w;
-    float far = (1.-smoothstep(3.,14.,px))*smoothstep(0.,1.5,px);
+    float far = (1.-.77*smoothstep(4.,18.,px))*smoothstep(0.,1.5,px);
     vec3 across = mat3(viewMatrix)*rot(q,vec3(1.,0.,0.));
     vec2 axis = across.xy/max(.1,length(across.xy));
     float edge = aPart.x>2.5 ? 1.-2.*aPart.z : 0.;
@@ -263,7 +281,7 @@ void main() {
 const FLOCK_FS = SEA_COMMON + CLOUD_BASE + CLOUD_FOG + `
 varying vec3 vW, vN, vPart, vBody;
 varying vec4 vLife;
-varying float vSeed;
+varying float vSeed, vGuide;
 varying vec2 vMotion;
 void main() {
   vec3 V = normalize(cameraPosition-vW);
@@ -276,7 +294,7 @@ void main() {
   float b = vLife.y, fin = step(.5,vPart.x);
   vec3 smoothN = normalize(vN);
   if (dot(smoothN,face)<0.) smoothN = -smoothN;
-  vec3 n = normalize(mix(smoothN,face,max(fin,b)));
+  vec3 n = normalize(mix(smoothN,face,max(fin,.095*b)));
   if (dot(n,V)<0.) n = -n;
   float wet = 1.-smoothstep(-16.,6.,vW.y-uYs-waveH(vW.xz));
   vec3 col = vec3(0.);
@@ -330,7 +348,8 @@ void main() {
     skin *= 1.-.38*lateral;
     col = light*(skin*(.218+silver*.72)+band*vec3(.14,.24,.26)+vec3(.17,.28,.33)*stripe*sky
       + SUNC*(glitter+pow(beam,13.)*.15+vLife.z*sky*(.32+1.72*pow(beam,5.))));
-    col *= 1.+causticAt(vW)*1.5;
+    col *= (.42+.67*pattern)*(1.+causticAt(vW)*1.23);
+    col*=mix(.64+.36*shoal,1.,detail);
     if (uBeamP.w > 0.) col += light*beamIn(vW)*vec3(.63,.74,.81);
     if (fin>.5) {
       float rays = .5+.5*cos(53.*vPart.y+6.*vPart.z+shoal*8.);
@@ -345,7 +364,7 @@ void main() {
       }
       col = mix(col,light*vec3(.021,.051,.057),.56+.37*detail*rays);
       col = mix(col,waterCol(vW,-V)+shaftAt(),translucent);
-      if (vPart.x<1.5) col += light*vec3(.24,.34,.36)*(.48+web)*(.38+.62*rays);
+      if (vPart.x<1.5) col += light*vec3(.24,.34,.36)*(.26+web)*(.18+.48*rays)*(.33+.96*shoal);
     } else {
       vec2 eyePos = p-vec2(.685+.121*shoal,.018+.065*tint);
       float eye = length(eyePos)*(.76+.68*tint);
@@ -377,7 +396,17 @@ void main() {
       smoothstep(.25,1.,vPart.y)*(.15+.65*vane),primary);
     float lit = max(dot(n,uSunA),0.);
     vec3 featherCol = mix(mix(vec3(.061,.052,.046),vec3(.153,.155,.158),vSeed),vec3(.012,.013,.016),tips);
-    featherCol *= .73+.43*vaneAge;
+    float tufts = texture2D(uNoise,vec2(p.x,vPart.y)*vec2(.15,.67)+vSeed).g;
+    featherCol *= .67+.27*vaneAge+.31*tufts;
+    if (vPart.x<.5) {
+      float bib=smoothstep(.46,.89,p.x)*(.5+.38*tufts);
+      featherCol *= .75 + .65*bib + .27*tufts;
+      float eye=length(vec2(p.x-.67,(vPart.z-.11)*.17));
+      featherCol *= 1.-.83*(1.-smoothstep(.018,.034,eye))*detail;
+    } else if(vPart.x<1.5) {
+      float seam=abs(fract(vPart.y*9.)-.5);
+      featherCol *= .74+.22*tufts+.27*smoothstep(.25,.5,seam);
+    }
     float rachis = primary*exp(-vane*16.)*smoothstep(.12,.74,vPart.y);
     featherCol *= 1.+.33*rachis+.26*feather*(barb-.5);
     vec3 air = featherCol*(.37+.92*max(n.y,0.)+lit*1.3)*(.65+.55*vSeed);
@@ -409,6 +438,14 @@ void main() {
     }
     air *= 1.-.88*uIn;
     col = mix(air,col,wet);
+  }
+  if (vGuide>.5 && b<.98) {
+    vec3 hue = vGuide<1.5?vec3(1.,.38,.105):vGuide<2.5?vec3(.1,1.,.53):vec3(.15,.52,1.);
+    float sheen=pow(max(0.,1.-abs(dot(n,V))),2.)*.52+.36*pow(max(0.,dot(n,uSunW)),6.);
+    float stripe=exp(-abs(vBody.y-.105+.034*sin(vBody.x*6.))*14.);
+    float flash=pow(max(0.,dot(n,normalize(V+uSunW))),5.);
+    col += hue*(sheen*(.16+.42*max(n.y,0.))*(1.-b)
+        +stripe*(.135+.5*flash)*(.42+.72*texture2D(uNoise,vBody.xy*.84).r)*(1.-b)*smoothstep(-.85,-.5,vBody.x));
   }
   float heat = vLife.w;
   col += vec3(1.,.41,.09)*heat*heat*(.12+1.65*max(0.,1.-abs(dot(n,V))));

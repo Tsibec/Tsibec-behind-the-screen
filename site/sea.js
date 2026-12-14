@@ -102,8 +102,12 @@ const KEYS = [
   [T.BREACH, at(0, 0, 0), look(at(0, 0, 0), .1), 54, 1],
   // Creep in on the lead fish while time hangs, then rise out of the water behind the flock and tilt up after it
   [T.SLOW1, at(8, 0, 60), look(at(8, 0, 60), .12), 54, 1],
-  [10.9, at(28, 70, 170), look(at(28, 70, 170), .2), 54],
-  [11.35, at(52, 215, 235), look(at(52, 215, 235), .22), 53],
+  [10.9, at(28, 57, 170), look(at(28, 57, 170), .18), 54, 1],
+  [11.14, at(32, 16, 214), look(at(32, 16, 214), .14), 57],
+  [11.28, at(38, .4, 251), look(at(38, .4, 251), .05), 57, 1],
+  [11.51, at(51, -1, 324), look(at(51, -1, 324), .04), 57, 1],
+  [11.68, at(62, 2, 358), look(at(62, 2, 358), .08), 57, 1],
+  [11.78, at(69, 70, 354), look(at(69, 70, 354), .15), 56],
   [T.END, at(70, 380, 260), look(at(70, 380, 260), .2), 52],
 ];
 // Dive trajectory passes through the screen at the knock point
@@ -163,17 +167,12 @@ export function planSea(shards, rng, P, W, H, nSchool) {
     s.hl = Math.max(14, Math.min(58, Math.sqrt(s.area) * .62));
     s.fj = rng();   // Same draw order as before, so the school and the breach stay as they were
   });
-  // Morph wave: starts at one piece the eye can follow and spreads outward ring by ring from it. The piece nearest the camera in the middle of the cluster
-  // was often one of the smallest and lost among the rest, so it is the one nearest the middle of the frame among the bigger ones (not the very biggest, the lead fish to be).
-  // It changes alone first, over the last .3 s of the hover in the light shaft (4.3–4.9, drawn larger and brighter), and the wave follows from 4.8,
-  // a little quicker, to end where it did. fo: each piece's old offset in the wave, which still sets its dart (and who darts at the lens)
-  const my = shards.reduce((a, s) => a + s.oy, 0) / (shards.length || 1);
-  const hs = shards.map(s => s.hl).sort((a, b) => a - b), hMin = Math.max(20, hs[Math.floor(hs.length * .6)] || 0), hMax = hs[hs.length - 1];
-  const pool = shards.filter(s => s.hl >= hMin && s.hl < hMax), Pl = pool.length ? pool : shards;
-  // Where each piece hangs on screen at 4.45 (its slot round the cluster, seen from the camera then): the one nearest the middle of the frame
-  const [cp, cl] = seaCam(4.45), C = cloudAt(4.45), F = nrm([cl[0] - cp[0], cl[1] - cp[1], cl[2] - cp[2]]), R = nrm(cross(F, [0, 1, 0])), Uv = cross(R, F);
-  const mid = s => { const d = [C[0] + s.ox - cp[0], C[1] + s.oy - cp[1], C[2] + s.oz - cp[2]], z = Math.max(dot(d, F), 1); return Math.hypot(dot(d, R) / z * H / W, dot(d, Uv) / z); };
-  const o0 = Pl.reduce((b, s) => (mid(s) < mid(b) ? s : b), Pl[0] || {});
+  for (const s of shards) if (s.guide) {
+    s.ox = [0,-104,117][s.guide-1]; s.oy = [0,67,-60][s.guide-1];
+    s.oz = 86 + 12*s.guide; s.hl = s.guide===1?46:36;
+  }
+  // Start with the orange guide; the two companions follow the same fold.
+  const o0 = shards.find(s=>s.guide===1);
   const wd = shards.map(s => Math.hypot(s.ox - o0.ox, s.oy - o0.oy, (s.oz - o0.oz) * .6)), wm = Math.max(...wd, 1);
   shards.forEach((s, i) => {
     const w = Math.pow(wd[i] / wm, .8);
@@ -198,8 +197,8 @@ export function planSea(shards, rng, P, W, H, nSchool) {
     const pulse = .5 + .5*Math.sin(2*s.bth+s.bph);
     s.dr = 10.14 + .51*(L-9.4)/1.6 + .13*pulse + .105*Math.cos(s.bs) - s.tr;
   });
-  // Lead fish: the biggest shard-born fish rises just ahead of the lens, breaches first and turns into a bird in close-up
-  const lead = shards.reduce((b, s) => (!b || s.hl > b.hl ? s : b), null);
+  // Lead fish: the first face rises just ahead of the lens, breaches first and turns into a bird in close-up
+  const lead = o0;
   if (lead) {
     lead.lead = true; lead.hl = Math.min(lead.hl, 46); lead.dr = LEAD_T - lead.tr; lead.lv = LEAD_V[1];
     lead.turn = planTurn(lead);
@@ -578,6 +577,16 @@ export function buildBubbles(shards, P, simAt, rng, fish, trail = []) {
       exits.push(LEAD_Q[0], LEAD_Q[2], st-.053, -46);
       return;
     }
+    if (s.passage) {
+      const {impact:[x,,z],when}=s.passage, lift=when;
+      exits.push(x,z,lift-.057,100+Math.min(43,s.hl*1.32));
+      for (let k=0;k<(s.guide?82:19);k++) {
+        const a=TAU*rng(), r=160*rng();
+        add(x+6*Math.sin(a),YS+2,z+6*Math.cos(a),lift+.03*rng(), 50+r*.41*Math.sin(a),128+242*rng(),r*.57*Math.cos(a)-48,1+3.8*rng(),.54,.91,3);
+      }
+      F.push(x,z,lift,s.hl);
+      return;
+    }
     const [hx, hz] = leapV(s, lt), big = s.hl > 28, nc = big ? 22 : 12, nk = big ? 10 : 5;
     for (let k = 0; k < nc; k++) {
       const a = (k + rng() * .6) / nc * TAU, sp = 90 + 170 * rng(), up = s.lv * (.22 + .3 * rng());
@@ -610,7 +619,7 @@ export function createSea(renderer, scene, W, H, DPR) {
     // One hard shaft of light through the hovering shards (3.4–4.6): axis point + strength, axis direction + radius, falloff below the point
     uBeamP: { value: new THREE.Vector4(0, 0, 0, 0) }, uBeamD: { value: new THREE.Vector4(0, 1, 0, 50) }, uBeamF: { value: 700 },
     uBreak: { value: new THREE.Vector3(CB[0],CB[2],0) },
-    uDome: { value: new THREE.Vector4(0, 0, 0, 60) }, uWet: { value: 0 }, uLensAge: { value: 0 },
+    uDome: { value: new THREE.Vector4(0, 0, 0, 60) }, uWake:{ value:new THREE.Vector4() }, uWet: { value: 0 }, uLensAge: { value: 0 },
   };
   // Project panes onto a narrow slice containing the beam. Each column
   // accumulates shadow downstream, softening as scattered light fills in.
@@ -672,13 +681,13 @@ export function createSea(renderer, scene, W, H, DPR) {
 
   // The lead splash keeps falling as the fish hangs at the apex.
   const uSprayLead = { value: 0 };
-  const bubU = { uSprayLead, uSimT: { value: 0 }, uPx: { value: 1 }, uMaxPt: { value: 120 }, uYs: { value: YS } };
+  const bubU = { uSprayLead, uElapsed: {value:0}, uSimT: { value: 0 }, uPx: { value: 1 }, uMaxPt: { value: 120 }, uYs: { value: YS } };
   const bubbles = new THREE.Points(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ uniforms: bubU, vertexShader: BUBBLE_VS, fragmentShader: BUBBLE_FS,
     transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
     blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.ZeroFactor }));
   bubbles.frustumCulled = false; bubbles.renderOrder = 6; scene.add(bubbles);
 
-  const foamU = { ...U, uSprayLead, uSimT: bubU.uSimT, uPx: bubU.uPx };
+  const foamU = { ...U, uElapsed:bubU.uElapsed, uSprayLead, uSimT: bubU.uSimT, uPx: bubU.uPx };
   const foam = new THREE.Points(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ uniforms: foamU, vertexShader: FOAM_VS, fragmentShader: FOAM_FS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
   foam.frustumCulled = false; foam.renderOrder = 5; scene.add(foam);
 
@@ -690,11 +699,12 @@ export function createSea(renderer, scene, W, H, DPR) {
   }));
   crown.frustumCulled = false; crown.visible = false; crown.renderOrder = 5; scene.add(crown);
   const sea = {
-    setBreach(t) {
+    setBreach(t,sec) {
+      bubU.uElapsed.value=sec;
       const tf = fishW(t);
       uSprayLead.value = .42*(t-tf);
       U.uLensAge.value = tf-LEAD_TV+uSprayLead.value;
-      crown.visible = tf>LEAD_TV-.053 && tf<11.16;
+      crown.visible = tf>LEAD_TV-.053 && tf<11.16 || (sec>40 && sec<47);
       U.uBreak.value.z = Math.max(0,tf-10.14);
     },
     U, bg, snow, bubbles, foam, castShadows,

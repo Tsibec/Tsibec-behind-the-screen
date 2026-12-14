@@ -5,9 +5,9 @@ uniform mat4 uInvProj; uniform mat4 uCamMat; uniform vec2 uRes;
 uniform float uK, uTilt, uThin, uTw, uTwK, uAlt, uA0, uPix, uStars, uSunI, uSunH, uMWk, uWarp, uWS, uBHon, uTau, uSpin, uHole, uCool, uSparse, uRing, uRingX, uE, uSw, uDh, uFl, uG, uNeb, uNZ, uGal, uGS, uGY, uNF, uNO;
 uniform vec3 uLz;
 uniform float uStarStretch;
-uniform sampler2D uLunar, uHeight;
+uniform vec3 uOrbit;
 float gThin = 0.;   // set only round the hush's bent stars, for a sparse scatter there
-uniform vec3 uSun, uMW, uBHc; uniform mat3 uBHm; uniform vec4 uMoon, uSt[3];
+uniform vec3 uSun, uMW, uBHc; uniform mat3 uBHm; uniform vec4 uSt[3];
 vec3 rayDir(vec2 ndc){ vec4 v = uInvProj * vec4(ndc, 1., 1.); return normalize(mat3(uCamMat) * (v.xyz / v.w)); }
 float h13(vec3 p){ p = fract(p * vec3(.1031, .1030, .0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
 vec3 h33(vec3 p){ p = fract(p * vec3(.1031, .1030, .0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx); }
@@ -199,7 +199,7 @@ void main(){
     vec3 SE = S + fh * (fs * ct + S.y * st - fs) + vec3(0., S.y * ct - fs * st - S.y, 0.);
     // Both bodies see one distant source. Estimate the atmosphere's exposure
     // at the tangent point so only the sunlit limb carries a blue fringe.
-    vec3 daylight = normalize(SE + vec3(0.,.86*uG,0.));
+    vec3 daylight = normalize(SE + vec3(0.,.86*uG,0.) + uOrbit.y*(.35*fh+.81*vec3(-fh.z,0.,fh.x)+vec3(0.,.48,0.)));
     vec3 tangent = vec3(0.,1.,0.) - re*re.y;
     float limb = mix(1.,smoothstep(-.18,.36,dot(tangent,daylight)/max(.0001,length(tangent))),uG);
     float by = (1. + a) * re.y, rh = (1. + a) * length(re.xz), disc = 1. - rh * rh, tHit = disc > 0. && re.y < 0. ? -by - sqrt(disc) : -1.;
@@ -218,6 +218,8 @@ void main(){
     // A thin, clearly blue line of atmosphere hugging the limb (uE, 15.9–16.85 s): a few pixels thick, whitening at its base, only gold right at the sun
     if (uE > 0. && hEl >= 0.) { float hp = hEl / uPix, bw = exp(-pow(abs(hp - 3.2) / 2.6, 2.)) * (1. - .85 * pow(max(mu, 0.), 900.));
       col = mix(col, vec3(.075, .26, .73), uE * bw * .85 * (1. - uG)) + uE * vec3(.5, .7, 1.) * exp(-hp / .9) * .5 * (1. - uG); }
+    rim = mix(rim,vec3(.1,.43,1.),uOrbit.y);
+    col = mix(col,col.bgr*vec3(.83,1.16,1.03),.87*uOrbit.y);
     col *= mix(.002,1.,limb);
     if (tHit > 0.) {
       earth = true;
@@ -315,40 +317,28 @@ void main(){
       }
       float vz = max(dot(N, -re), 0.), hz = exp(-vz * 6.5);                 // Grazing view occluded by atmospheric haze
       hz *= mix(.014,1.,limb);
-      g = mix(g, mix(vec3(.4, .42, .85), vec3(1., .58, .32), pow(max(mu, 0.), 2.)) * (.25 + .9 * dayH), hz * .8);
+      g = mix(g, mix(vec3(.4, .42, .85), vec3(1., .58, .32), pow(max(mu, 0.), 2.)*(1.-uOrbit.y)) * (.25 + .9 * dayH), hz * .8);
       // Integrate partial coverage along the apparent horizon.
       float coverage = smoothstep(0.,1.42*uPix,-hEl);
       col = mix(col,g + rim*.15*hz,coverage);
     }
-    // The Moon passing on the way out (uMoon: centre in Earth's frame, radius; 0 = none): grey maria and crater speckle, lit by the sun behind ✻, faint blue earthshine on its night side
-    if (uMoon.w > 0.) {
-      vec3 O = vec3(0., 1. + a, 0.), oc = O - uMoon.xyz;
-      float bm = dot(oc, re), hm = bm * bm - dot(oc, oc) + uMoon.w * uMoon.w;
-      float tm = hm > 0. ? -bm - sqrt(hm) : -1.;
-      if (tm > 0. && (tHit < 0. || tm < tHit)) {
-        vec3 Nm = (O + re * tm - uMoon.xyz) / uMoon.w;
-        // LROC reflectance and LOLA relief, sampled in the rotating
-        // lunar frame. The relief falls away with the pixel footprint.
-        vec3 east = normalize(vec3(Nm.z,0.,-Nm.x)+vec3(1e-6,0.,0.));
-        vec3 north = cross(Nm,east);
-        vec2 uv = vec2(.625+atan(Nm.x,Nm.z)*.15915494,.5+asin(clamp(Nm.y,-1.,1.))*.31830989);
-        float px = tm*uPix/(uMoon.w*max(.11,-dot(re,Nm)));
-        float mip = max(0.,log2(max(.001,px*326.)));
-        vec3 base = textureLod(uLunar,uv,mip).rgb;
-        float stepH = 1./1024.;
-        vec2 dx = vec2(stepH,0.), dy = vec2(0.,2.*stepH);
-        float sx = textureLod(uHeight,uv+dx,0.).r-textureLod(uHeight,uv-dx,0.).r;
-        float sy = textureLod(uHeight,uv+dy,0.).r-textureLod(uHeight,uv-dy,0.).r;
-        vec3 n = normalize(Nm-1.65*(1.-smoothstep(.004,.024,px))*
-          (sx*east/max(.32,length(Nm.xz))+sy*north));
-        float ml = dot(n,daylight), light = max(ml,0.);
-        float limb = light/max(.04,light+max(dot(n,-re),0.));
-        float terminator = smoothstep(-.095,.07,dot(Nm,daylight));
-        vec3 mc = base*base*(vec3(1.,.971,.94)*terminator*(.84*light+.64*limb)+vec3(.004,.009,.019));
-        // Anti-aliased silhouette over whatever is behind it
-        float edge = smoothstep(0., 1.45, hm / (2.*uMoon.w*tm*uPix));
-        col = mix(col, mc, edge); earth = earth || edge > .5;
+    // Intersect a folded curtain above the weather. The ray sees
+    // green lower ribbons through a taller, more diffuse violet veil.
+    if (uOrbit.z>0.) {
+      vec2 view = vec2(dot(re.xz,vec2(-fh.z,fh.x)),dot(re,fh));
+      vec3 emission = vec3(0.);
+      float slope = view.x/max(.2,view.y);
+      for (int j=0;j<3;j++) {
+        float layer = float(j), u = slope*8.+layer*3.7;
+        float phase = u+uOrbit.x*1.08;
+        float z = .048+.011*sin(phase)+.003*sin(phase*2.31+u*.31)+.014*sin(u*.35)+.016*layer;
+        float t = z/max(.2,view.y);
+        float y = (a+re.y*t+.5*t*t-.009)*147.;
+        float streak = .33+.64*vn(vec3(u*6.2,layer*4.,uOrbit.x*.7))+.22*vn(vec3(u*27.,layer,uOrbit.x*.84));
+        float density = smoothstep(-.19,.018,y)*exp(-max(y,0.)*(2.9-.93*streak));
+        emission += density*streak*mix(vec3(.021,.42,.25),vec3(.23,.085,.4),smoothstep(.086,.77,y))/(1.+1.26*layer);
       }
+      col += emission*uOrbit.z*smoothstep(.2,.75,view.y);
     }
   }
   // Subpixel bodies lose contrast into the ambient glow before the
@@ -439,37 +429,62 @@ void main(){
       dust = clamp(.51*dust+.42*(1.-trans),0.,1.);
       float ridge = 4.*dust*(1.-dust);
       col = col * (1. - .7 * dust * wall * uNeb) + gc * pow(gs, 3.5) * (1.55+.71*ridge) * wall * uNeb * (1. - .92 * dust);
+      // Fixed clouds of dust at different depths. Project from a curved
+      // path, keeping the far tips still visible as the nearer columns pass.
+      for (int i=0;i<3;i++) {
+        float id = float(i), side = i==1 ? -1. : 1.;
+        float depth = 1.67-.21*uNZ-.32*id;
+        if (depth<.04) continue;
+        vec2 p = q*depth + vec2(.046*sin(uNZ*.81),.034*cos(uNZ*.56));
+        p -= vec2(side*(.104+.018*id),.073-.064*id);
+        p.x -= side*((.54-.19*id)*p.y+.21*p.y*p.y);
+        p.x += .014*sin(13.*p.y+id*4.);
+        vec3 k = vec3(p*vec2(24.,17.),id*13.+1.);
+        float base = vn(k);
+        float tendril = vn(k*2.34+base);
+        float clump = .49*base+.25*tendril+.15*vn(k*6.7+tendril)+.08*vn(k*17.)+.03*vn(k*42.);
+        float width = .041-.006*id+.245*max(-p.y,0.);
+        float d = length(vec2(p.x,max(0.,p.y)))-width-(clump-.5)*.13;
+        float cover = (1.-smoothstep(-.019,.023,d))*arrive*(1.-gap)*uNeb*smoothstep(.04,.3,depth);
+        vec3 gas = mix(vec3(.47,.19,.081),vec3(.085,.32,.53),clamp(id*.87+.4*base-.18,0.,1.));
+        float rim = exp(-abs(d)*64.)*(.29+1.3*tendril)*(.46+.54*smoothstep(-.04,.04,-side*p.x));
+        col = mix(col,gas*(.008+.13*clump*clump+rim)+vec3(.02,.019,.03)*base,cover*.92);
+      }
       // Integrate the radial motion over a short shutter interval.
       for (int i = 0; i < 3; i++) {
         vec4 star = uSt[i];
         if (star.w>0.) {
           vec2 d = q-star.xy;
-          float size = star.z*.51, exposure = 0.;
+          float size = star.z*.37, exposure = 0.;
           for (int j=0;j<7;j++) {
-            vec2 delta = d+star.xy*(float(j)*.029);
+            vec2 delta = d+star.xy*(float(j)*.012);
             exposure += exp(-dot(delta,delta)/(size*size));
           }
-          float haze = exp(-length(d+star.xy*.087)/(size*3.6));
-          col += vec3(.8,.88,1.)*star.w*(exposure*.26+.19*haze);
+          float haze = exp(-length(d+star.xy*.036)/(size*3.6));
+          col += vec3(.8,.88,1.)*star.w*(exposure*.32+.13*haze);
         }
       }
     }
     // The galaxy: a spiral disc seen from just above, blue-white arms, a dust lane across it and a gold core dead centre, where a small black dot (the hole) waits
     if (uGal > 0.) {
       vec2 g = (q - vec2(0., uGY)) / uGS;
-      g = vec2(.985 * g.x - .174 * g.y, .174 * g.x + .985 * g.y);
-      vec2 dp = vec2(g.x, g.y / .36); float rr = length(dp), th = atan(dp.y, dp.x);
+      float bearing = .33-.051*(uNZ-5.);
+      g = mat2(cos(bearing),sin(bearing),-sin(bearing),cos(bearing))*g;
+      float tilt = .33+.21*smoothstep(4.7,8.3,uNZ);
+      vec2 dp = vec2(g.x, g.y / tilt)/max(.44,1.-.27*g.y); float rr = length(dp), th = atan(dp.y, dp.x);
       vec3 gp = vec3(dp, dot(dp,vec2(.63,.81)));
       float knots = vn(gp*18. + 1.);
       float clouds = .55*knots + .3*vn(gp*67.+knots) + .15*vn(gp*193.);
       float phase = 2.*th - 5.2*log(rr+.02) + 1.9*vn(gp*6.) + 1.3*clouds;
       float arm = .5 + .5*cos(phase);
       float dust = smoothstep(.36,.67,clouds)*(.5+.5*cos(phase+1.15));
-      float disc = exp(-rr/.5) * (.19 + .95*arm*arm) * (.31+2.2*clouds*clouds) * (1.-.68*dust) + .25*exp(-rr/.12);
-      float bulge = exp(-dot(g, g) / .004) * .9 + .25 * exp(-dot(g, g) / .02);
+      float disc = exp(-rr/.59) * (.19 + .95*arm*arm) * (.31+2.2*clouds*clouds) * (1.-.68*dust) + .25*exp(-rr/.12);
+      float bulge = exp(-dot(g, g) / .005) * 1.6 + .25 * exp(-dot(g, g) / .02);
       float lane = 1. - .85 * exp(-pow(abs(g.y + .012) / .022, 2.)) * smoothstep(.02, .1, abs(g.x)) * exp(-abs(g.x) / .9);
-      float gv = uGal * (uNO < 1. ? gap : 1.);
-      col += (vec3(.46, .58, 1.) * disc * 1.15 + vec3(1., .66, .3) * bulge * .6) * lane * gv;
+      float gv = uGal * mix(gap,1.,smoothstep(.87,1.,uNO));
+      vec3 sparkle = vec3(1.,.79,.61)*pow(vn(gp*113.+3.),13.)*disc*2.7;
+      col += sparkle*gv;
+      col += (vec3(.46, .58, 1.) * disc * 1.27 + vec3(1., .66, .3) * bulge * .6) * lane * gv;
       col *= 1. - gv * exp(-length(g)*91.);
     }
     // The hole ahead: the glow parts around a black disc rimmed by a thin warm ring
