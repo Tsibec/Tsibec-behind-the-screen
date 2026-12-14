@@ -391,7 +391,7 @@ export function createSpace(scene, W, DPR) {
       Un.uNZ.value = sec - 88;
       STF.forEach(([t0, a, br], i) => { const x = (t - t0) / .42, r = .05 * Math.exp(3.4 * x);
         Un.uSt.value[i].set(Math.cos(a) * r, Math.sin(a) * r, .006 + .05 * x * x, x > 0 && x < 1 ? br * Math.sin(Math.PI * Math.pow(x, .7)) : 0); });
-      Un.uGal.value = t < U.STOP ? ss((t - U.GAL0 + .19) / .32) * (1 - .64 * ss((t - U.CUT + .26) / .21)) * (1 - ss((t - U.CUT + .02) / .15)) : 0;
+      Un.uGal.value = t < U.STOP ? ss((t - U.GAL0 + .36) / .57) * (1 - .64 * ss((t - U.CUT + .26) / .21)) * (1 - ss((t - U.CUT + .02) / .15)) : 0;
       Un.uGS.value = Math.min(1,lay.asp)*(.217+.058*ss((t-U.GAL0+.2)/.55)+1.26*ss((t-U.CUT+.32)/.38));
       // The galaxy spreads out below ✻; in the last moments the warp swings onto its core, so the core lands dead centre where the hole opens
       Un.uGY.value = -.19 * (1 - ss((t - U.CUT + .36) / .3));

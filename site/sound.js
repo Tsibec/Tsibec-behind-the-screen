@@ -241,7 +241,8 @@ export function createSound(ac, out, real = (a, d) => d) {
       if (t > ST.SPLASH && t < ST.BREACH && (t < ST.HANG0 - .1 || t > ST.HANG1 + .05) && Math.random() < dt * (t < ST.FISH1 ? 9 : 4)) blip(n + Math.random() * .03, 380 + Math.random() * 900, (.022 + .023 * Math.random())*(1-.93*bump(t,5.7,6.32,7.53,8.3)));
       last = t;
       const live = t < SPU.STOP, sec=elapsed(t);
-      const hush = 1-.988*bump(sec,79.6,83.5,85.7,87.4);
+      const hush = (1-.988*bump(sec,79.6,83.5,85.7,87.4))*
+        (1-.79*bump(sec,89.3,91.58,92.94,95.83));
       // Time all but stops under water: the sea sinks to a low murmur under a sub hum
       const hang = bump(t, ST.HANG0 - .15, ST.HANG0 + .05, ST.HANG1, ST.HANG1 + .2);
       set(wG.gain, .38*bump(sec,38.8,40.2,45.7,47.3) + .5 * bump(t, ST.SPLASH - .05, ST.SPLASH + .25, ST.BREACH - .15, ST.BREACH + .1) * (1 - .6 * hang) * (1 - .75 * bump(t, 6.95, 7.03, 7.3, 7.42)) * (1 + .45 * bump(t, 7.42, 8.1, 8.8, 9.4)), n, .05);

@@ -464,7 +464,11 @@ void main(){
         float id = float(i), side = i==1 ? -1. : 1.;
         float depth = 1.67-.21*uNZ-.32*id;
         if (depth<.04) continue;
+        // Pass on the inside of the near pillar. At closest approach
+        // its unlit side travels across the spiral, then leaves frame.
+        float slip = smoothstep(3.35,6.17,uNZ);
         vec2 p = q*depth + vec2(.046*sin(uNZ*.81),.034*cos(uNZ*.56));
+        p.x -= side*slip*(.36-.069*id);
         p -= vec2(side*(.124+.028*id),.103-.091*id);
         p.x -= (.72-.18*id)*p.y+side*.33*p.y*p.y;
         p.x += .014*sin(13.*p.y+id*4.);
@@ -476,7 +480,7 @@ void main(){
         float d = length(vec2(p.x,max(0.,p.y)))-width-(clump-.5)*.13;
         // The galaxy is behind the column. The near edge sweeps past
         // it in perspective rather than a hole opening through the dust.
-        float cover = (1.-smoothstep(-.008,.012,d))*arrive*uNeb*smoothstep(.04,.34,depth);
+        float cover = (1.-smoothstep(-.008,.012,d))*arrive*smoothstep(.04,.17,depth);
         foreground += (1.-foreground)*cover;
         float face = smoothstep(-.03,.024,p.x+.018*(base-.5)+max(0.,p.y)*.7);
         float ridge = exp(-abs(d+.003)*146.)*(.17+1.7*tendril)*(.11+1.57*face);
@@ -485,7 +489,7 @@ void main(){
         vec3 gas=vec3(.84,.235,.065)*(ember+ridge)*(.29+.75*face)+vec3(.036,.021,.04)*tendril;
         gas+=vec3(.86,.57,.175)*ridge*face*curl;
         gas+=vec3(.077,.134,.33)*max(0.,curl-.52)*base;
-        col=mix(col,gas,cover*(.76+.24*base));
+        col=mix(col,gas,cover*(.96+.04*base));
       }
       // Integrate the radial motion over a short shutter interval.
       for (int i = 0; i < 3; i++) {
@@ -518,7 +522,7 @@ void main(){
       float disc = exp(-rr/.59) * (.19 + .95*arm*arm) * (.31+2.2*clouds*clouds) * (1.-.68*dust) + .25*exp(-rr/.12);
       float bulge = exp(-dot(g, g) / .005) * 1.6 + .25 * exp(-dot(g, g) / .02);
       float lane = 1. - .85 * exp(-pow(abs(g.y + .012) / .022, 2.)) * smoothstep(.02, .1, abs(g.x)) * exp(-abs(g.x) / .9);
-      float gv = uGal*(1.-foreground)*mix(.08+.92*gap,1.,smoothstep(.62,1.,uNO));
+      float gv = uGal*(1.-foreground)*(.61+.39*gap);
       vec3 sparkle = vec3(1.,.79,.61)*pow(vn(gp*113.+3.),13.)*disc*2.7;
       col += sparkle*gv;
       col += (vec3(.46, .58, 1.) * disc * 1.27 + vec3(1., .66, .3) * bulge * .6) * lane * gv;
