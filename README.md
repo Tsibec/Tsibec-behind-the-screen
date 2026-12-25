@@ -2,7 +2,7 @@
 
 [中文](README.zh-CN.md)
 
-Claude, ChatGPT and Gemini are waiting in a terminal. Knock twice and watch three shards dive into the sea. Follow a whale, climb through a thunderhead and skim the Moon. At the edge of a black hole, listen for a knock from the other side.
+Claude, ChatGPT and Gemini are waiting in a terminal. Knock twice and watch three shards dive into the sea. A school of fish asks if anyone is there. Follow it out of the water as it turns into birds, climb through a thunderhead and skim the Moon. At the edge of a black hole, listen for a knock from the other side. The last one is yours.
 
 **Live:** [tsibec.com](https://tsibec.com/). Put on headphones and knock.
 
@@ -20,15 +20,18 @@ Run the command from the repository root and open [the local preview](http://127
 
 ## Make It Your Own
 
-Everything rendered on the page lives in `site/content.js`: terminal intro script per language (`TEXTS`), tile names, taglines and links per language (`TILES`, so a tile can send each language to a different page), flood colors, and procedural 512x512 canvas posters (`POSTERS`).
+Everything rendered on the page lives in `site/content.js`: terminal intro script per language (`TEXTS`), tile names, taglines and links per language (`TILES`, so a tile can send each language to a different page), flood colors, and the moving 512x512 canvas scene in each tile (`SCENES`). `GRID` sets which tiles show and in what order.
 
 `site/index.html` also lists the nine links as plain HTML, so they still work if the scene never starts. They are copied from the English `TILES`: after editing them, run `node tools/sync-links.mjs` (`--check` only compares).
 
-You can customize the grid without changing the Three.js animation. The journey runs for about 110 seconds, excluding time spent waiting for input.
+You can customize the grid without changing the Three.js animation. The journey runs for about 115 seconds, excluding time spent waiting for input.
 
 - `site/clock.js` maps story cues to playback seconds for both the scene and the synthesized soundtrack.
 - `site/guides.js` draws the three guides. `site/main.js` handles input, glass and the grid.
-- `site/whale.js`, `site/passage.js` and `site/storm.js` handle the humpback, the second school surfacing and the rain. `site/lunar.js` builds terrain for the lunar flyover.
+- `site/ask.js`, `site/passage.js` and `site/storm.js` handle the words the fish spell, the second school surfacing and the rain. `site/lunar.js` builds terrain for the lunar flyover, `site/space.js` the nebula, the galaxy and the black hole.
+- `site/inside.js` is the far side of the glass: before the third knock you see yourself from in there.
+- `site/windows.js` turns the nine tiles into moving windows. `site/mail.js` is "Send a line": the rhythm of a knock and one sentence travel inside the link itself, through no server.
+- `site/thump.js` and `site/raps.js` listen for a knuckle on the back of a phone or on the desk. They ask first, judge the sound on the spot, and never record or send it.
 
 ## Lunar surface
 

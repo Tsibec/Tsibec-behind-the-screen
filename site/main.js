@@ -1,7 +1,7 @@
 import { planPassage, passage } from './passage.js';
-import { createWhale } from './whale.js';
-import { elapsed, storyAt } from './clock.js';
-import { sprites, ink, roster, shallows } from './guides.js';
+import { elapsed, storyAt, INSIDE } from './clock.js';
+import { you, createInside } from './inside.js';
+import { sprites, ink, roster, shallows, wade, tipGlass, behindGlass, courier } from './guides.js';
 // "Behind the Screen": the terminal shatters from the tap point, passes through sea, sky, and space, and bursts on the third knock to cast the 3x3 grid.
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -9,15 +9,31 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { T as ST, YS, SUNA, slowmo, createSea, planSea, planCam, setCamTail, sinkAt, cloudAt, hangT, SUNW, pieceAt, ringFlash, fishW, headQ, qSlerp, seaCam, buildBubbles, FISH, FISH_CX } from './sea.js';
-import { createFlock } from './flock.js';
+import { T as ST, YS, SUNA, slowmo, createSea, planSea, planCam, setCamTail, sinkAt, cloudAt, hangT, SUNW, pieceAt, ringFlash, fishW, headQ, qSlerp, seaCam, handFrame, buildBubbles, FISH, FISH_CX } from './sea.js';
+import { createFlock, createBank } from './flock.js';
+import { createHand } from './hand.js';
+import { createAsk } from './ask.js';
+import { createOthers } from './others.js';
 import { SEA_COMMON, LENS } from './sea-glsl.js';
 import { CLOUD_BASE, CLOUD_FOG } from './sky-glsl.js';
 import { K as SK, SKY_KEYS, createSky, planSky, skyBirdAt, starPt, STAR, breathG } from './sky.js';
-import { U as SPU, createSpace, layoutSpace, riseAt, spaceCam, starFrame, newFrame, sparkPt, igniteTime, tauAt, shadowAng, rimPoint, BH, FALL_S } from './space.js';
+import { lean } from './lean.js';
+import { createIdler } from './idler.js';
+import { tabKnock, consoleKnock } from './backstage.js';
+import { feelBack, backAsks, hearDesk, canHear, deaf } from './thump.js';
+import { createKeep } from './keep.js';
+import { createMail, MAIL, BEATS } from './mail.js';
+import { mark, mend, recall } from './scars.js';
+import { nextDoor } from './nextdoor.js';
+import { greeting } from './almanac.js';
+import { U as SPU, createSpace, layoutSpace, riseAt, spaceCam, starFrame, newFrame, sparkPt, igniteTime, tauAt, shadowAng, holeAt, rimPoint, BH, FALL_S } from './space.js';
 import { createSound, makeSfx } from './sound.js';
 import { RaysPass } from './rays.js';
-import { TEXT, SITES, IMAGES, POSTERS } from './content.js';
+import { watchFilm } from './watch.js';
+import { LANG, TEXT, SITES, TITLES, FONTS, IMAGES, POSTERS } from './content.js';
+import { createWindows } from './windows.js';
+import { POKE_VS, pokes, poke, pokeTick, pokeClear } from './poke.js';
+import { SCREEN_FACE, createHalos, createWakes } from './screens.js';
 
 const $ = s => document.querySelector(s);
 const qs = new URLSearchParams(location.search);
@@ -50,9 +66,10 @@ function qRot(q, v) {
 // ———————————————— Opening terminal (2D canvas, reused directly as shard texture) ————————————————
 let W = innerWidth, H = innerHeight;
 const termCanvas = $('#term'), tctx = termCanvas.getContext('2d');
-const Q = TEXT.ask;
-const R = TEXT.answer, RT = R.join('');
-const RE = TEXT.cracked;
+let Q = TEXT.ask;
+courier.on = !!MAIL;   // somebody's line came with the link: the fish at the start has it in its mouth
+let R = MAIL ? TEXT.mail.answer : TEXT.answer, RT = R.join('');
+let RE = TEXT.cracked;
 const G = '·✢✳✶✻✽✻✶✳✢';
 // typed: prompt char count; think: spinner frame (-1 hidden); rt: reply char count; re: follow-up line after first knock
 const term = { typed: 0, think: -1, rt: 0, re: 0, hit: 0, hint: false, sndMsg: false, cursor: true, cur: [W / 2, H / 2] };
@@ -61,16 +78,19 @@ function drawTerm() {
   term.now=freezeAt>=0?700:performance.now();
   const c = tctx;
   c.setTransform(DPR, 0, 0, DPR, 0, 0);
-  shallows(c,W,H,term.now);
-  const tiny = H < 490, short = H < 680, fs = tiny ? 12 : short ? 13 : W < 480 ? 15 : 16;
+  const age=Math.max(0,term.now-(term.born??term.now));
+  shallows(c,W,H,age,performance.now());
+  const gaze=behindGlass(c,W,H,age,term.hit);
+  mend(c,W,H,DPR,performance.now());
+  const tiny = H < 490, short = H < 680, wide = tiny && H >= 360 && W > 1.5 * H, fs = wide ? 15 : tiny ? 12 : short ? 13 : W < 480 ? 15 : 16;
   const lh = Math.round(fs * (short ? 1.38 : 1.6));
   const colW = Math.min(650, W - 36), x0 = Math.round((W - colW) / 2);
   let y = tiny ? 9 : short ? 42 : Math.round(Math.min(110, H*.09));
-  const h = tiny ? 52 : short ? 114 : 144;
+  const h = wide ? 60 : tiny ? 52 : short ? 114 : 144;
   const speaker = term.re ? 0 : term.hint || !term.rt ? -1 : term.rt<=R[0].length ? 0 : term.rt<=R[0].length+R[1].length ? 1 : 2;
   c.textBaseline = 'middle'; c.textAlign = 'left';
   term.unit=Math.max(2,Math.floor(Math.min(colW/65,(h-(tiny?28:74))/9)));
-  term.centers = roster(c,x0,y,colW,h,TEXT,speaker,term.now ?? 700,term.hit);
+  term.centers = roster(c,x0,y,colW,h,TEXT,speaker,age,term.hit,gaze);
   y += h + (tiny ? 9 : short ? 16 : 32);
   c.font = fs+'px '+MONO;
   const ind = 20, at = (s,X,Y) => c.fillText(s,X,Y+lh/2);
@@ -153,32 +173,49 @@ function later(fn, ms) {
 }
 function arm(id, o) { o.due = performance.now() + o.left; o.h = setTimeout(() => { timers.delete(id); o.fn(); }, o.left); }
 function cancel(id) { const o = timers.get(id); if (o) { clearTimeout(o.h); timers.delete(id); } }
-function pauseTimers() { const n = performance.now(); timers.forEach(o => { if (o.h) { clearTimeout(o.h); o.h = 0; o.left = Math.max(0, o.due - n); } }); }
-function resumeTimers() { timers.forEach((o, id) => { if (!o.h) arm(id, o); }); }
-let typingTimer = 0, autoTimer = 0, thinkTimer = 0;
-function stopTyping() { cancel(autoTimer); cancel(typingTimer); clearInterval(thinkTimer); term.think = -1; }
-// Type prompt char by char → spinner for 1s → type reply char by char, pausing on commas and periods
+function pauseTimers() { const n = performance.now(); term.paused=n; timers.forEach(o => { if (o.h) { clearTimeout(o.h); o.h = 0; o.left = Math.max(0, o.due - n); } }); }
+function resumeTimers() { if(term.paused){term.born+=performance.now()-term.paused;term.paused=0;} timers.forEach((o, id) => { if (!o.h) arm(id, o); }); }
+// Use the same pauses in the interactive terminal and the film.
+const dialogue = [[.12,.85,Q], [1.17,1.99,R[0]], [2.25,2.79,R[1]], [3.06,3.53,R[2]]];
+function lineAt(s,[start,end,line]) {
+  return s<start ? 0 : Math.min(line.length,1+Math.floor((s-start)*line.length/(end-start)));
+}
+function typeFrame(s) {
+  term.typed=lineAt(s,dialogue[0]);
+  term.think=s>.91 && s<1.17 ? Math.floor((s-.91)*24) : -1;
+  term.rt=0;
+  for(let i=1;i<dialogue.length;i++)term.rt+=lineAt(s,dialogue[i]);
+}
+function replyNote(i) {
+  if(!ac || !sndOn)return;
+  const n=ac.currentTime;
+  for(const [ratio,level,tail] of [[.5,.043,.39],[1,.027,.22],[2.76,.007,.08]]) {
+    const o=ac.createOscillator(),g=ac.createGain();
+    o.frequency.value=[554.37,659.25,880][i]*ratio;
+    g.gain.setValueAtTime(0,n);
+    g.gain.linearRampToValueAtTime(level,n+.008);
+    g.gain.exponentialRampToValueAtTime(.0001,n+tail);
+    o.connect(g).connect(fxBus);
+    o.start(n);o.stop(n+tail);
+  }
+}
+let typingTimer=0, autoTimer=0;
+function stopTyping() { cancel(autoTimer);cancel(typingTimer);term.think=-1; }
 function startTyping(fast) {
   sizeTerm();
-  Object.assign(term, { typed: 0, think: -1, rt: 0, re: 0, hit: 0, hint: false, cursor: true });
-  if (fast) { term.typed = Q.length; term.rt = RT.length; term.hint = true; drawTerm(); afterTyped(); return; }
-  drawTerm();
-  const typeQ = () => {
-    term.typed++; drawTerm();
-    typingTimer = term.typed < Q.length ? later(typeQ, 52) : later(think, 340);
+  term.born=performance.now()-(fast?4000:0);
+  Object.assign(term,{re:0,hit:0,hint:fast,cursor:true});
+  let next=1;
+  const step=()=>{
+    const s=fast ? 4 : (performance.now()-term.born)/1000;
+    typeFrame(s);
+    if(!fast && next<dialogue.length && s>=dialogue[next][0])replyNote(next++-1);
+    term.hint=s>=3.94;
+    drawTerm();
+    if(term.hint)afterTyped();
+    else typingTimer=later(step,32);
   };
-  const think = () => {
-    term.think = 0; drawTerm();
-    thinkTimer = setInterval(() => { term.think++; drawTerm(); }, 110);
-    typingTimer = later(() => { clearInterval(thinkTimer); term.think = -1; typeR(); }, 1150);
-  };
-  const typeR = () => {
-    term.rt++; drawTerm();
-    if (term.rt >= RT.length) { typingTimer = later(() => { term.hint = true; drawTerm(); afterTyped(); }, 650); return; }
-    const ch = RT[term.rt - 1];
-    typingTimer = later(typeR, beat(ch, 380, 160, 46));
-  };
-  typingTimer = later(typeQ, 420);
+  step();
 }
 function afterTyped() {
   if (qs.has('tap')) {
@@ -190,30 +227,10 @@ function afterTyped() {
 }
 setInterval(() => { if (mode === 'start' && term.hint) { term.cursor = !term.cursor; drawTerm(); } }, 530);
 
-// ———————————————— Nine posters (512 per tile, each styled after its target site) ————————————————
-const ATL = 512;
-const atlasCanvas = document.createElement('canvas');
-atlasCanvas.width = atlasCanvas.height = ATL * 3;
+// ———————————————— Pictures the nine windows draw ————————————————
 const imgs = {};
 const loadImg = (n, src) => new Promise(r => { const im = new Image(); im.onload = () => { imgs[n] = im; r(); }; im.onerror = () => r(); im.src = src; });
 const imgReady = Promise.all(Object.entries(IMAGES).map(([n, src]) => loadImg(n, src)));
-
-function rr(c, x, y, w, h, r) { c.beginPath(); c.roundRect(x, y, w, h, r); }
-function chip(c, n, x, y) {
-  rr(c, x + 18, y + 18, 54, 54, 14); c.fillStyle = 'rgba(14,12,11,.66)'; c.fill();
-  c.lineWidth = 2; c.strokeStyle = 'rgba(255,255,255,.3)'; c.stroke();
-  c.fillStyle = '#F2F0E8'; c.font = `600 31px ${MONO}`; c.textAlign = 'center'; c.textBaseline = 'middle';
-  c.fillText(String(n), x + 45, y + 46); c.textAlign = 'left'; c.textBaseline = 'alphabetic';
-}
-async function drawAtlas() {
-  await imgReady;
-  const c = atlasCanvas.getContext('2d');
-  POSTERS.forEach((fn, i) => {
-    const x = (i % 3) * ATL, y = ((i / 3) | 0) * ATL;
-    c.save(); c.beginPath(); c.rect(x, y, ATL, ATL); c.clip(); fn(c, x, y, ATL, imgs); chip(c, i + 1, x, y); c.restore();
-  });
-  if (atlasTex) atlasTex.needsUpdate = true;
-}
 
 // ———————————————— Geometry: fracture, 3x3 grid pieces, resampling ————————————————
 function clipHalf(poly, px, py, nx, ny) {
@@ -313,6 +330,7 @@ function makeTargets(rng) {
 // ———————————————— WebGL ————————————————
 const BG_FS = `
 uniform vec2 uRes; uniform float uDpr; uniform vec2 uStar; uniform float uCast; uniform float uStarR; uniform float uIgnite; uniform float uTime; uniform vec2 uPar; uniform vec2 uSky;
+uniform vec3 uHey; uniform float uFar; uniform float uBeat[8], uBeats; uniform vec3 uBack[3]; uniform vec3 uInk[3]; uniform sampler2D uFaces;
 float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float noise(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3. - 2. * f);
   return mix(mix(hash(i), hash(i + vec2(1., 0.)), u.x), mix(hash(i + vec2(0., 1.)), hash(i + vec2(1., 1.)), u.x), u.y); }
@@ -323,6 +341,21 @@ float spoke(vec2 d, float ang){
   float u = dot(d, dir), v = dot(d, vec2(-dir.y, dir.x));
   float w = mix(.022, .15, smoothstep(.1, .8, u));
   return exp(-(v * v) / (w * w) * 1.3) * smoothstep(.04, .2, u) * (1. - smoothstep(.84, 1.02, u));
+}
+// The same sparks that made ✻ in the sky and by the black hole, come to rest: each petal is a drift of gold points, alight in turn
+vec3 sparks(vec2 d, float ang, float which, float px){
+  vec2 dir = vec2(cos(ang), sin(ang)), q = vec2(dot(d, dir), dot(d, vec2(-dir.y, dir.x))); vec3 sum = vec3(0.);
+  if (q.x < .06 || q.x > 1.12 || abs(q.y) > .24) return sum;
+  vec2 g = q * 31., c0 = floor(g);
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+    vec2 c = c0 + vec2(float(i), float(j)); float h = hash(c + which * 2.37 + 3.1), h2 = hash(c * 1.7 + which * 5.1 + 11.3), h3 = hash(c * 2.3 + which * 3.7 + 5.9);   // which: the petal, 0 to 7. It used to be drawn from the angle, which cut one petal in two and reshuffled them all as they turned
+    vec2 at = (c + vec2(.15 + .7 * h, .15 + .7 * h2)) / 31.;
+    float w = mix(.030, .135, smoothstep(.1, .72, at.x)) * (1. - .55 * smoothstep(.82, 1.02, at.x)), in_ = 1. - smoothstep(.72, 1.12, abs(at.y) / w); in_ *= smoothstep(.13, .22, at.x) * (1. - smoothstep(.90, 1.02, at.x));
+    if (in_ <= 0. || h3 < .30) continue;
+    float size = (.0016 + .0040 * h3 * h3 * h3) + .42 / px, l = length(q - at), fade = max(0., 1. - l * 31.), tw = .55 + .45 * sin(uTime * (.7 + 1.9 * h) + h2 * 40.);
+    sum += mix(vec3(1., .40, .13), vec3(1., .80, .46), h) * in_ * tw * (exp(-l * l / (size * size)) * 1.7 + exp(-l / (size * 2.6)) * .20 * fade * fade);
+  }
+  return sum;
 }
 void main(){
   vec2 res = uRes / uDpr;
@@ -344,27 +377,50 @@ void main(){
   rays = pow(smoothstep(.4, .95, rays), 2.) * exp(-r * 1.05);
   vec3 orange = lin(vec3(.843, .467, .341)), hot = lin(vec3(1., .79, .66));
   float core = exp(-r * r * 150.), halo = exp(-r * 2.4);
-  vec3 star = orange * s * 1.15 + hot * s * (1. - smoothstep(0., .5, r)) * .9 + vec3(1., .94, .86) * core * 2.1 + orange * halo * .16 + orange * rays * .38;
+  vec3 gold = uCast < .99 ? sparks(d, rot + k * st, mod(k + 8., 8.), uStarR) : vec3(0.);
+  vec3 star = orange * s * .20 + hot * s * (1. - smoothstep(0., .5, r)) * .22 + gold * 1.25 + vec3(1., .94, .86) * core * 2.1 + orange * halo * .16 + orange * rays * .38;
   // The first light is still the ring reflected in the molten glass.
   float rim = length(d*vec2(1.,1.33));
   float hotEdge = exp(-abs(rim-.91)*10.)*(.32+.96*n1)*(.45+.53*cos(a+1.4));
   star=mix(star,orange*(hotEdge+halo*.37+rays*.59)+hot*core*(1.+1.65*uCast),uCast);
   float ig = uIgnite;
   col *= mix(.35, 1., clamp(ig, 0., 1.));
-  col += star * ig + orange * exp(-r * 1.4) * max(ig - 1., 0.) * .9;
+  // The burst itself: not a wash of orange but light forcing its way out, a white heart and hard rays with dark between them
+  float b = max(ig - 1., 0.); vec2 an = vec2(cos(a), sin(a));
+  float beam = pow(smoothstep(.38, .86, .55 * noise(an * 5.3 + uTime * .35) + .45 * noise(an * 15. - uTime * .55)), 1.4);
+  star = mix(star, star * (.45 + 1.1 * beam), uCast * .8);
+  col += star * ig + b * (orange * exp(-r * .95) * (.08 + 1.75 * beam) + hot * exp(-r * 2.6) * (.30 + 1.5 * beam) + vec3(1., .93, .80) * exp(-r * r * 9.) * 1.9);
+  // Someone knocked on the glass between the tiles (uHey: where, seconds since). It rings, and then whoever is behind there comes up to it and knocks back
+  if (uHey.z >= 0.) {
+    float t = uHey.z, l = length(px - uHey.xy), ring = exp(-abs(l - t * 560.) * mix(.05, .022, uFar)) * exp(-t * mix(2.4, .55, uFar)), an2 = atan(px.y - uHey.y, px.x - uHey.x);
+    float star5 = pow(abs(sin(an2 * 2.5 + sin(an2 * 3. + uHey.x) * .7)), 60.) * exp(-l * .055) * exp(-t * 5.) + exp(-l * l * .012) * exp(-t * 7.);
+    col += vec3(1., .72, .46) * (ring * .34 + star5 * .9) + gold * ring * 5.;
+    for (int i = 0; i < 3; i++) {
+      if (uBack[i].z <= 0.) continue;
+      float t2 = t - uBack[i].z, last = 0., tap = 0., knock = 0.;
+      for (int k = 0; k < 8; k++) { if (float(k) >= uBeats) break; last = uBeat[k]; tap += exp(-abs(t2 - last) * 16.); }
+      float near = smoothstep(-.38, -.02, t2) * (1. - smoothstep(last + .8, last + 1.6, t2)); if (near <= 0.) continue;
+      vec2 at = px - uBack[i].xy; float u = 5.4 * (.84 + .16 * near) * (1. + .05 * tap), l2 = length(at * vec2(1., 1.2));
+      vec2 c = at / u + vec2(7., 4.5), f = abs(fract(c) - .5); float lamp = 0.;
+      if (c.x > 0. && c.x < 14. && c.y > 0. && c.y < 9.) lamp = texture2D(uFaces, vec2((float(i) * 14. + floor(c.x) + .5) / 42., 1. - (floor(c.y) + .5) / 9.)).r * (1. - .55 * smoothstep(.36, .5, max(f.x, f.y)));
+      for (int k = 0; k < 8; k++) { if (float(k) >= uBeats) break; float q = t2 - uBeat[k]; if (q > 0.) knock += exp(-abs(l2 - 26. - q * 430.) * .07) * exp(-q * 3.4); }
+      col = mix(col, col * .55, near * exp(-l2 * l2 * .0003));
+      col += uInk[i] * (lamp * near * 1.05 + near * exp(-l2 * .030) * .16 + knock * .55) + gold * knock * 5.;
+    }
+  }
   gl_FragColor = vec4(col, 1.);
 }`;
 
-const SHARD_VS = `
+const SHARD_VS = POKE_VS + `
 attribute vec3 aDstL; attribute vec3 aNS; attribute vec3 aND; attribute vec2 aUvS; attribute vec2 aUvD; attribute vec2 aEF; attribute float aId; attribute vec3 aCK; varying vec3 vCK;
 uniform highp sampler2D uState; uniform float uSeaOn;
 uniform vec3 uGuides;
 uniform vec4 uFaces[3];
 varying vec3 vN; varying vec3 vW; varying vec2 vUvS; varying vec2 vUvD; varying vec2 vEF; varying vec4 vFx; varying vec2 vHeat; varying float vFish; varying vec2 vPortrait;
-varying vec2 vLoc; varying vec3 vAx; varying vec3 vAy;
+varying vec2 vLoc; varying vec3 vAx; varying vec3 vAy; varying float vId;
 vec3 qrot(vec4 q, vec3 v){ return v + 2. * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 void main(){
-  int id = int(aId + .5);
+  int id = int(aId + .5); vId = aId;
   vec4 s0 = texelFetch(uState, ivec2(id, 0), 0);
   vec4 q = texelFetch(uState, ivec2(id, 1), 0);
   vFx = texelFetch(uState, ivec2(id, 2), 0);
@@ -401,11 +457,13 @@ void main(){
     vUvD=box.xy+aUvD*box.zw;
   }
   vLoc = vec2(xn, yn); vAx = qrot(q, vec3(1., 0., 0.)); vAy = qrot(q, vec3(0., 1., 0.));
+  if (uSeaOn > .5) { vec4 pc = projectionMatrix * viewMatrix * vec4(s0.xyz, 1.); if (pc.w > 20.) { vec3 j = pokeAt(pc.xy / pc.w, fract(aId*.618034)); wp += (vec3(viewMatrix[0].x, viewMatrix[1].x, viewMatrix[2].x) * j.x / projectionMatrix[0][0] + vec3(viewMatrix[0].y, viewMatrix[1].y, viewMatrix[2].y) * j.y / projectionMatrix[1][1]) * min(pc.w, 2600.); } }
   gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.);
 }`;
 
-const SHARD_FS = SEA_COMMON + CLOUD_BASE + CLOUD_FOG + `
-uniform bool uCasting; uniform sampler2D uTerm; uniform sampler2D uAtlas; uniform vec3 uStarW; uniform float uIgnite; uniform float uSeaOn; uniform sampler2D uRefr;
+const SHARD_FS = SEA_COMMON + CLOUD_BASE + CLOUD_FOG + SCREEN_FACE + `
+uniform vec2 uWin; varying float vId; uniform sampler2D uYouT; uniform float uYouK; uniform vec2 uYouAt;
+uniform bool uCasting; uniform float uSeams; uniform sampler2D uTerm; uniform sampler2D uAtlas; uniform vec3 uStarW; uniform float uIgnite; uniform float uSeaOn; uniform sampler2D uRefr;
 // Edge widths are counted in full-resolution pixels (uPxK = DPR / render scale), so a weak device drawn at lower resolution keeps
 // the same hairlines and the same fish/shard detail instead of everything getting thicker
 uniform float uPxK;
@@ -461,12 +519,16 @@ void main(){
   }
   vec3 col;
   if (vEF.y < .5) {
-    vec3 base = mix(texture2D(uTerm, vUvS).rgb, texture2D(uAtlas, vUvD).rgb * .93, vFx.x);
-    if (sea && dot(vPortrait,vPortrait)>0. && uCk.x>2.3 && uCk.x<5.2) {
+    // The dive has no atlas UV on ordinary shards. An anisotropic lookup
+    // at a constant UV can return NaN on Mesa, even with zero mix weight.
+    // Select the active texture per draw, before either result reaches bloom.
+    vec3 base = sea ? texture2D(uTerm, vUvS).rgb : texture2D(uAtlas, vUvD).rgb * .93;
+    if (sea && dot(vPortrait,vPortrait)>0. && uCk.x>2.12 && uCk.x<5.2) {
       // Keep stray text from the neighbouring chat line off the pane.
-      float w=smoothstep(2.3,2.63,uCk.x);
+      float w=clamp((uCk.x-2.12)/.50,0.,1.);   // the pane goes dark first, then they light up: two pictures at once only looked like a double exposure
       vec2 mask=1.-smoothstep(vec2(7.1,5.45),vec2(7.85,6.3),abs(vPortrait));
-      base=mix(base,texture2D(uTerm,vUvD).rgb*(1.27*mask.x*mask.y),w)*(1.-smoothstep(.2,.68,vFish));
+      vec3 own=texture2D(uTerm,vUvD).rgb; own*=smoothstep(.07,.22,max(own.r,max(own.g,own.b)));
+      base=(base*(1.-smoothstep(0.,.42,w))+own*(1.27*mask.x*mask.y)*smoothstep(.50,.92,w))*(1.-smoothstep(.2,.68,vFish));
     }
     base *= mix(.22, 1., smoothstep(.12, .96, ndv));
     col = base + env * F + glint;
@@ -484,8 +546,15 @@ void main(){
     // the actual bevel reflection below, including during the fold.
     float rk = sea ? smoothstep(.53,.94,uCk.x) : 0.;
     float tx = uCk.y * max(txtBox(uTxtA), txtBox(uTxtB));
+    // A dim blue wake runs along the fracture, never across pane faces.
+    float pulse=exp(-abs(length(vW.xy-uStrike)-uPass*434.-23.*sin(vW.y*.031))*.045);
+    if(sea) col+=vec3(.009,.52,1.13)*pulse*glow*vFx.y*uCk.y*(1.-tx);
     col += (line * 1.52 + glow * .18) * vFx.y * (sea ? vec3(.22,.53,.68) : lin(vec3(1.,.72,.5))) * (1.-rk) * (1.-.96*tx);
-    if (!sea) col += (line * 1.7 + glow * .55) * vFx.z * lin(vec3(.93, .6, .34)) * 1.5;
+    if (!sea) {
+      // Full of cracks as it is cast; once it has set, the gold draws back to the frame and leaves the picture clear (uSeams)
+      vec2 g = fract(vUvD * 3.), in_ = min(g, 1. - g);
+      col += (line * 1.7 + glow * .55) * vFx.z * mix(uSeams, 1., 1. - smoothstep(.010, .030, min(in_.x, in_.y))) * lin(vec3(.93, .6, .34)) * 1.5;
+    }
   } else if (vEF.y < 1.5) {
     col = lin(vec3(.04, .045, .055)) + env * (.35 + F) + glint * .8;
   } else {
@@ -580,6 +649,16 @@ void main(){
     g /= 1.+(.41+.78*(1.-chip))*max(0.,max(g.r,max(g.g,g.b))-.63)*(1.-ff);
     col = mix(col, g, 1. - smoothstep(-695., -91., vW.z)*(1.-.46*dive) * (1. - ff) * (vEF.y > 1.5 ? uCk.y : 1.));
   }
+  if (sea && !air && vEF.y > .5 && N.y > .1) {
+    // The back of a big piece, turned up to the far bright surface, was one even sheet of cyan paper. You see into it now, and what
+    // crosses it is the net of light the ripples make, sliding
+    float k = (1. - vFish * vFish) * smoothstep(1.7, 2.1, uCk.x) * smoothstep(.1, .5, N.y);
+    if (k > 0.) {
+      float w1 = texture2D(uNoise, vW.xz / 760. + uSeaT * vec2(.012, .008)).g, w2 = texture2D(uNoise, vW.xz / 640. - uSeaT * vec2(.009, .013)).b, net = pow(clamp(1. - 5. * abs(w1 - w2), 0., 1.), 2.5);
+      vec3 in_ = texture2D(uRefr, clamp(gl_FragCoord.xy / uRes - (mat3(viewMatrix) * N).xy * .05, .002, .998)).rgb * vec3(.45, .85, .85);
+      col = mix(col, in_ + col / (1. + 1.8 * max(col.g, col.b)) * (.10 + 1.15 * net), k);
+    }
+  }
   if (sea && vW.y < uYs) {
     // Caustics: animated light web focused by the surface onto upward-facing surfaces
     float c = causticAt(vW);
@@ -598,7 +677,16 @@ void main(){
       float nz = vnoise(vW.xy * .045) * .65 + vnoise(vW.xy * .13 + 7.) * .35;
       m = clamp(h * 1.7 - .35 + (nz - .5) * .9, 0., 1.);
     } else m = 1. - smoothstep(h * 1.35 - .2, h * 1.35, vEF.x + (vnoise(vW.xy * .07) - .5) * .45);
-    col = mix(col, heatCol(clamp(h * (.6 + .4 * m) * (.72 + .56 * vnoise(vW.xy * .11 + 3.)), 0., 1.)), m);
+    vec3 hotC = heatCol(clamp(h * (.6 + .4 * m) * (.72 + .56 * vnoise(vW.xy * .11 + 3.)), 0., 1.));
+    if (!sea && vHeat.y > .5 && vEF.y < .5) {
+      // Fresh glass: the rim stays white-hot longest and the middle has already gone to clear amber, with the picture coming up through it.
+      // A streak of the burst's light runs over each face as it turns
+      float wob = vnoise(vW.xy * .06 + 11.) - .5, rimH = 1. - smoothstep(.015, .10 + .55 * h * h, vEF.x + .10 * wob), whole = smoothstep(.80, .97, h);
+      float run = dot(R, normalize(vec3(.35, .8, .5))) * 2.6 + wob * .8, streak = exp(-pow(run - 1.9, 2.) * 14.) + .5 * exp(-pow(run - 1.35, 2.) * 60.);
+      vec3 amber = lin(vec3(.62, .20, .045)) * (.22 + .55 * vnoise(vW.xy * .035 + vId * 3.)) + col * vec3(1., .62, .36) * .55;
+      hotC = mix(amber + lin(vec3(1., .80, .52)) * streak * .95, hotC * 1.12, clamp(max(rimH, whole), 0., 1.));
+    }
+    col = mix(col, hotC, m);
     if (vHeat.y>.5 && vEF.y<.5 && uCasting) {
       // The pane and the new facets share a view of the last sky.
       // Follow the reflected ray until the hot rim closes on the poster.
@@ -612,11 +700,113 @@ void main(){
       col=mix(col,previous*previous*1.37+env*F+.18*glint,silver);
     }
   }
-  if (sea) col = cloudFog(seaFog(col, vW), vW);
+  // Flying glass, for the two seconds it hangs in the light: you see through it, bent and split at the edges, and a long bright
+  // window slides over each face as it turns. The dark is only in the angle, as with a real pane
+  if (sea && !air && uPass > .44 && uPass < 5.2) {
+    float k = smoothstep(.44,.74,uPass)*(1.-smoothstep(3.2,5.2,uPass)), por = step(.001,dot(vPortrait,vPortrait));
+    vec2 wv = texture2D(uNoise,vLoc*.045+vId*.37).ga-.5, suv = gl_FragCoord.xy/uRes;
+    vec3 n2 = normalize(N+(vAx*wv.x+vAy*wv.y)*(vEF.y<.5?.10:.02)), R2 = reflect(-V,n2);
+    float ndv2 = clamp(dot(n2,V),0.,1.), fr = .05+.95*pow(1.-ndv2,4.);
+    float px2 = max(pxW(vEF.x),1e-5), rim = vEF.y<1.5 ? exp(-max(vEF.x,0.)/px2*.22) : 1.;
+    vec2 off = (mat3(viewMatrix)*n2).xy*(.045+.05*rim);
+    vec3 thru = vec3(texture2D(uRefr,clamp(suv-off*.90,.002,.998)).r,texture2D(uRefr,clamp(suv-off,.002,.998)).g,texture2D(uRefr,clamp(suv-off*1.12,.002,.998)).b);
+    // Two tall windows and the light behind, mirrored
+    float w1 = smoothstep(.16,.07,abs(R2.x*.86+R2.y*.32-.34)), w2 = smoothstep(.07,.03,abs(R2.x*.86+R2.y*.32-.62)), sky2 = smoothstep(-.25,.95,R2.y);
+    vec3 refl = vec3(.55,.90,1.)*(w1*1.5+w2*1.1)*smoothstep(-.6,.25,R2.y)+vec3(.05,.24,.34)*sky2;
+    vec3 body = thru*mix(vec3(.36,.60,.66),vec3(.62,.86,.90),ndv2);
+    // Light that has crossed the cut leaves it split into colours
+    vec3 spec = .5+.5*cos(6.2832*(dot(vLoc,vec2(.021,.013))+R2.x*1.7+vEF.x*.55+vec3(0.,.33,.67)));
+    vec3 cut = vec3(.13,.62,.62)*(.25+.9*pow(fr,.6))+thru*vec3(.5,.95,.88)*.9+vec3(.8,1.,1.)*pow(max(R2.y,0.),6.)*1.2+spec*spec*(.10+1.1*pow(max(dot(-V,normalize(vec3(uStrike,-420.)-vW)),0.),2.))*.55;
+    vec3 gl2 = vEF.y>1.5 ? cut : body*(1.-fr)+refl*(.16+1.25*fr)+(vec3(.35,.86,.95)*.7+spec*.55)*rim*(.12+.7*pow(max(dot(R2,normalize(vec3(.2,.7,.5))),0.),3.));
+    // What was on the screen stays on the glass a little longer
+    if (vEF.y<.5) { vec3 ink = texture2D(uTerm,vUvS).rgb; gl2 += ink*smoothstep(.10,.30,max(ink.r,max(ink.g,ink.b)))*(1.-smoothstep(.9,2.2,uPass)); }
+    col = mix(col,gl2,k*(1.-.8*por));
+  }
+  // Sinking away from the light: it comes through the panes that hang in front of it, thick green near their edges, and the ripples of the surface crawl over them
+  if (sea && !air && uPass > 1.1 && uPass < 11.5 && vEF.y < 1.5) {
+    float out_ = 1.-smoothstep(3.6,5.2,uPass), k = smoothstep(1.1,2.2,uPass)*(1.-smoothstep(9.,11.5,uPass))*(1.-smoothstep(.05,.4,vFish))*(1.-.75*out_*step(.001,dot(vPortrait,vPortrait)));   // out_: that light goes out; what the surface lets down stays, dim, until the glass is a fish
+    vec3 lamp = vec3(uStrike,-420.), toL = normalize(lamp-vW), nn = normalize(N); float mu = max(dot(-V,normalize(lamp-cameraPosition)),0.), behind = (pow(mu,7.)*.55+pow(mu,42.)*1.5)*out_;
+    vec2 cq = vLoc*.055+vId*.31; float w1 = texture2D(uNoise,cq*.55+vec2(.021,.013)*uSeaT).r-.5, w2 = texture2D(uNoise,cq*.55-vec2(.016,-.019)*uSeaT+.4).g-.5;
+    float c1 = texture2D(uNoise,cq+vec2(w1,w2)*.30+uSeaT*.017).b, c2 = texture2D(uNoise,cq*1.9+vec2(w2,-w1)*.35-uSeaT*.023).g, web = pow(1.-abs(2.*c1-1.),7.)+.6*pow(1.-abs(2.*c2-1.),9.);
+    float thick = exp(-max(vEF.x,0.)*1.1), facing = abs(dot(nn,V)), spec_ = pow(max(dot(reflect(-V,nn),toL),0.),18.), lit_ = abs(dot(nn,toL));
+    vec3 glass_ = vec3(.012,.135,.26)*behind*(.55+.9*facing)+vec3(.05,.42,.40)*thick*(.10+.75*behind)+vec3(.30,.85,.90)*web*mix(vec3(.10,.17,.20)*(.4+.6*facing),vec3(.06+1.5*behind+.45*lit_*lit_),out_)+vec3(.65,1.,1.)*spec_*.55*out_;
+    col = mix(col,col*mix(mix(vec3(1.),vec3(.42,.55,.62),out_),vec3(1.),behind)+glass_,k);
+  }
+  if(sea && uPass<17.) {
+    float age=uPass-.39-.00068*length(vW-vec3(uStrike,0.));
+    float flare=exp(-abs(age-.15)*3.);
+    float damp=smoothstep(.44,1.04,uPass)*(1.-smoothstep(12.,17.,uPass));
+    float portrait=step(.001,dot(vPortrait,vPortrait));
+    col*=mix(vec3(1.),vec3(.035,.12,.23)+vec3(.25,.74,.94)*flare,damp*(1.-.88*portrait));
+    // The lit opening travels across successive facets. Thin chips
+    // transmit a distorted piece of the water beyond the glass.
+    if(uPass>.46 && uPass<2.98) {
+      float turn=smoothstep(.46,.96,uPass)*(1.-smoothstep(1.82,2.98,uPass));
+      vec3 beam=normalize(vec3(uStrike,0.)-vW+vec3(72.,156.,-310.));
+      float facing=abs(dot(N,V));
+      float arc=max(0.,dot(reflect(-V,N),beam));
+      float fine=exp(-max(0.,vEF.x)/max(pxW(vEF.x),.0001)*.79);
+      float facet=vEF.y>1.5 ? 1. : fine;
+      float fringe=pow(1.-facing,3.);
+      vec2 uv=gl_FragCoord.xy/uRes-.041*(mat3(viewMatrix)*N).xy;
+      vec3 refracted=texture2D(uRefr,clamp(uv,.002,.998)).rgb;
+      float edge=(.049+.74*pow(arc,4.)+.18*fringe)*facet;
+      vec3 shine=vec3(.19,.64,.83)*(edge+.48*pow(arc,32.)+.08*fringe);
+      col+=turn*(1.-.85*portrait)*(shine+refracted*(.12+.24*facing));
+    }
+    // The same moving reflection touches the very next pane.
+    vec3 offset=vW-uPilot;
+    float distance2=dot(offset,offset);
+    float wake=smoothstep(6.,8.1,uPass)*(1.-smoothstep(10.4,12.3,uPass));
+    float flash=abs(dot(N,offset))*inversesqrt(distance2+1.);
+    col+=vec3(.043,.103,.159)*exp(-distance2*.000018)*wake*
+      (.077+.91*pow(flash,4.))*(1.-portrait);
+    float line=exp(-max(0.,vEF.x)/max(pxW(vEF.x),.00001)*.44);
+    col+=vec3(.012,.47,.97)*line*vFx.y*.031*portrait*smoothstep(1.2,2.3,uPass);
+  }
+  // Still on, down there: each pane shows its own scrap of a screen, leaks light through its cut edges, and hands its colour on to the fish it becomes
+  vec3 live = vec3(0.);
+  if (sea && uPass > 3. && uPass < 15.6) {
+    float id = floor(vId + .5), on = scrOn(id, uPass);
+    if (dot(vPortrait, vPortrait) > 0.) {
+      // The three are lit from inside: their own pixels glow, dot by dot, and thin out as the pane folds
+      vec2 dot_ = abs(fract(vPortrait * 4.) - .5); float mask = 1. - max(smoothstep(6.8, 7.3, abs(vPortrait.x)), smoothstep(5.2, 5.7, abs(vPortrait.y)));
+      vec3 lamp = texture2D(uTerm, vUvD).rgb; lamp *= smoothstep(.10, .26, max(lamp.r, max(lamp.g, lamp.b)));
+      if (vEF.y < .5) live = lamp * mask * (1.15 + .5 * smoothstep(.42, .12, max(dot_.x, dot_.y))) * smoothstep(3.0, 3.9, uPass) * (1. - smoothstep(.05, .5, vFish)) * (.4 + .6 * ndv);
+      live *= uLive * exp(-vec3(.75, .42, .34) * length(cameraPosition - vW) * .00125);
+    } else if (on > .003) {
+      vec3 tint = scrTint(id); float gone = smoothstep(.12, .72, vFish), px = max(pxW(vUvS.x * uWin.x), pxW(vUvS.y * uWin.y)); if (!(px < 60.)) px = 60.;
+      if (vEF.y < .5) live = liveFace(vUvS * uWin, id, uPass, px) * (.30 + .70 * ndv) * (1. - gone) + tint * exp(-max(vEF.x, 0.) / max(pxW(vEF.x), 1e-5) * .5) * .35 * (1. - gone);
+      else if (vEF.y < 1.5) live = tint * .07 * (1. - gone);
+      else live = tint * (.10 + .55 * exp(-clamp(vEF.x, 0., 1.) * 5.)) * (1. - gone);   // (clamped: on a side seen nearly edge-on the value runs far past its ends, and that sowed white dots along the rim)
+      live += tint * gone * (1. - .6 * smoothstep(.9, 1., vFish)) * (exp(-abs(vLoc.y - .02) * 9.) * 1.1 + .12);
+      live *= on * uLive * exp(-vec3(1.15, .52, .40) * length(cameraPosition - vW) * .00125);
+    }
+  }
+  // Taking on water: every piece is still a piece of a screen. One after another they stutter, tear into bands, flash once and go out
+  if (sea && uPass > 1.35 && uPass < 3.75 && vEF.y < 2.5) {
+    float id = floor(vId + .5), h = fract(sin(id * 12.9898 + 4.1) * 43758.5453), die = 1.95 + 1.25 * h * h + .25 * h, left = die - uPass, tick = floor(uPass * 10. + h * 7.);
+    float st = fract(sin(tick * 7.13 + id * 3.7) * 9181.37), on = left > 0. ? smoothstep(1.35, 1.75, uPass) * (st > mix(.72, .22, smoothstep(0., .7, left)) ? 1. : .42) : 1.6 * exp(left * 8.);
+    if (on > .01) {
+      vec2 at = vUvS * uWin; float slip = step(.72, fract(sin(floor(at.y / 17.) * 5.3 + tick * 2.9) * 713.1)) * (fract(sin(tick * 1.7 + id) * 91.3) - .5) * .10;
+      vec3 ink = texture2D(uTerm, clamp(vUvS + vec2(slip, 0.), .002, .998)).rgb; ink *= smoothstep(.10, .28, max(ink.r, max(ink.g, ink.b)));
+      float band = step(.80, fract(sin(floor(at.y / 9.) * 3.1 + tick * 4.7 + id) * 417.7)), fine_ = pxW(at.y), scan = 1. - .5 * (1. - smoothstep(.25, .9, fine_)) * step(.5, fract(at.y * .5)), roll = exp(-pow(fract(at.y / 210. + uPass * 1.7 + h) - .5, 2.) * 90.);
+      vec3 pic = (ink * 1.5 + vec3(.004, .026, .034) + vec3(.03, .17, .20) * band * st + vec3(.012, .075, .09) * roll) * scan;
+      if (left <= 0.) { float shut = -left; pic = vec3(.50, .92, 1.) * (exp(-abs(vLoc.y) * (5. + 90. * shut)) * exp(-abs(vLoc.x) * 60. * max(0., shut - .10)) * .9 + .035); }
+      if (vEF.y >= .5) pic = vec3(.04, .24, .27) * (vEF.y < 1.5 ? .3 : .7);
+      live += pic * on * (.45 + .55 * ndv) * exp(-vec3(1.15, .52, .40) * length(cameraPosition - vW) * .0011) * (1. - smoothstep(3.3, 3.75, uPass));
+    }
+  }
+  if (sea) col = cloudFog(seaFog(col, vW), vW) + min(live, vec3(3.));
   // Aerial perspective over the cloud sea: far birds fade a little toward the sky behind them
   if (sea && vW.y > uYs) col = mix(col, skyCol(-V), (1. - exp(-length(cameraPosition - vW) / 40000.)) * (1. - uIn));
   // The pane's cut edges (where the bright crack lines are) also step back behind the second-knock line and the hint
   if (vEF.y > .5 && uCk.y > 0.) col *= 1. - .9 * uCk.y * max(txtBox(uTxtA), txtBox(uTxtB));
+  // The glass is dark, so once it cracks it is a mirror: whoever is looking sees themselves in it, a little out of line from piece to piece. Then each piece takes its bit of them along
+  if (uYouK > 0. && vEF.y < .5) {
+    vec3 n_ = mat3(viewMatrix) * N; vec2 at = vUvS + uYouAt + (n_.xy * .55 + (vec2(fract(vId * .618), fract(vId * .7548)) - .5) * .030) * vec2(uRes.y / uRes.x, 1.), o_ = min(at, 1. - at), line_ = abs(gl_FragCoord.xy / uRes - vec2(.5, uTxtA.z)) / vec2(1., max(uTxtA.w * 2.6, .02));
+    col += texture2D(uYouT, clamp(at, .003, .997)).rgb * uYouK * smoothstep(-.25, -.02, min(o_.x, o_.y)) * (1. - .55 * uCk.y * step(uTxtA.x, uTxtA.y - 1e-4) * exp(-line_.y * line_.y) * smoothstep(uTxtA.y + .30, uTxtA.y, gl_FragCoord.x / uRes.x)) * (1. - smoothstep(.05, .3, max(col.r, max(col.g, col.b))));
+  }
   // A near shard falls outside the focus plane. Reserve alpha > 1
   // for its circle of confusion, separate from the bubble thickness.
   float blur = sea ? smoothstep(1.82,2.67,uCk.x)*(1.-smoothstep(4.95,5.43,uCk.x))
@@ -656,20 +846,23 @@ void main(){
 
 // Molten gold: one point sprite per drop accumulated into a half-res density map; post-process thresholds it into liquid gold so nearby drops merge smoothly
 const LIQ_VS = `
-attribute float aSize; attribute float aHeat;
+attribute float aSize; attribute float aHeat; attribute vec2 aFling;
 uniform float uScale; uniform float uMax;
-varying float vHeat;
+varying float vHeat; varying vec3 vLong;
 void main(){
   vec4 mv = modelViewMatrix * vec4(position, 1.);
   gl_Position = aSize < .01 ? vec4(2., 2., 2., 1.) : projectionMatrix * mv;
-  gl_PointSize = min(aSize * uScale / max(1., -mv.z), uMax);
+  // Flung metal pulls out along its way: a fat head and a thin tail
+  float pull = length(aFling); vLong = vec3(pull > 1e-3 ? aFling / pull * vec2(1., -1.) : vec2(1., 0.), 1. + pull);
+  gl_PointSize = min(aSize * uScale / max(1., -mv.z), uMax) * vLong.z;
   vHeat = aHeat;
 }`;
 const LIQ_FS = `
-varying float vHeat;
+varying float vHeat; varying vec3 vLong;
 void main(){
-  vec2 d = gl_PointCoord * 2. - 1.;
-  float r2 = dot(d, d);
+  vec2 d = gl_PointCoord * 2. - 1.; float al = dot(d, vLong.xy), ac = dot(d, vec2(-vLong.y, vLong.x));
+  ac *= vLong.z / mix(1., .30 + .70 * smoothstep(-1., .65, al), min(1., vLong.z - 1.));
+  float r2 = al * al + ac * ac;
   if (r2 > 1.) discard;
   float f = (1. - r2) * (1. - r2);
   gl_FragColor = vec4(f, f * vHeat, 0., 1.);
@@ -685,8 +878,10 @@ ${LENS}
 uniform sampler2D tDiffuse; uniform sampler2D uField; uniform vec2 uTexel; uniform float uAmt;
 uniform vec4 uReturn;
 uniform float uKnuckle;
-uniform vec2 uStarUv; uniform float uAspect; uniform vec2 uShockC; uniform vec3 uShock; uniform float uSoft;
-uniform sampler2D uRays; uniform float uRaysK; uniform vec2 uRaySun; uniform float uBeamK; uniform float uBeamA;
+uniform float uDraw; uniform vec2 uPit;
+uniform vec4 uSeep[6]; uniform vec2 uSeepT;   // where the cracks let water through (x, y in screen heights, when, seed); seconds since the crack, how much is left
+uniform vec4 uPoke[3]; uniform float uPokeOn; uniform vec2 uStarUv; uniform float uAspect; uniform vec2 uShockC; uniform vec3 uShock; uniform float uSoft;
+uniform sampler2D uRays; uniform float uRaysK; uniform vec2 uRaySun; uniform float uBeamK; uniform float uBeamA; uniform vec4 uIce;
 varying vec2 vUv;
 vec3 lin(vec3 c){ return pow(c, vec3(2.2)); }
 float hgt(vec2 uv){ return sqrt(clamp((texture2D(uField, uv).r - .32) / 1.4, 0., 1.)); }
@@ -696,13 +891,27 @@ void main(){
   float dl = length(dv) + 1e-5, k = (dl - uShock.x) / uShock.y;
   float ring = exp(-k * k) * uShock.z;
   vec2 uv = vUv - dv / dl * ring * .028 / asp;
+  // Knocks during the film: a ripple in the glass bends the picture as it runs out, and a hand-sized star of cracks catches the light, then closes
+  float pokeRing = 0., pokeCrack = 0.;
+  if (uPokeOn > .5) for (int i = 0; i < 3; i++) {
+    vec4 kn = uPoke[i]; if (kn.z < 0.) continue;
+    vec2 d = (vUv - (kn.xy * .5 + .5)) * asp; float l = length(d) + 1e-5, g = (l - kn.z * .75 - .012) / (.012 + .035 * kn.z), wave = exp(-g * g) * exp(-kn.z * 2.6);
+    uv -= d / l * wave * (.020 - .012 * g) / asp; pokeRing += wave;
+    // Nine straight cracks of different lengths with a kink or two, tied together by short chords
+    float an = atan(d.y, d.x) + kn.x * 9., c = floor(an * 1.4323), h = fract(sin(mod(c, 9.) * 12.98 + kn.y * 78.2) * 43758.5), at = (c + .3 + .4 * h) / 1.4323;
+    float kink = abs(fract(l * (17. + 9. * h) + h * 5.) - .5) - .25, reach = (.045 + .10 * h * h) * smoothstep(0., .05, kn.z), across = abs(sin(an - at) * l + .0045 * kink * smoothstep(0., .02, l)) / uTexel.y;
+    float line_ = (1. - smoothstep(.2, .9, across * (.6 + 2.6 * l / reach))) * step(l, reach);
+    float chord = l * cos(mod(an, .6982) - .3491), web = (1. - smoothstep(.2, .9, abs(chord - .016 - .012 * h) / uTexel.y)) * step(.45, h) + (1. - smoothstep(.2, .9, abs(chord - .038 - .014 * h) / uTexel.y)) * step(.72, h);
+    pokeCrack += (line_ + .45 * web * smoothstep(.03, .06, kn.z) + exp(-l * l * 9000.) * 1.4) * (1. - smoothstep(.2, .95, kn.z + l * 2.5));
+  }
   float blur = 0., edgeWater = 0.;
   vec2 filmRay = vec2(0.);
   if (uFilm > 0.) {
     float height = lensDrainDl(uv*2.-1.);
     float lip = exp(-abs(height)*2.25);
     float wetEdge = exp(-abs(height+.28)*1.3);
-    float slope = clamp(dFdx(height) / max(.001,dFdy(height)), -1., 1.);
+    // Measured across a finger's width: from one pixel to the next it jumps, and each jump cut the reflection below into a block
+    vec2 at_=uv*2.-1.; float slope = clamp(.5*(lensDrainDl(at_+vec2(.05,0.))-lensDrainDl(at_-vec2(.05,0.)))/uAspect/max(.0005,lensDrainDl(at_+vec2(0.,.05))-height), -1., 1.);
     float wav = texture2D(uNoise, uv*vec2(1.2,.2)+uSeaT*.042).g;
     // Rivulets drag a little image down the back of the meniscus.
     vec2 film = texture2D(uNoise,uv*vec2(.39,.072)+vec2(0.,.14*uLensAge)).ag-.5;
@@ -724,15 +933,15 @@ void main(){
   // Spray sticks to the housing after the waterline falls away.
   // The heavy beads run first. Out-of-focus rims bend the image
   // across each bead and pick up small pieces of the sun's reflection.
-  float glint = 0.;
-  if (uLensAge>.49 && uLensAge<1.85 && uCapture>0.) {
+  float glint = 0., beadShade = 1.;
+  if (uLensAge>.49 && uLensAge<1.85 && uCapture>0. && (uFilm<=0. || lensDrainDl(vUv*2.-1.)>0.)) {
     vec2 q = (vUv-.5)*asp;
     for (int i=0; i<9; i++) {
       float j = float(i)+1.;
       vec3 seed = fract(vec3(j*.72313,j*.3191,j*.517)*j);
       float age = uLensAge-.54-.24*seed.x;
       float roll = max(0.,age-.13-.33*seed.y);
-      float radius = .0041+.013*seed.z*seed.z;
+      float radius = .0038+.0098*seed.z*seed.z;
       vec2 point = vec2((seed.x-.5)*.91*asp.x,(seed.y-.62)*.65);
       point.y -= roll*roll*(.19+.72*seed.z);
       point.x += .003*sin(7.*age+16.*seed.z);
@@ -740,10 +949,30 @@ void main(){
       d.y *= 1.-.33*smoothstep(.0,.44,roll);
       vec2 n = d/radius;
       float life = smoothstep(.0,.12,age)*(1.-smoothstep(.22,.57,roll));
-      float cap = life*(1.-smoothstep(.47,1.41,length(n)));
-      uv -= 1.74*cap*d/asp;
-      blur += cap*.006;
-      glint += cap*.12*exp(-6.*dot(n+vec2(.18,.59),n+vec2(.18,.59)));
+      // A drop is a strong little lens with a clean edge: the whole sky upside down in it, dark along its top rim, bright along the bottom (with a soft wide edge it was a rubber ring)
+      n += .13*vec2(sin(3.*atan(n.y,n.x)+seed.x*9.),cos(2.*atan(n.y,n.x)+seed.y*7.))*min(1.,length(n)); n *= .86;
+      float l_ = length(n), fw_ = uTexel.y/radius*1.2, cap = 1.-smoothstep(1.-fw_,1.+fw_,l_), size_ = smoothstep(0.,.35,life); cap *= step(.02,life)*smoothstep(0.,.10,life);
+      uv -= step(.5,cap)*size_*d*(1.+2.2*(.35+l_*l_*.8))/asp;
+      beadShade *= 1.-.30*exp(-pow((l_-1.)/(1.6*fw_),2.))*smoothstep(0.,.1,life); beadShade *= 1.-cap*(.62*smoothstep(.55,1.,l_)*smoothstep(-.5,.7,n.y)+.10);
+      glint += cap*(.55*exp(-22.*dot(n-vec2(-.30,.42),n-vec2(-.30,.42)))+.26*smoothstep(.62,.95,l_)*smoothstep(.2,1.,-n.y)*(1.-smoothstep(.95,1.02,l_)));
+    }
+  }
+  // The glass is cracked and there is a sea behind it: water works its way out along the main cracks and runs down our side of the pane
+  float wet = 0., wetGlint = 0.;
+  if (uSeepT.x > 0. && uSeepT.y > 0.) {
+    vec2 q = vUv * asp;
+    for (int i = 0; i < 6; i++) {
+      vec4 s = uSeep[i]; float a = uSeepT.x - s.z; if (a <= 0. || abs(q.x - s.x) > .03 || q.y > s.y + .02) continue;
+      // It gathers into a bead at the crack, hangs, then lets go; it runs in starts, sticking and slipping
+      float go = max(0., a - .35 - .3 * s.w), run = (.050 + .07 * s.w) * (go + .30 * sin(go * 4.6 + s.w * 9.) * smoothstep(0., .5, go) * .6) + .022 * go * go, y = s.y - q.y;
+      float fat = asp.x > 1. ? 1.7 : 1.; run *= fat; float big = fat * (.0042 + .0044 * s.w) * smoothstep(0., .5, a), way = .0040 * sin(y * 46. + s.w * 20.) + .0022 * sin(y * 121. + s.w * 7.), endWay = .0040 * sin(run * 46. + s.w * 20.) + .0022 * sin(run * 121. + s.w * 7.);
+      vec2 h = vec2(q.x - s.x - endWay, y - run); h.y *= h.y < 0. ? .62 : 1.; vec2 n = h / big; float bead = 1. - smoothstep(.72, 1.08, length(n));
+      // What it leaves behind: a thin track, thinner the older it is, broken into small beads
+      float left_ = step(0., y) * step(y, run), beads = .5 + .5 * sin(y * 210. + s.w * 31. + 3. * sin(y * 77.)), w = big * (.20 + .34 * smoothstep(run - .09, run, y) + .26 * beads * beads);
+      vec2 m = vec2((q.x - s.x - way) / w, 0.); float track = left_ * (1. - smoothstep(.70, 1.12, abs(m.x))) * step(bead, .01);
+      vec2 g = n * bead + m * track * .55; float c = max(bead, track * .8) * uSeepT.y;
+      uv -= g * c * vec2(.017, -.017) / asp; wet = max(wet, c);
+      wetGlint += uSeepT.y * (bead * (1.5 * exp(-7. * dot(n - vec2(-.34, -.42), n - vec2(-.34, -.42))) + .5 * smoothstep(.55, .98, length(n)) * smoothstep(-.2, .9, n.y)) + track * .55 * exp(-9. * (m.x + .4) * (m.x + .4)));
     }
   }
   // The reply travels out through the pane before the viewer can tap.
@@ -760,7 +989,14 @@ void main(){
     uv+=recoil*(.047*gap+vec2(-.003,.009))/asp;
   }
   vec4 frame = texture2D(tDiffuse,uv);
-  vec3 col = frame.rgb + vec3(1.,.71,.42)*glint + lin(vec3(1., .8, .6)) * ring * ring * .3;
+  // Setting off: the whole sky is drawn out towards the edges before it comes apart into lines
+  if (uDraw > 0.) {
+    vec3 sum = frame.rgb; float j0 = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
+    for (int i = 0; i < 30; i++) sum += texture2D(tDiffuse, mix(uv, vec2(.5), (float(i) + j0) / 30. * uDraw)).rgb;
+    frame.rgb = mix(frame.rgb, sum / 31. * (1. + .9 * uDraw), smoothstep(0., .08, uDraw));
+  }
+  frame.rgb = frame.rgb * (1. + .55 * wet) + vec3(.010, .045, .065) * wet + vec3(.42, .86, 1.) * wetGlint * .75;
+  vec3 col = frame.rgb * beadShade + vec3(1.,.71,.42)*glint + lin(vec3(1., .8, .6)) * ring * ring * .3;
   if (uOptics > 0.) {
     blur += max(0.,frame.a-1.)*.006;
     if (frame.a<.98) {
@@ -772,6 +1008,7 @@ void main(){
       blur += .00089;
     }
   }
+  col += (col * .9 + vec3(.05, .07, .09)) * pokeRing * .55 + vec3(.78, .90, 1.) * min(pokeCrack, 1.5) * .75;
   // During the flyby the alpha channel holds quantized speed and heading.
   if (uOptics < -.5 && frame.a < .98) {
     float packedV = floor(frame.a*1024.+.5);
@@ -792,9 +1029,9 @@ void main(){
   if (edgeWater>.01) {
     // Reflected sunlight rides on top of the defocused scene.
     vec3 reflection = vec3(0.);
-    for (int j=-2;j<=2;j++){
-      vec2 offset=vec2(.0022,.0026)*float(j);
-      reflection+=texture2D(tDiffuse,uv+filmRay+offset).rgb*.2;
+    for (int j=-4;j<=4;j++){
+      vec2 offset=vec2(.0012,.0014)*float(j);
+      reflection+=texture2D(tDiffuse,uv+filmRay+offset).rgb/9.;
     }
     vec3 spill = texture2D(tDiffuse,uv+filmRay*1.17).rgb;
     // Only bright, reflected skylight survives the broken film.
@@ -806,20 +1043,30 @@ void main(){
     vec4 fs = texture2D(uField, vUv);
     float f = fs.r, w = fwidth(f) * .8 + 1e-4;
     float a = smoothstep(.36 - w, .36 + w, f) * uAmt;
+    // Its light spills onto what is behind it
+    col += lin(vec3(1., .34, .07)) * smoothstep(.0, .36, f) * (1. - a) * uAmt * .30;
     if (a > .001) {
       vec2 ex = vec2(uTexel.x, 0.), ey = vec2(0., uTexel.y);
       vec3 n = normalize(vec3((hgt(vUv - ex) - hgt(vUv + ex)) * 1.8, (hgt(vUv - ey) - hgt(vUv + ey)) * 1.8, 1.));
       float heat = clamp(fs.g / max(f, 1e-4), 0., 1.);
-      vec3 F0 = vec3(1., .71, .29), F = F0 + (1. - F0) * pow(1. - n.z, 5.);
+      vec3 F0 = vec3(1., .71, .29), F = F0 + (1. - F0) * pow(max(0., 1. - n.z), 5.);
       vec3 R = reflect(vec3(0., 0., -1.), n), Ls = normalize(vec3(normalize((uStarUv - vUv) * asp + 1e-5), .15));
-      // Metal relies on contrast: deep brown in shadow, overhead fill on upward faces, starlight toward ✻, plus subtle scene reflection
-      vec3 env = lin(vec3(.05, .032, .02)) + lin(vec3(1., .86, .62)) * 1.3 * smoothstep(.15, .85, R.y)
-        + lin(vec3(1., .62, .32)) * 1.6 * pow(max(dot(R, Ls), 0.), 10.) + min(texture2D(tDiffuse, vUv + n.xy * .05).rgb, vec3(1.)) * .3;
-      float spec = pow(max(dot(n, normalize(Ls + vec3(0., 0., 1.))), 0.), 120.);
-      vec3 gold = F * (env + .12) + mix(F0, vec3(1.), .6) * spec * 6. + lin(vec3(1., .5, .15)) * .06;
-      gold *= mix(.4, 1., smoothstep(.36, .8, f));
-      vec3 hot = mix(lin(vec3(1., .36, .06)) * 1.2, lin(vec3(1., .86, .66)) * 2.2, smoothstep(.6, 1., heat));
-      gold = mix(gold, hot + gold * .25, smoothstep(.35, .95, heat));
+      // Straight out of the burst it is liquid and still white-hot inside: thick parts glow from within, a skin of darker orange forms at the edges and in
+      // the folds, and only over that skin does it mirror things. Slow folds in the flat tops keep a wide pool from going to one plain colour
+      vec2 fl = (vUv - uStarUv) * asp; float fr = length(fl), fa = atan(fl.y, fl.x);
+      float fold = sin(fa * 9. + 46. * fr + 3. * sin(fr * 38. - fa * 4.)) * .5 + sin(fa * 21. - fr * 95. + 2.2 * sin(fa * 13.)) * .3;
+      vec2 radial = fl / max(fr, 1e-4);
+      n = normalize(n + vec3(vec2(-radial.y, radial.x) * fold * .42 + radial * .22 * sin(fr * 120. + fold * 2.), 0.) * smoothstep(.45, 1.1, f));
+      R = reflect(vec3(0., 0., -1.), n); F = F0 + (1. - F0) * pow(max(0., 1. - n.z), 5.);
+      float deep = smoothstep(.40, 5.5, f + 1.1 * fold * min(f, 2.)), skin = smoothstep(-.7, .5, fold) * (1. - .8 * deep);
+      vec3 melt = mix(lin(vec3(.72, .15, .02)), lin(vec3(1., .54, .10)) * .92, smoothstep(.0, .45, deep));
+      melt = mix(melt, lin(vec3(1., .78, .40)) * 1.25, smoothstep(.45, 1., deep));
+      melt *= mix(1., .42, skin);
+      vec3 env = lin(vec3(1., .80, .50)) * (1.5 * smoothstep(.30, .62, R.y) * smoothstep(.98, .70, R.y) + .5 * smoothstep(-.2, -.7, R.y))
+        + lin(vec3(1., .74, .42)) * 2.2 * pow(max(dot(R, Ls), 0.), 9.);
+      float spec = pow(max(dot(n, normalize(Ls + vec3(0., 0., 1.))), 0.), 90.);
+      vec3 gold = melt + F * env * (.22 + .5 * skin) + vec3(1., .90, .70) * spec * 1.6;
+      gold = mix(gold, gold * .35 + mix(lin(vec3(1., .47, .09)) * 1.35, lin(vec3(1., .85, .58)) * 2.05, smoothstep(.62, 1., heat) * .62 + .48 * smoothstep(1.1, 4., f) * smoothstep(.5, .8, heat)), .6 * smoothstep(.35, .95, heat));
       col = mix(col, gold, a);
     }
   }
@@ -837,6 +1084,24 @@ void main(){
       bm = mix(1., (.54 + .91 * pow(.5 - .5 * cos(8. * (a - uBeamA)), 2.)) * (.49 + .98 * streak), uBeamK);
     }
     col += texture2D(uRays, vUv).rgb * uRaysK * bm * .50;
+  }
+  // Up here the air is full of ice. As the birds close into the ✻ a 22° halo opens round it: red and sharp inside, thinning to blue outside, with a sun dog
+  // on either hand and a pair of wings where it touches the top. uIce: strength, radius, how far it has opened, height of the horizon
+  if (uIce.x > .001) {
+    vec2 d = (vUv - uRaySun) * asp; float r = length(d) / uIce.y, ang = atan(d.y, d.x);
+    float veil = .5 + .5 * sin(ang * 3. + 1.7 + .8 * sin(ang * 5.)) * sin(ang * 7. - .6), low = mix(.10, 1., smoothstep(-.03, .015, vUv.y - uIce.w));
+    vec3 x = (r - vec3(1., 1.022, 1.046)) / vec3(.030, .036, .042), ring = exp(-max(x, 0.) * 1.15) * smoothstep(-1., .2, x);
+    float sweep = smoothstep(0., .25, uIce.z * 1.25 - abs(ang - 1.5708 + (ang < -1.5708 ? 6.28318 : 0.)) / 3.1416);
+    // Inside the ring the sky is a shade darker, as it is
+    col *= 1. - .10 * uIce.x * smoothstep(1.02, .93, r) * smoothstep(.12, .5, r) * low;
+    col += vec3(1., .86, .74) * ring * uIce.x * sweep * (.14 + .30 * veil) * low;
+    // Wings on the top, dogs at the sides with a pale tail drawn outward
+    float top = d.y / uIce.y - 1.015 - .55 * pow(abs(d.x) / uIce.y, 2.) * (1. - .5 * abs(d.x) / uIce.y);
+    col += vec3(1., .88, .74) * uIce.x * smoothstep(.55, 1., uIce.z) * .42 * exp(-pow(top / .032, 2.)) * exp(-pow(d.x / uIce.y / .42, 2.));
+    vec2 g = vec2(abs(d.x) / uIce.y - 1.06, d.y / uIce.y); float out_ = max(g.x, 0.), dog = exp(-g.y * g.y / (.0052 / (1. + 9. * out_))) * smoothstep(-.085, .0, g.x);
+    vec3 hue = mix(vec3(1.25, .50, .20), mix(vec3(1.1, 1., .62), vec3(.82, .92, 1.1), smoothstep(.03, .10, g.x)), smoothstep(-.045, .02, g.x));
+    col += hue * dog * exp(-out_ * 6.5) * uIce.x * smoothstep(.35, .8, uIce.z) * .62;
+    col += vec3(1., .90, .80) * exp(-pow(g.y / .012, 2.)) * smoothstep(-.6, .1, g.x) * exp(-out_ * 1.6) * uIce.x * .10 * smoothstep(.5, 1., uIce.z);
   }
   // Keep the colour ratios of bright surfaces as they approach
   // saturation. The emissive core still feeds the optical bloom pass.
@@ -868,6 +1133,10 @@ void main(){
     col=mix(col,vec3(.97,.28,.092),box*smoothstep(.96,1.,age)*uReturn.w);
   }
   gl_FragColor = vec4(col, 1.);
+  // One bad pixel here would be spread by the bloom into a black frame
+  if (!(dot(gl_FragColor.rgb, vec3(1.)) < 1e5)) gl_FragColor.rgb = vec3(0.);
+  // No glow gathers inside the hole: the bloom that comes next only adds, so the dark goes in owing it some
+  if (uPit.x > 0.) gl_FragColor.rgb -= vec3(.092, .074, .044) * (1. - smoothstep(uPit.x * .80, uPit.x * .97, length((vUv - .5) * vec2(uAspect, 1.)))) * smoothstep(.008, .028, uPit.x) * uPit.y;
 }`;
 
 let renderer = null;
@@ -883,8 +1152,8 @@ const links = [...gridEl.children];
   const u = TEXT.ui, root = document.documentElement;
   root.lang = u.html; document.title = u.title; root.style.setProperty('--snd-w', u.sndW);
   $('.bar strong').textContent = u.brand; gridEl.setAttribute('aria-label', u.grid);
-  links.forEach((a, i) => { a.href = SITES[i][3]; a.textContent = SITES[i][0]; a.setAttribute('aria-label', `${i + 1} ${SITES[i][0]}`); });
-  skipBtn.textContent = u.skip; sndBtn.textContent = TEXT.sound.off; $('.sr').textContent = u.sr;
+  links.forEach((a, i) => { if (SITES[i][3]) { a.href = SITES[i][3]; a.removeAttribute('role'); a.removeAttribute('tabindex'); } else { a.removeAttribute('href'); a.setAttribute('role', 'button'); a.tabIndex = 0; } a.textContent = SITES[i][0]; a.setAttribute('aria-label', `${i + 1} ${SITES[i][0]}`); });
+  skipBtn.textContent = u.skip; sndBtn.textContent = TEXT.sound.off; sndBtn.hidden = false; $('.sr').textContent = u.sr;
   $('#again').setAttribute('aria-label', u.again); $('#again .lbl').textContent = ' ' + u.again;
   const [to, label] = u.other;
   langBtn.textContent = label; langBtn.lang = to; langBtn.hidden = false;
@@ -894,9 +1163,29 @@ const links = [...gridEl.children];
   });
 }
 let mode = 'start';
+const film=watchFilm(LANG,TEXT.ui,()=>{
+  stopTyping();
+  mode='film';
+  termCanvas.classList.add('gone');
+  sndBtn.hidden=langBtn.hidden=true;
+},(ended,skip)=>{
+  sndBtn.hidden=false;
+  if(skip) { imgReady.then(()=>enterSteady(false)); return; }
+  if(ended) {
+    try { localStorage.setItem(SEEN,'1'); } catch {}
+    imgReady.then(()=>enterSteady(false));
+  } else {
+    mode='start';
+    termCanvas.classList.remove('gone');
+    langBtn.hidden=false;
+    startTyping(true);
+    film.show(true);
+    $('#watch').focus();
+  }
+});
 let tiles = [], targets = null, shards = [], N = 0, stateArr = null, stateTex = null;
 // The background school sits after the shards in the mesh; until its first fish appears only the shards' vertices are drawn
-let flock, lastFold = 0;
+let flock, bank, palm, ask, crowd, idler, crowdKey = '', lastFold = 0;
 let tIntro = 0, simT = 0, introSpeed = 1, ignite = 0, time = 0;
 const freezeAt = qs.has('freeze') ? +qs.get('freeze') : -1;
 let hover = -1, exitTile = -1, exitUrl = '', exitT0 = 0, exitGone = false;
@@ -948,8 +1237,8 @@ const paceDur = (a,d) => elapsed(a+d)-elapsed(a);
 setCamTail(SKY_KEYS);
 const Q0 = [0, 0, 0, 1];
 
-let whale, camera, composer, scene, bgMat, shardMat, shardMesh, dustMat, termTex = null, atlasTex = null, voidBg = null, dustPts = null, sea = null, sky = null, space = null;
-let comp = null, rays = null, fieldRT = null, liqScene = null, liqPts = null, liqMat = null, sparkPts = null;
+let camera, composer, scene, bgMat, shardMat, shardMesh, dustMat, termTex = null, atlasTex = null, voidBg = null, dustPts = null, wins = null, halos = null, wakes = null, roomMesh = null, roomMat = null, sea = null, sky = null, space = null;
+let comp = null, rays = null, inside = null, insidePass = null, scenePass = null, fieldRT = null, liqScene = null, liqPts = null, liqMat = null, sparkPts = null;
 const SW = new THREE.Vector3(), v3 = new THREE.Vector3(), camL = new THREE.Vector3();
 let starR0 = 240, ringR0 = 200, castT = [], castOrder = [], castEnd = 0;
 let drops = [], liqOn = false, sparkOn = false, castOn = false, holding = false, knockP = [0, 0], cueI = 0, reTimer = 0, tilePlayed = null;
@@ -972,26 +1261,36 @@ if (renderer) {
   const rt = new THREE.WebGLRenderTarget(W * RS, H * RS, { type: THREE.HalfFloatType, samples: DPR >= 2 ? 2 : 4 });
   composer = new EffectComposer(renderer, rt);
   composer.setPixelRatio(RS); composer.setSize(W, H);
-  composer.addPass(new RenderPass(scene, camera));
+  scenePass = new RenderPass(scene, camera); composer.addPass(scenePass);
+  // The back of the screen, drawn over the hole's shadow as the lens falls to it, then on its own once it fills the frame
+  inside = createInside();
+  insidePass = new RenderPass(inside.scene, inside.camera); insidePass.clear = false; insidePass.clearDepth = true; insidePass.enabled = false;
+  composer.addPass(insidePass);
   rays = new RaysPass();
   composer.addPass(rays);
   comp = new ShaderPass({
     uniforms: { tDiffuse: { value: null }, uField: { value: null }, uTexel: { value: new THREE.Vector2() }, uAmt: { value: 0 },
-      uStarUv: { value: new THREE.Vector2(.5, .5) }, uAspect: { value: 1 }, uShockC: { value: new THREE.Vector2(.5, .5) }, uShock: { value: new THREE.Vector3(0, .05, 0) }, uSoft: { value: 0 },
-      uRays: { value: null }, uRaysK: { value: 0 }, uRaySun: { value: null }, uBeamK: { value: 0 }, uBeamA: { value: 0 } },
+      uDraw: { value: 0 }, uPit: { value: new THREE.Vector2() }, uSeep: { value: Array.from({ length: 6 }, () => new THREE.Vector4()) }, uSeepT: { value: new THREE.Vector2(-1, 0) }, uStarUv: { value: new THREE.Vector2(.5, .5) }, uAspect: { value: 1 }, uShockC: { value: new THREE.Vector2(.5, .5) }, uShock: { value: new THREE.Vector3(0, .05, 0) }, uPoke: pokes, uPokeOn: { value: 0 }, uSoft: { value: 0 },
+      uRays: { value: null }, uRaysK: { value: 0 }, uRaySun: { value: null }, uBeamK: { value: 0 }, uBeamA: { value: 0 }, uIce: { value: new THREE.Vector4() } },
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
     fragmentShader: COMP_FS,
   });
   // ShaderPass clones its uniforms (textures and vectors included): hand it the live rays target and sun position afterwards
   comp.uniforms.uRays.value = rays.texture; comp.uniforms.uRaySun.value = rays.sun;
+  comp.uniforms.uPoke = pokes;   // the pass copies what it is given; this one is shared with everything that jumps
   comp.enabled = false;
   composer.addPass(comp);
   composer.addPass(new UnrealBloomPass(new THREE.Vector2(W, H), .62, .42, 1.25));
   composer.addPass(new OutputPass());
   fieldRT = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
 
+  const faces = document.createElement('canvas'); faces.width = 42; faces.height = 9;
+  { const f = faces.getContext('2d'); f.fillStyle = '#000'; f.fillRect(0, 0, 42, 9); f.fillStyle = '#fff'; sprites.forEach((rows, i) => rows.forEach((row, y) => { for (let x = 0; x < 14; x++) if (row[x] === '#') f.fillRect(i * 14 + x, y, 1, 1); }));
+    f.fillStyle = '#000'; [[4, 9, 2], [18, 23, 3], [32, 37, 3]].forEach(([l, r, y]) => { f.fillRect(l, y, 1, 2); f.fillRect(r, y, 1, 2); }); }
+  const faceTex = new THREE.CanvasTexture(faces); faceTex.minFilter = faceTex.magFilter = THREE.NearestFilter; faceTex.generateMipmaps = false;
   bgMat = new THREE.ShaderMaterial({
-    uniforms: { uRes: { value: new THREE.Vector2(W * RS, H * RS) }, uDpr: { value: RS }, uStar: { value: new THREE.Vector2(W / 2, H / 2) },
+    uniforms: {
+      uHey: { value: new THREE.Vector3(0, 0, -1) }, uFar: { value: 0 }, uBeat: { value: [0, .36, 0, 0, 0, 0, 0, 0] }, uBeats: { value: 2 }, uBack: { value: [0, 1, 2].map(() => new THREE.Vector3()) }, uInk: { value: ink.map(k => new THREE.Color(k)) }, uFaces: { value: faceTex }, uRes: { value: new THREE.Vector2(W * RS, H * RS) }, uDpr: { value: RS }, uStar: { value: new THREE.Vector2(W / 2, H / 2) },
       uCast: {value:0}, uStarR: { value: 240 }, uIgnite: { value: 0 }, uTime: { value: 0 }, uPar: { value: new THREE.Vector2() }, uSky: { value: new THREE.Vector2() } },
     vertexShader: 'void main(){ gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: BG_FS, depthTest: false, depthWrite: false,
   });
@@ -999,7 +1298,6 @@ if (renderer) {
   bgGeo.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
   voidBg = new THREE.Mesh(bgGeo, bgMat); voidBg.frustumCulled = false; voidBg.renderOrder = -10; scene.add(voidBg);
   sea = createSea(renderer, scene, W, H, RS); sea.on = false;
-  whale = createWhale(scene, sea);
   for (const name of ['uYs','uSeaT','uWet','uWake','uLensAge','uNoise','uCamMat','uLens']) comp.uniforms[name] = sea.U[name];
   comp.uniforms.uReturn = {value:new THREE.Vector4()};
   comp.uniforms.uKnuckle = {value:-1};
@@ -1008,17 +1306,31 @@ if (renderer) {
   sky = createSky(renderer, sea.U, W, H, RS, scene);
   space = createSpace(scene, W, RS);
 
-  atlasTex = new THREE.CanvasTexture(atlasCanvas);
-  atlasTex.colorSpace = THREE.SRGBColorSpace;
-  atlasTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  wins = createWindows(renderer, POSTERS, TITLES, imgs, FONTS); atlasTex = wins.texture;
   const blank = new THREE.DataTexture(new Uint8Array([38, 38, 36, 255]), 1, 1); blank.needsUpdate = true;
   stateTex = new THREE.DataTexture(new Float32Array(20), 1, 5, THREE.RGBAFormat, THREE.FloatType); stateTex.needsUpdate = true;
   shardMat = new THREE.ShaderMaterial({
-    uniforms: { ...sea.U, uFaces: {value: Array.from({length:3},()=>new THREE.Vector4())}, uGuides: {value:new THREE.Vector3(-1,-1,-1)}, uCk: { value: new THREE.Vector2(0, 0) }, uState: { value: stateTex }, uCasting: {value:false}, uTerm: { value: blank }, uAtlas: { value: atlasTex }, uStarW: { value: new THREE.Vector3(0, 0, -380) }, uIgnite: { value: 0 }, uSeaOn: { value: 0 }, uPxK: { value: DPR / RS }, uTxtA: { value: new THREE.Vector4(0, 0, 0, 0) }, uTxtB: { value: new THREE.Vector4(0, 0, 0, 0) } },
+    uniforms: { ...sea.U, uYouT: {value:null}, uYouK: {value:0}, uYouAt: {value:new THREE.Vector2()}, uPoke: pokes, uFaces: {value: Array.from({length:3},()=>new THREE.Vector4())}, uPart: {value:new THREE.Vector4()}, uPartAx: {value:new THREE.Vector4()}, uPartR: {value:1}, uGuides: {value:new THREE.Vector3(-1,-1,-1)}, uBow: {value:new THREE.Vector3()}, uCk: { value: new THREE.Vector2(0, 0) }, uState: { value: stateTex }, uLive: {value:1}, uWin: {value:new THREE.Vector2(W,H)}, uPx: {value:1}, uCasting: {value:false}, uSeams: {value:1}, uTerm: { value: blank }, uAtlas: { value: atlasTex }, uStarW: { value: new THREE.Vector3(0, 0, -380) }, uIgnite: { value: 0 }, uSeaOn: { value: 0 }, uPxK: { value: DPR / RS }, uTxtA: { value: new THREE.Vector4(0, 0, 0, 0) }, uTxtB: { value: new THREE.Vector4(0, 0, 0, 0) } },
     vertexShader: SHARD_VS, fragmentShader: SHARD_FS, side: THREE.DoubleSide,
   });
+  // The room behind the glass: the tile's own scene, unbroken, shown only as we go in
+  roomMat = new THREE.ShaderMaterial({ uniforms: { uAtlas: { value: atlasTex }, uCell: { value: new THREE.Vector2() }, uK: { value: 0 }, uWide: { value: 1 }, uFlood: { value: new THREE.Color() }, uDark: { value: 1 } }, transparent: true,
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+    // A short zoom blur along the way in keeps it a rush of colour, not an enlarged picture. uWide > 1: the sheet reaches past the scene, which melts into
+    // its own dark at the edges, for a tile that stays and performs instead of leading somewhere
+    fragmentShader: `uniform sampler2D uAtlas; uniform vec2 uCell; uniform float uK, uWide, uDark; uniform vec3 uFlood; varying vec2 vUv;
+      void main(){ vec3 c = vec3(0.); float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+        for (int i = 0; i < 9; i++) { vec2 p = .5 + (vUv - .5) * uWide * (1. - uK * uK * .30 * (float(i) + n) / 9.); c += texture2D(uAtlas, (uCell + clamp(p, .004, .996)) / 3.).rgb; }
+        c *= (1. + .5 * uK * uK) / 9.; vec2 q = abs(vUv - .5) * uWide; float in_ = uWide > 1. ? (1. - smoothstep(.36, .5, q.x)) * (1. - smoothstep(.36, .5, q.y)) : 1.;
+        gl_FragColor = vec4(mix(uFlood, c, in_), mix(uDark, 1., in_)); }` });
+  roomMesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), roomMat); roomMesh.visible = false; scene.add(roomMesh);
   shardMesh = new THREE.Mesh(new THREE.BufferGeometry(), shardMat); shardMesh.frustumCulled = false; scene.add(shardMesh);
+  halos = createHalos(shardMat.uniforms); scene.add(halos); wakes = createWakes(shardMat.uniforms); scene.add(wakes);
   flock = createFlock(shardMat.uniforms); scene.add(flock);
+  bank = createBank(shardMat.uniforms); scene.add(bank);
+  palm = createHand(shardMat.uniforms); scene.add(palm); ask = createAsk(shardMat.uniforms); scene.add(ask);
+  idler = createIdler(); scene.add(idler);
+  crowd = createOthers(new THREE.PlaneGeometry(1, 1)); crowd.renderOrder = -9; scene.add(crowd);
 
   const ND = W < 700 ? 1500 : 3200;
   const dp = new Float32Array(ND * 3), dr = new Float32Array(ND * 4);
@@ -1120,7 +1432,7 @@ function layout() {
 }
 
 function rebuildGeometry() {
-  N = shards.length;
+  N = shards.length; halos.setPieces(shards); wakes.setPieces(N);
   const panes = shards.findIndex(s => s.school);
   const count = panes < 0 ? N : panes, n = count * RES * 12;
   const pos = new Float32Array(n * 3), dst = new Float32Array(n * 3), ns = new Float32Array(n * 3), nd = new Float32Array(n * 3);
@@ -1227,7 +1539,7 @@ function buildIntro(P) {
   shards = shards.concat(school);
   following=planPassage(shards);
   leadS = shards.find(s => s.lead) || null;
-  flock.geometry.instanceCount = shards.length;
+  flock.seat(shards.length);
   lastFold = Math.max(...shards.map(s => s.ft)) + .7;
   aimBurst(P, freezeAt >= 0);
   planSky(shards, mulberry32(5), SK.S0 - simAt(SK.S0));
@@ -1239,6 +1551,7 @@ function buildIntro(P) {
 // full = false on the first knock of a live run: the drop, gust and bubble plans all hang on the second knock and are made again
 // on release before anything uses them, so the first knock skips them and the crack lands sooner
 function aimBurst(P, full = true) {
+  sea.U.uStrike.value.set(P[0],P[1]);
   shards.forEach(s => {
     if (s.school) return;
     const dist = Math.hypot(s.cx - P[0], s.cy - P[1]), near = Math.exp(-dist / 240), dl = dist || 1;
@@ -1301,6 +1614,10 @@ function buildDrops(rng) {
     const T = tiles[i % 9], P = byTile[T.i], q = P[((i / 9) | 0) % P.length];
     d.tx = q.cx; d.ty = q.cy; d.ta = castT[T.i] + .07 * Math.hypot(q.cx - T.cx, q.cy - T.cy) / (T.s * .7) - .015; d.hold = 1;
   });
+  // Thrown, not dealt out: they come down round the pieces rather than each on its middle (which flew them out in rows of three), a few heavy gouts and a lot of spatter, some early, some late
+  const fr = mulberry32(23);
+  drops.forEach(d => { const T = tiles.find(T => d.tx >= T.x0 && d.tx <= T.x0 + T.s && d.ty >= T.y0 && d.ty <= T.y0 + T.s) || tiles[4], a = fr() * 6.283, w = T.s * .20 * Math.sqrt(fr());
+    d.tx += Math.cos(a) * w; d.ty += Math.sin(a) * w; d.gout = .52 + .5 * fr() + 1.75 * fr() ** 7; d.late = (fr() - .6) * .15; d.sway = (fr() - .5) * .5; });
   const n = drops.length, g = new THREE.BufferGeometry();
   // Assign some of the travelling sparks to the lit cells of the opening
   // terminal. The remaining strands stay caught in the tidal field.
@@ -1319,6 +1636,7 @@ function buildDrops(rng) {
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage));
   g.setAttribute('aSize', new THREE.BufferAttribute(new Float32Array(n), 1).setUsage(THREE.DynamicDrawUsage));
   g.setAttribute('aHeat', new THREE.BufferAttribute(new Float32Array(n), 1).setUsage(THREE.DynamicDrawUsage));
+  g.setAttribute('aFling', new THREE.BufferAttribute(new Float32Array(n * 2), 2).setUsage(THREE.DynamicDrawUsage));
   g.setAttribute('aVoice', new THREE.BufferAttribute(Float32Array.from(drops,(_,i)=>i<birds.length ? birds[i].guide||0 : 0),1));
   g.setAttribute('aGlow', new THREE.BufferAttribute(new Float32Array(n), 1).setUsage(THREE.DynamicDrawUsage));
   liqPts.geometry.dispose(); liqPts.geometry = sparkPts.geometry = g;
@@ -1336,8 +1654,8 @@ function updateDrops(t) {
   sparkOn = drops.length > 0 && t >= SPU.IGN0 - .3 && t < T_BANG;
   liqOn = drops.length > 0 && t >= T_BANG && t < castEnd;
   if (!sparkOn && !liqOn) return;
-  const g = liqPts.geometry, P3 = g.attributes.position.array, SZ = g.attributes.aSize.array, HT = g.attributes.aHeat.array, GL = g.attributes.aGlow.array;
-  if (sparkOn) { starFrame(t, camBase, camP, SF); space.sparkMat.uniforms.uSig.value = Math.pow(SF.sigH, .75); }
+  const g = liqPts.geometry, P3 = g.attributes.position.array, SZ = g.attributes.aSize.array, HT = g.attributes.aHeat.array, FL = g.attributes.aFling.array, GL = g.attributes.aGlow.array;
+  if (sparkOn) { starFrame(t, camBase, camP, SF); space.star = starAt.set(SF.cs[0], SF.cs[1], SF.cs[2]); space.sparkMat.uniforms.uSig.value = Math.pow(SF.sigH, .75); }
   const tau = tauAt(t);
   // Black hole shadow: occlude sparks behind it
   const cx = camP.pos.x, cy = camP.pos.y, cz = camP.pos.z, bx = SW.x - cx, by = SW.y - cy, bz = SW.z - cz, bd = Math.hypot(bx, by, bz);
@@ -1383,18 +1701,19 @@ function updateDrops(t) {
       }
     } else {
       // Burst: launch from ✻ along an arc into each drop's target tile
-      const e = clamp01((t - T_BANG) / (d.ta - T_BANG)), ee = 1 - Math.pow(1 - e, 1.6);
+      const e = clamp01((t - T_BANG) / (d.ta - T_BANG) - d.late * Math.sin(Math.PI * clamp01((t - T_BANG) / (d.ta - T_BANG)))), ee = 1 - Math.pow(1 - e, 1.6);
       const travel=ee*(.58+.42*smooth01((t-d.ta)/.385));
-      const curl=.11*Math.sin(Math.PI*travel)*(1.+d.jr*4.);
+      const curl=(.11+d.sway*.32)*Math.sin(Math.PI*travel)*(1.+d.jr*4.);
       sp3[0]=SW.x+(d.tx-SW.x)*travel-(d.ty-SW.y)*curl;
       sp3[1]=SW.y+(d.ty-SW.y)*travel+(d.tx-SW.x)*curl;
       sp3[2]=SW.z*(1-ee)+D*.18*ee*(1-smooth01((t-d.ta)/.385))+D*(.16+1.2*d.jr)*Math.sin(Math.PI*ee);
-      size = d.r * (.36+1.38*d.jr) * smooth01((t - T_BANG) / .057) * (1 - smooth01((t - d.ta) / (d.hold ? .16 : .06)));
-      heat = .45 - .2 * e;
+      size = d.r * .36 * d.gout * smooth01((t - T_BANG) / .057) * (1 - smooth01((t - d.ta) / (d.hold ? .16 : .06)));
+      heat = .98 - .30 * e;
+      { const ux = d.tx - SW.x + (d.ty - SW.y) * -curl * 2.2 * (.5 - travel), uy = d.ty - SW.y + (d.tx - SW.x) * curl * 2.2 * (.5 - travel), ul = Math.hypot(ux, uy) || 1, pull = (2.6 * (1 - e) ** .8 + .25) * Math.min(1, .5 + d.gout * .4); FL[i * 2] = ux / ul * pull; FL[i * 2 + 1] = uy / ul * pull; }
     }
     P3[i * 3] = sp3[0]; P3[i * 3 + 1] = sp3[1]; P3[i * 3 + 2] = sp3[2]; SZ[i] = t < T_BANG ? sm : size * 3.1; HT[i] = heat; GL[i] = glow;
   }
-  g.attributes.position.needsUpdate = g.attributes.aSize.needsUpdate = g.attributes.aHeat.needsUpdate = g.attributes.aGlow.needsUpdate = true;
+  g.attributes.position.needsUpdate = g.attributes.aSize.needsUpdate = g.attributes.aHeat.needsUpdate = g.attributes.aFling.needsUpdate = g.attributes.aGlow.needsUpdate = true;
 }
 const sk = [0, 0, 0, 0, 0, 0, 0], po = {};
 const SPK0 = { k: 0, u: 0, v: 0, dz: 0, ph: 0 }, spkO = [0, 0, 0, 0, 0, 0], v3b = new THREE.Vector3();
@@ -1475,6 +1794,17 @@ function dropTrail() {
 function shardAt(s, t, out, sim = simT) {
   const ck = smooth01((t - s.cd) / .07);
   sinkAt(s, sim - (t - hangT(t)), SIM_DIVE, sk);
+  // Water catches small splinters first and turns them sideways.
+  // The large panes carry their momentum through the same eddy.
+  if (t>.47 && t<2.31 && !s.guide && !s.hero) {
+    const lift=smooth01((t-.47)/.54)*(1-smooth01((t-1.68)/.63));
+    const spin=lift*(.22+.78/(1+s.area/680));
+    const phase=3.7*t+5.3*s.r2+.008*s.cx;
+    sk[0]+=spin*(76*Math.sin(phase)-.28*sk[0]);
+    sk[1]+=spin*(52*Math.cos(phase)-.16*sk[1]);
+    sk[2]+=spin*83*Math.cos(.82*phase);
+    sk[3]+=spin*(.92*Math.sin(phase)+.53*Math.sin(3.2*t+s.fp));
+  }
   const cr = crownK(t);
   if (cr > 0) { sk[0] *= 1 - .62 * cr; sk[1] *= 1 - .62 * cr; sk[2] *= 1 - .35 * cr; }
   let px = s.cx + s.jx * ck + sk[0], py = s.cy + s.jy * ck + sk[1], pz = s.jz * ck + sk[2];
@@ -1491,14 +1821,15 @@ function shardAt(s, t, out, sim = simT) {
     const [eye, forward, right, up] = camAt(t);
     const w = smooth01((t - 2.86) / .52) * (1 - smooth01((t - 5.13) / .29));
     const side=s.guide===1 ? 0 : s.guide===2 ? 1 : -1;
-    const range = (side ? 363 : 309) + 19*Math.sin(t*3.1+s.guide)
+    const returning=side===0 ? smooth01((t-4.66)/.43)*(1-smooth01((t-5.16)/.26)) : 0;
+    const range = -48*returning+(side ? 363 : 309) + 19*Math.sin(t*3.1+s.guide)
       + 58*(1-smooth01((t-3.45)/.88));
     const drift = smooth01((t-3.1)/.54)*(1-smooth01((t-4.24)/.65));
-    const run = 39*(t-4.85)+side*25 + drift*(side*35+26*Math.sin(4.8*t+s.guide));
-    const rise = side*(W>H ? 76 : 107)+4+21*Math.sin(4*t+s.guide)+drift*16*Math.cos(t*5+s.guide);
+    const run = 28*returning-44*returning*smooth01((t-4.89)/.3)+39*(t-4.85)+side*25 + drift*(side*35+26*Math.sin(4.8*t+s.guide));
+    const rise = 24*returning+side*(W>H ? 76 : 107)+4+21*Math.sin(4*t+s.guide)+drift*16*Math.cos(t*5+s.guide);
     for (let k = 0; k < 3; k++)
       out[k] += w * (eye[k] + forward[k] * range + right[k] * run + up[k] * rise - out[k]);
-    const tilt=.32*Math.sin(t*4+s.guide)+1.24*Math.sin(6*(t-3.13)+s.guide)*drift;
+    const tilt=.32*Math.sin(t*4+s.guide)+.78*Math.sin(t*4.86+s.guide*2.1)*drift+1.24*Math.sin(6*(t-3.13)+s.guide)*drift;
     const face=headQ(right.map((a,i)=>a+tilt*forward[i]+.12*side*up[i]),up,0);
     return qSlerp(qMul(qAxis(0,0,1,sk[4]),qAxis(s.ax,s.ay,s.az,s.tilt*ck+sk[3])),face,w);
   }
@@ -1542,8 +1873,9 @@ function fishAt(s, t, out, q) {
   let heading = qq;
   if (s.guide && t < GUST[0]) {
     const [,forward,right,up] = camAt(t);
-    const glance = s.first ? smooth01((t-4.76)/.17)*(1-smooth01((t-4.93)/.2)) : .21*Math.sin(t*5+s.guide);
-    const side = right.map((x,i) => x + (.18-.14*(s.guide-1)) * up[i] + (.17-1.17*glance) * forward[i]);
+    const glance = s.guide===1 ? smooth01((t-4.69)/.23)*(1-smooth01((t-4.99)/.23)) : .21*Math.sin(t*5+s.guide);
+    const yaw=.16-1.36*glance;
+    const side=right.map((x,i)=>Math.cos(yaw)*x+(.18-.14*(s.guide-1)-.19*glance)*up[i]+Math.sin(yaw)*forward[i]);
     heading = qSlerp(qq, headQ(side,up,0), 1 - smooth01((t - 5.13) / .29));
   }
   q[0] = heading[0]; q[1] = heading[1]; q[2] = heading[2]; q[3] = heading[3];
@@ -1589,7 +1921,7 @@ function basePos(s, t, o) {
 }
 function planSkim(rng) {
   skimmers = [];
-  const cam = t => { const [p, l] = seaCam(t, null); const f = nrm3([l[0] - p[0], 0, l[2] - p[2]]); return [p, f, [-f[2], 0, f[0]]]; };
+  const cam = t => { const [p, l] = seaCam(t, null, true); const f = nrm3([l[0] - p[0], 0, l[2] - p[2]]); return [p, f, [-f[2], 0, f[0]]]; };
   const cand = [];
   shards.forEach((s, i) => {
     if (s.stay || !s.sk) return;
@@ -1976,9 +2308,38 @@ function firstStroke(t) {
       const u=age-.246-rad*.00068;
       const push=smooth01(u/.19)*(1-smooth01((age-.54)/.43))
         *(1-smooth01(rad/358))*(1-smooth01((t-5.2)/.37));
-      a[p]+=(dx*.24-88)*push;
-      a[p+1]+=(dy*.87+dz*.41)*push;
+      a[p]+=(dx*.44-127)*push;
+      a[p+1]+=(dy*1.16+dz*.64)*push;
       a[p+2]+=(dz*.29-dy*.43)*push;
+    }
+  }
+}
+// Moving neighbours open first ahead of a passing snout, roll
+// away, then drift back as the tail clears them.
+function partShoal(t) {
+  const ids=shardMat.uniforms.uGuides.value, a=stateArr;
+  for (const id of [ids.x,ids.y,ids.z]) {
+    const mid=6.83+.216*(shards[id].guide-1);
+    const w=smooth01((t-mid+.35)/.19)*(1-smooth01((t-mid-.17)/.26));
+    if (!w)continue;
+    const base=id*4;
+    const beat=elapsed(t)-elapsed(mid);
+    const stroke=Math.exp(-(((beat+.36)/.26)**2))+.76*Math.exp(-(((beat-.51)/.21)**2));
+    a[base+16*N]+=w*(.15+1.42*stroke);
+    a[base+16*N+1]+=w*.8*Math.sin(beat*4.3);
+    for(let i=0;i<N;i++) {
+      const s=shards[i];
+      if(s.guide)continue;
+      const j=i*4, x=a[j]-a[base], y=a[j+1]-a[base+1], z=a[j+2]-a[base+2];
+      const d=x*x+y*y+z*z;
+      if(d>115600)continue;
+      const near=w*(1-smooth01(Math.sqrt(d)/340));
+      const side=Math.tanh((x+.58*z+13*Math.cos(s.bs))/33);
+      const tilt=near*side;
+      a[j]+=tilt*67; a[j+1]+=near*y*.33; a[j+2]+=tilt*42;
+      const q=j+4*N, h=Math.sin(.41*tilt), k=Math.cos(.41*tilt);
+      const r=a[q], b=a[q+1], c=a[q+2], m=a[q+3];
+      a[q]=k*r+h*m; a[q+1]=k*b+h*c; a[q+2]=k*c-h*b; a[q+3]=k*m-h*r;
     }
   }
 }
@@ -2032,11 +2393,13 @@ function updateShards(t) {
     // The first piece to change is drawn larger while it changes alone, back to its size before the dart
     const hs = s.first ? 1 + .45 * smooth01((t - s.ft + .15) / .25) * (1 - smooth01((t - s.ft - .75) / .35)) : 1;
     writeState(i, hp[0], hp[1], hp[2], m, q, 0, glow, flashAt(s, t, hp, q) + ringFlash(hp, t), 0, hs, 0, life, m > 0 ? po.bird || 0 : 0);
+    if (s.guide) shardMat.uniforms.uBow.value.setComponent(s.guide-1, m > 0 ? po.bow||0 : 0);
     // Tail flick once the fold completes (one big stroke as the tail opens), harder swimming on the dart, then the school's own rhythm
     const fl = m > 0 ? m * (.45 + 2.2 * smooth01((t - s.ft - .5) / .08) * (1 - smooth01((t - s.ft - .62) / .3)) + .5 * smooth01((t - dartT(s)) / .15) * (1 - po.j)) : 0;
     writeFx(i, m > 0 ? fl + (po.swim - fl) * po.j : 0, m > 0 ? po.ph : 0, m > 0 ? po.flap * po.j : 0, s.hl);
   }
   if (t>4.58 && t<5.57) firstStroke(t);
+  if (t>6.48 && t<7.7) partShoal(t);
   if (t>4.6 && t<10.65) {
     const end=elapsed(9.82)-elapsed(4.6)-5.22;
     const extra=Math.min(end,elapsed(t)-elapsed(4.6)-(t-4.6));
@@ -2044,11 +2407,32 @@ function updateShards(t) {
       const k=4*(4*N+i), b=stateArr[4*(3*N+i)+3];
       if (b<.01 && t<10.02) {
         const phase=extra*(5+1.7*Math.sin(shards[i].sw));
+        if(t<6.24){
+          const lag=shards[i].guide===1?0:.44*Math.sin(shards[i].sw);
+          const u=elapsed(t)-lag, reach=smooth01((t-4.6)/.26)*(1-smooth01((t-5.85)/.39));
+          const kick=Math.exp(-(((u-9.07)/.21)**2))+.88*Math.exp(-(((u-10.44)/.18)**2));
+          stateArr[k]*=1.+reach*(1.39*kick-.65);
+          stateArr[k+1]+=reach*.94*Math.sin(3.6*(u-9.07));
+        }
         stateArr[k+1]+=phase-smooth01((t-9.82)/.2)*Math.atan2(Math.sin(phase),Math.cos(phase));
       }
     }
   }
   gustPass(t);
+  // After looking back, the pilot arcs out into the shoal. Keep its
+  // bank and distance continuous over the handoff to the school.
+  if(t>4.98 && t<6.08) {
+    const i=shardMat.uniforms.uGuides.value.x*4;
+    const k=smooth01((t-4.98)/.2)*(1-smooth01((t-5.71)/.37));
+    const [eye,f,r,u]=camAt(t), run=smooth01((t-5.12)/.67);
+    const range=262+312*run;
+    const side=-12+73*Math.sin(run*4.1), lift=27-71*run+24*Math.sin(run*6.1);
+    const yaw=.12+2.57*smooth01((t-5.19)/.46);
+    const q=headQ(f.map((v,j)=>v*Math.sin(yaw)+r[j]*Math.cos(yaw)-u[j]*.21),u,0);
+    for(let j=0;j<3;j++)stateArr[i+j]+=k*(eye[j]+range*f[j]+side*r[j]+lift*u[j]-stateArr[i+j]);
+    const iq=i+4*N;
+    stateArr.set(qSlerp(stateArr.subarray(iq,iq+4),q,k),iq);
+  }
   facePass(t);
   wingPass(t);
   skimPass(t);
@@ -2069,7 +2453,7 @@ function buildSteady(reuse) {
 const SEAM = .3;
 // Cast: 9 pieces per tile appear white-hot as molten gold lands, cooling inward to reveal the poster with golden seams
 function startCast() {
-  castOn = true;
+  castOn = true; shardMat.uniforms.uSeams.value = 1;
   buildSteady(false);
   shards.forEach(s => { const T = tiles[s.tile]; s.pd = .07 * Math.hypot(s.dx - T.cx, s.dy - T.cy) / (T.s * .7); });
   tilePlayed = new Uint8Array(9);
@@ -2114,6 +2498,10 @@ const CUES = [
   [SPU.IGN0, () => play('ignite', .45)],
   [T_BANG, () => { play('boom', .9); play('shatter', .75); vibrate(60); if (snd && sndOn) snd.bang(); }],
 ];
+// What knocks from the other side is felt in the hand (phones that can): played seconds, then buzz, pause, buzz … in ms
+const FELT = [[.42, [26, 40, 60]], [3.0, [34]], [10.95, [10, 250, 8]], [12.65, [10, 250, 8]], [14.35, [9, 250, 7]], [16.05, [9, 250, 7]], [27.6, [28, 240, 24]], [28.05, [5, 30, 6, 30, 7, 26, 6, 30, 5]], [33.35, [18]],
+  [35.6, [5, 36, 6, 30, 8, 26, 9, 24, 8, 26, 6, 32, 5]], [56.27, [45, 60, 22]], [59.0, [40, 50, 16]], [79.9, [12, 260, 12]], [87.45, [10, 22, 14, 18, 22, 12, 44]], [94.85, [12]], [95.47, [12]], [INSIDE.KNOCK, [22, 230, 26]]];
+FELT.forEach(([sec, p]) => CUES.push([storyAt(sec), () => vibrate(p)])); CUES.sort((a, b) => a[0] - b[0]);
 
 // Bullet time camera pose: dolly forward and orbit sideways (knock right → orbit left)
 function orbitPose(t) {
@@ -2127,6 +2515,23 @@ const setFov = f => { if (Math.abs(camera.fov - f) > 1e-3) { camera.fov = f; cam
 // Widen portrait FOV further for the sky ✻ formation (k up to .94) so side spokes don't clip the screen edges
 const fitFov = (f, k = .8) => { const t = Math.tan(f * Math.PI / 360), t2 = Math.max(t, t * k * H / W); return Math.min(95, Math.atan(t2) * 360 / Math.PI); };
 let seaOn = false;
+const gaze = { x: 0, y: 0, tx: 0, ty: 0 };
+// Press and hold anywhere in the film and time thickens under the finger: everything hangs there, to be looked round. Let go and it runs on.
+// grip.k: 0 as normal .. 1 held. The knock that began the press goes on ringing at its own pace
+const starAt = new THREE.Vector3();
+let again = false;   // they have seen it through once before
+const grip = { down: 0, x: 0, y: 0, k: 0, used: false, print: false };
+const unGrip = () => { if (grip.down && grip.k > .93 && performance.now() - grip.down > 1300) grip.print = true; grip.down = 0; };
+let keep = null;
+const GRIP_ON = 360;
+function gripTick(now, dt) {
+  const want = grip.down && now - grip.down > GRIP_ON && seaOn && !holding && !knock3 && tIntro > ST.SPLASH + .1 && tIntro < SPU.FALL0 ? 1 : 0;
+  if (want && !grip.on) vibrate(6); grip.on = want;
+  if (want && !grip.used) { grip.used = true; hint(2); }
+  grip.k += (want - grip.k) * (1 - Math.exp(-dt * (want ? 5.5 : 7))); if (!want && grip.k < .004) grip.k = 0;
+  if (snd && sndOn) snd.grip(grip.k);
+  return 1 - .955 * grip.k;
+}
 
 function updateIntro(live) {
   const t = tIntro;
@@ -2137,19 +2542,33 @@ function updateIntro(live) {
   if (t > T_BANG) dustMat.uniforms.uImpact.value.set(SW.x, SW.y);
   const sh = !live ? 0 : 3 * Math.exp(-t / .08) + (t > T_HOLD && !holding ? 8 * Math.exp(-(t - T_HOLD) / .1) : 0)
     + (t > ST.SPLASH ? 9 * Math.exp(-(t - ST.SPLASH) / .16) : 0) + (t > T_BANG ? 12 * Math.exp(-(t - T_BANG) / .14) : 0);
-  const jx = (Math.random() - .5) * sh, jy = (Math.random() - .5) * sh;
+  const still = 1 - grip.k, jx = (Math.random() - .5) * sh * still, jy = (Math.random() - .5) * sh * still;
   seaOn = t < T_BANG;
   // Camera: bullet time side orbit → dive through the breach → sea.js & sky.js paths → space.js path, ending head-on awaiting the burst
   if (seaOn) {
-    const [p, q, fov] = t < ST.DIVE ? orbitPose(t) : seaCam(t, orbitPose(ST.DIVE));
+    const [p, q, fov, roll] = t < ST.DIVE ? orbitPose(t) : seaCam(t, orbitPose(ST.DIVE));
     const f = t < ST.DIVE ? FOV : fov + (fitFov(fov, .8 + .14 * smooth01((t - SK.FORM0) / 1.2)) - fov) * smooth01((t - ST.DIVE) / (ST.SPLASH - ST.DIVE));
-    if (t < SPU.RISE0) { camera.position.set(p[0] + jx, p[1] + jy, p[2]); camL.set(q[0] + jx, q[1] + jy, q[2]); camera.lookAt(camL); setFov(f); }
+    if (t < SPU.RISE0) { camera.position.set(p[0] + jx, p[1] + jy, p[2]); camL.set(q[0] + jx, q[1] + jy, q[2]); camera.lookAt(camL); if (roll && t > ST.DIVE) camera.rotateZ(roll); setFov(f); }
     else {
       camBase.p = p; camBase.q = q; camBase.fov = f;
       spaceCam(t, camBase, camP);
       camera.position.set(camP.pos.x + jx, camP.pos.y + jy, camP.pos.z); camera.quaternion.copy(camP.quat); setFov(camP.fov);
     }
+    idler.base.position.copy(camera.position); idler.base.quaternion.copy(camera.quaternion);
+    // A window and not a video: the view leans a little after the mouse, or after a finger drawn across the glass
+    if (live && !REDUCE) {
+      const k = 1 - Math.exp(-frameDt * 2.6), w = smooth01((t - ST.SPLASH - .2) / .8) * (1 - smooth01((elapsed(t) - INSIDE.GATHER + 2.2) / 1.6));
+      gaze.x += (gaze.tx - gaze.x) * k; gaze.y += (gaze.ty - gaze.y) * k;
+      if (w > 0) {
+        // Held, it is no longer a lean but a walk round the thing that hangs there
+        const g = grip.k * w, near = t < SPU.RISE0;
+        camera.rotateY(gaze.x * (-.055 * w + (near ? .24 : -.10) * g)); camera.rotateX(gaze.y * (.038 * w + (near ? -.05 : .07) * g));
+        if (near) { camera.translateX(gaze.x * (16 * w + 130 * g)); camera.translateY(gaze.y * 7 * w); }
+      }
+    }
   } else { setFov(FOV); setCam(0, 0, 1, 0, 0, 0, jx, jy); }
+  if (live && again) idler.ride(elapsed(t), camera, frameDt);
+  if (live && (grip.k || idler.busy)) { if (idler.tick(grip.k, camera, grip.x / W * 2 - 1, gaze.x, frameDt, t > SPU.RISE0 ? 2 : camera.position.y > YS ? 1 : 0) && snd && sndOn) snd.hello(); }
   if (t >= T_BANG && !castOn) startCast();
   if (castOn) updateCast(t, live); else if (seaOn) updateShards(t);
   updateDrops(t);
@@ -2190,6 +2609,7 @@ function updateIntro(live) {
   const ld = leadS && t > 9.3 && t < 10.3 ? pieceAt(leadS, t, domeO) : null, yr = ld ? ld.y - YS : -1e3;
   const bmp4 = (a, b, c, d) => smooth01((t - a) / (b - a)) * (1 - smooth01((t - c) / (d - c)));
   sea.setBreach(t,elapsed(t));
+  if(t<6.4) U.uPilot.value.fromArray(stateArr,4*shardMat.uniforms.uGuides.value.x);
   U.uWet.value = Math.max(bmp4(9.86, 9.91, 9.97, 10.06), bmp4(10.48, 10.53, 10.6, 10.7));
   U.uDome.value.set(ld ? ld.x : 0, ld ? ld.z : 0, ld ? Math.max(.02, 30 * smooth01((yr + 190) / 150) * (1 - smooth01((yr + 40) / 70))) : 0, 58 + 112*Math.max(0,fishW(t)-9.95));
   U.uWall.value = t < ST.SPLASH ? 1 : 0;
@@ -2198,7 +2618,9 @@ function updateIntro(live) {
   if (castOn && t > castEnd) enterSteady(true);
 }
 
+let steadyT = 0, yesT = -1;
 function updateSteady(dt) {
+  steadyT += dt; shardMat.uniforms.uSeams.value = 1 - .93 * smooth01((steadyT - .25) / 1.5);
   const k = Math.min(1, dt * 7);
   tilt.x += (tiltT.x - tilt.x) * k; tilt.y += (tiltT.y - tilt.y) * k;
   const Qt = qMul(qAxis(0, 1, 0, tilt.y), qAxis(1, 0, 0, tilt.x));
@@ -2212,35 +2634,61 @@ function updateSteady(dt) {
   ignite = 1;
 }
 
+// Going in: the tile cracks once more, the lens falls toward it, the glass parts and slides by, and its scene is all around us
+const DIVE = .92, LOOK = 1.75;
+const exitAct = () => (performance.now() - exitT0) / 1000, exitCast = () => POSTERS[exitTile].cast || 0;
+// Seconds into the scene's own act. With nowhere to go it performs again once we are inside, full size
+const performAct = () => { const a = exitAct(), again = a - exitCast() - DIVE - .12; return !exitUrl && again >= 0 ? again : a; };
+let struck = false;
 function updateExit() {
-  const te = (performance.now() - exitT0) / 1000;
-  const Qt = qMul(qAxis(0, 1, 0, tilt.y), qAxis(1, 0, 0, tilt.x));
+  // A scene that answers the click gets its moment with the grid still in place
+  if (exitAct() < exitCast()) { updateSteady(frameDt); return; }
+  const te = exitAct() - exitCast(), T = tiles[exitTile];
+  const k = Math.min(1, te / DIVE), e = k * k * (1.9 - .9 * k), stay = !exitUrl, hold = stay ? smooth01((te - DIVE + .12) / .3) : 0, near = stay ? T.s * D / Math.min(W, H) / (1.08 + .05 * clamp01((te - DIVE) / LOOK)) : T.s * D / Math.max(W, H) * .92, d = D * Math.pow(near / D, e), aim = smooth01(k * 1.35);
+  tilt.x *= .9; tilt.y *= .9;
+  setCam(0, 0, d / D, T.cx * aim, T.cy * aim, 0);
+  const Qt = qMul(qAxis(0, 1, 0, tilt.y), qAxis(1, 0, 0, tilt.x)), open = Math.max(0, te - .16), part = open * open;
   for (let i = 0; i < N; i++) {
     const s = shards[i];
     if (s.tile === exitTile) {
-      const T = tiles[s.tile], ex = s.dx - T.cx, ey = s.dy - T.cy, el = Math.hypot(ex, ey) || 1;
-      writeState(i, s.dx + (ex / el * 260 + ex * 1.2) * te, s.dy + (ey / el * 260 + ey * 1.2) * te - 200 * te * te, 30 + 1300 * te + 1500 * te * te,
-        1, qAxis(s.ax, s.ay, s.az, s.w * te * 1.4), 1, 0, 2.2 * Math.exp(-te / .25) + .4, 0);
+      // Each piece leaves the frame ahead of the lens: outward, and a little toward us
+      const ex = s.dx - T.cx, ey = s.dy - T.cy, el = Math.hypot(ex, ey) || 1, go = part * T.s * 3.4;
+      writeState(i, s.dx + ex / el * go, s.dy + ey / el * go, 6 + part * d * .9, 1, qAxis(s.ax, s.ay, s.az, s.w * part * 1.5), 1, 0, 1.5 * Math.exp(-te / .3) + .5, 0);
     } else {
-      const v = qRot(Qt, [s.dx - gridC.x, s.dy - gridC.y, -420 * te * te]);
-      writeState(i, gridC.x + v[0], gridC.y + v[1], v[2], 1, Qt, 1, 0, .5, clamp01(te * 1.8));
+      const v = qRot(Qt, [s.dx - gridC.x, s.dy - gridC.y, -90 * te * te]);
+      writeState(i, gridC.x + v[0], gridC.y + v[1], v[2], 1, Qt, 1, 0, .5, clamp01(te * 1.5));
     }
   }
   stateTex.needsUpdate = true;
+  roomMesh.visible = true; roomMesh.position.set(T.cx, T.cy, -1); roomMesh.scale.set(T.s * (stay ? 9 : 1), T.s * (stay ? 9 : 1), 1);
+  roomMat.uniforms.uWide.value = stay ? 9 : 1; roomMat.uniforms.uDark.value = stay ? smooth01((k - .25) / .6) : 1; if (stay) roomMat.uniforms.uFlood.value.set(SITES[exitTile][2]);
+  roomMat.uniforms.uCell.value.set(exitTile % 3, 2 - (exitTile / 3 | 0)); roomMat.uniforms.uK.value = k * (1 - hold);
+  shardMat.uniforms.uSeams.value = 1;
   ignite = 1 + .6 * smooth01(te / .3);
-  if (te > .36) fade.style.opacity = '1';
-  if (te > .62 && !exitGone) { exitGone = true; location.href = exitUrl; backAfterDownload(exitUrl); }
+  // Nowhere to go yet: look around for a moment, then the grid comes back
+  if (!exitUrl) { if (!struck && performAct() > .44 && te > DIVE) { struck = true; play('boom', .5); vibrate(40); fade.style.transition = 'none'; fade.style.background = '#ffc9cf'; fade.style.opacity = '.62'; setTimeout(() => { fade.style.transition = ''; fade.style.opacity = '0'; }, 50); } if (te > DIVE + LOOK - .22) { fade.style.background = SITES[exitTile][2]; fade.style.opacity = '1'; } if (te > DIVE + LOOK) { const i = exitTile; backToGrid(); setHover(i); } return; }
+  if (te > DIVE - .2) fade.style.opacity = '1';
+  if (te > DIVE && !exitGone) { exitGone = true; location.href = exitUrl; backAfterDownload(exitUrl); }
 }
+// While the next page loads: whose it is, on its own colour
+const going = $('#going');
+function showGoing(i) {
+  const [r, g, b] = (SITES[i][2].match(/^#(..)(..)(..)$/) || ['', '0', '0', '0']).slice(1).map(v => parseInt(v, 16));
+  going.textContent = SITES[i][0]; going.append(document.createElement('i')); going.className = r * .3 + g * .59 + b * .11 > 140 ? 'on dark' : 'on';
+}
+function backToGrid() { fade.style.opacity = '0'; going.className = ''; cap.style.opacity = ''; mode = 'steady'; steadyT = 0; roomMesh.visible = false; resetCam(); }
 // A tile that links straight to a download (a .zip) leaves the page where it is: bring the grid back once the download has started
 const isDownload = u => /\.(zip|dmg|pkg)([?#]|$)/i.test(u);
 function backAfterDownload(u) {
-  if (isDownload(u)) setTimeout(() => { if (mode === 'exit' || mode === 'leave') { fade.style.opacity = '0'; mode = 'steady'; } }, 1200);
+  if (isDownload(u)) setTimeout(() => { if (mode === 'exit' || mode === 'leave') { backToGrid(); const i = SITES.findIndex(s => s.includes(u)); if (i >= 0) { cap.innerHTML = TEXT.saved(SITES[i][0]); setTimeout(() => { if (mode === 'steady' && hover < 0) setCaption(-1); }, 6000); } } }, 1200);
 }
 
 function enterSteady(fromIntro) {
+  stayAwake(false); idler.clear(); keep?.hide(); grip.down = grip.k = 0; if (snd) snd.grip(0);
+  film.show(false);
   if (fromIntro) try { localStorage.setItem(SEEN, '1'); } catch (e) {}
-  buildSteady(fromIntro);
-  mode = 'steady'; ignite = 1; castOn = liqOn = sparkOn = holding = wait3 = false;
+  buildSteady(fromIntro); yesT = fromIntro && !REDUCE ? 0 : -1;
+  mode = 'steady'; steadyT = 0; ignite = 1; castOn = liqOn = sparkOn = holding = wait3 = false;
   cancel(reTimer); hideSay(); disposePane(); stopTyping();
   // Ended by itself: the burst's chord tail rings on over the grid. Skipped: everything stops now, notes already scheduled included
   if (fromIntro) { if (snd) snd.stop(); } else hush();
@@ -2255,11 +2703,30 @@ function enterSteady(fromIntro) {
   termCanvas.classList.add('gone'); uiShown(true);
   setCaption(-1); say(TEXT.ui.live.grid);
 }
+// Two minutes with nothing to touch: phones would dim and lock half way. The screen is kept awake while the film runs, and only then
+let awake = null, awakeN = 0;
+async function stayAwake(on) {
+  const id = ++awakeN; try { if (!on) { const a = awake; awake = null; await a?.release(); return; }
+    if (awake || document.hidden) return; const a = await navigator.wakeLock?.request('screen'); if (!a) return;
+    if (id !== awakeN) { a.release(); return; } awake = a; a.addEventListener('release', () => { if (awake === a) awake = null; }); } catch (e) { /* low battery, or not allowed */ }
+}
+// A phone short of memory can take the picture away at any moment (the GL context is lost) and leave a black page. The nine links show at once as plain
+// buttons; when it gives the context back the page starts afresh on the grid. Taken twice, it stays with the buttons
+const LOST = 'bts-lost';
+const cameBack = () => { try { return !!sessionStorage.getItem(LOST); } catch (e) { return false; } };
+function watchContext(canvas) {
+  let n = 9; try { n = +sessionStorage.getItem(LOST) || 0; } catch (e) { /* no reload then */ }
+  canvas.addEventListener('webglcontextlost', e => {
+    e.preventDefault(); document.documentElement.classList.add('nogl'); uiShown(true); stayAwake(false); if (ac) ac.suspend().catch(() => {}); for (const b of [skipBtn, sndBtn]) b.hidden = true; keep?.hide(); hideSay();
+  });
+  canvas.addEventListener('webglcontextrestored', () => { if (n > 1) return; try { sessionStorage.setItem(LOST, n + 1); } catch (e) { return; } location.reload(); });
+}
 // Visitors who watched the whole intro once land on the grid next time (the knock-again button replays it)
 const SEEN = 'bts-seen';
 const seenBefore = () => { try { return localStorage.getItem(SEEN) === '1'; } catch (e) { return false; } };
 // Skip works from the moment the terminal shows (and during a replay): straight to the grid, typing stopped
 function skipIntro() {
+  if(mode==='film') { film.close(false,true); return; }
   if (probing) { probeSkip = true; return; }
   if (mode === 'intro') enterSteady(false);
   else if (mode === 'start') {
@@ -2283,7 +2750,9 @@ function crack(sx, sy) {
   if (mode !== 'start' || !renderer) return;
   if (probing) { probeTap = probeTap || [sx, sy]; return; }
   stopTyping();
+  film.show(false);
   term.impact=performance.now();
+  if (freezeAt>=0) {term.born=-3300; term.hit=1;}
   // Sound and buzz first, so the knock answers at once; the fracture and planning follow
   play('crack', .9); vibrate(30);
   setScale(probeTier().s);
@@ -2298,11 +2767,13 @@ function crack(sx, sy) {
   termTex.colorSpace = THREE.SRGBColorSpace; termTex.generateMipmaps = false; termTex.minFilter = THREE.LinearFilter;
   shardMat.uniforms.uTerm.value = termTex;
   knockP = knock1 = [sx - W / 2, H / 2 - sy];
+  if (!frozen) mark(sx / W, sy / H);
   introSeed = qs.has('seed') ? +qs.get('seed') : (Math.random() * 1e9) | 0;
   buildIntro(knockP);
   dustMat.uniforms.uImpact.value.set(knockP[0], knockP[1]);
+  again = seenBefore(); idler.clear(); if (!frozen) stayAwake(true);
   mode = 'intro'; tIntro = 0; simT = 0; introSpeed = 1; ignite = 0; cueI = 0; castOn = false; holding = !frozen;
-  knock3 = null; wait3 = !frozen; sayAt = -1; hideSay(); disposePane();
+  knock3 = null; wait3 = !frozen; sayAt = -1; hideSay(); disposePane(); planSeep();
   sndBtn.classList.remove('lead'); sndLabel();
   skipBtn.hidden = false; langBtn.hidden = true; term.sndMsg = false;
   say(TEXT.ui.live.intro);
@@ -2312,10 +2783,29 @@ function crack(sx, sy) {
     introSpeed = 0;
   } else { updateIntro(true); typeRE(); }
   renderFrame();
-  termCanvas.classList.add('gone');
+  // The terminal stays up until the scene's own first picture is really on the glass (it can arrive a frame or two late), so nothing black shows between them
+  const gone = () => { termCanvas.style.pointerEvents = ''; if (mode !== 'start') termCanvas.classList.add('gone'); };
+  termCanvas.style.pointerEvents = 'none'; if (frozen) gone(); else requestAnimationFrame(() => requestAnimationFrame(gone));
 }
 // First knock: screen cracks and holds while the first guide appends a line; auto-shatters after a delay if no second knock
+// Six places along the longest cracks where the sea finds its way through
+let seepT0 = 0;
+function planSeep(since = time) {
+  seepT0 = since; const C = crackInfo, out = []; if (!C) return;
+  // [which crack, how far along it in units of the shorter side]
+  const S = Math.min(W, H); [[0, .17], [1, .30], [2, .13], [1, .12], [3, .22], [4, .20], [0, .34], [5, .26], [6, .16], [2, .28]].forEach(([n, far]) => {
+    const rest = [...C.spk.keys()].filter(k => !C.main.includes(k)), k = n < 3 ? C.main[n] : rest[((n - 3) * 3 + 1) % rest.length], pl = C.spk[k];
+    for (let j = 0; j < pl.length - 1; j++) {
+      const a = pl[j], b = pl[j + 1], ra = Math.hypot(a[0] - C.P[0], a[1] - C.P[1]), rb = Math.hypot(b[0] - C.P[0], b[1] - C.P[1]); if (rb < far * S || ra > far * S) continue;
+      const u = (far * S - ra) / Math.max(1, rb - ra), x = a[0] + (b[0] - a[0]) * u, y = a[1] + (b[1] - a[1]) * u;
+      if (out.length < 6 && Math.abs(x) < W / 2 - 20 && y > -H / 2 + 70 && y < H / 2 - 40 && !out.some(o => Math.abs(o[0] - x) < 26)) out.push([x, y]);
+      break;
+    }
+  });
+  comp.uniforms.uSeep.value.forEach((v, i) => { const o = out[i]; o ? v.set((o[0] + W / 2) / H, o[1] / H + .5, .22 + .24 * i, Math.abs(Math.sin(i * 7.7 + 1.3))) : v.set(0, 0, 1e9, 0); });
+}
 function typeRE() {
+  [820, 1500, 2050, 2900, 3500].forEach((ms, i) => later(() => { if (holding) play('drip', .16 + .05 * (i % 3)); }, ms));
   let i = 0;
   const step = () => {
     if (!holding) return;
@@ -2327,7 +2817,7 @@ function typeRE() {
 function release(P) {
   if (!holding) return;
   holding = false; cancel(reTimer);
-  if (term.hit) { term.hit=0; drawTerm(); termTex.needsUpdate=true; }
+  if (term.hit<1) { term.hit=1; drawTerm(); termTex.needsUpdate=true; }
   // Sound and buzz first, then the planning
   play('crack', 1); vibrate(40);
   knockP = P;
@@ -2341,7 +2831,7 @@ function typeSay() {
   const line = sndOn ? TEXT.say : TEXT.silent;
   let i = 0;
   // The whole line is laid out from the start (the untyped rest invisible), so typing never slides the line sideways or rewraps it
-  sayEl.innerHTML = '<b>●</b><span></span><i></i><u></u>'; sayEl.classList.add('on');
+  sayEl.innerHTML = '<b>●</b><span></span><i></i><u></u>'; sayEl.classList.remove('soft'); sayEl.classList.add('on');
   const sp = sayEl.querySelector('span'), rest = sayEl.querySelector('u');
   rest.textContent = line;
   const step = () => {
@@ -2352,15 +2842,29 @@ function typeSay() {
   };
   sayTimer = later(step, 260);
 }
+// Two things to find out, each said once a playing and only to someone who has not found it yet: in the dark water, that the glass answers;
+// as the birds burst out of the sea, that time can be held
+const HINTS = [[1, 12.1, 14, 15.6], [2, 36.6, 38.5, 40.4]]; HINTS.push(MAIL ? [3, 16.9, 18.4, 20.4] : [4, 22.7, 23.4, 24.9]);
+let nudge = 0; const hinted = new Set();
+function nudgeAt(sec) {
+  for (const [id, a, b, off] of HINTS) if (!hinted.has(id) && sec > a && sec < b) { hinted.add(id); nudge = id; sayEl.textContent = id === 3 ? TEXT.mail.hint : id === 4 ? TEXT.nudge[2] : TEXT.nudge[id - 1]; sayEl.classList.add('soft', 'on'); }
+  if (nudge) { const [, a, , off] = HINTS.find(h => h[0] === nudge); if (sec > off || sec < a) hint(nudge); }
+}
+// Found out: no need to say it, or to go on saying it
+function hint(id) { hinted.add(id); if (nudge === id) { nudge = 0; sayEl.classList.remove('on'); } }
 function hideSay() { cancel(sayTimer); sayEl.classList.remove('on'); }
 // Default knock target is the remaining speck of ✻ (for auto-crack or Enter key)
-function speckP() { v3.copy(rimPoint()).project(camera); return [v3.x * W / 2, v3.y * H / 2]; }
+function speckP() { if (elapsed(tIntro) > INSIDE.FILL) return inside.scar().slice(); v3.copy(rimPoint()).project(camera); return [v3.x * W / 2, v3.y * H / 2]; }
+// Any other moment of the film: the glass rings, a small star of cracks shows and heals, and what is behind it jumps
+function pokeGlass(x, y, own) {
+  if (REDUCE || knock3 || tIntro < .9 || !seaOn) return;
+  hint(1); if (elapsed(tIntro) > 21.3) hint(4);
+  poke(x / W * 2 - 1, 1 - y / H * 2, W / H); if (!own) { play('crack', .28); vibrate(10); } if (snd && sndOn) { const s = elapsed(tIntro); snd.poke(x / W * 2 - 1, 1 - y / H, s); if (s > 79.8 && s < 82.6) snd.answer(2, .42); }
+}
 function knockThird(P, live = true) {
   if (mode !== 'intro' || knock3 || holding || tIntro < SPU.FREEZE) return;
-  // A tap far from ✻ (say, on the line of text at the bottom) still cracks the glass, but from a point pulled in toward ✻ so the cracks and the burst stay together
-  const S = speckP(), R = .3 * Math.min(W, H);
-  if (P) { const d = Math.hypot(P[0] - S[0], P[1] - S[1]); if (d > R) P = [S[0] + (P[0] - S[0]) * R / d, S[1] + (P[1] - S[1]) * R / d]; }
-  knock3 = P || S; wait3 = false;
+  // The finger lands on the other side of the same glass, so it breaks exactly where it was touched. Left alone, it gives at the old scar
+  knock3 = P || speckP(); wait3 = false;
   // Time froze at FREEZE but the glass only starts to crack at WAIT: a knock that lands in between skips ahead (the frame is identical), so the crack answers at once
   if (live && tIntro < SPU.WAIT) { simT += simAt(SPU.WAIT) - simAt(tIntro); tIntro = SPU.WAIT; }
   hideSay();
@@ -2431,7 +2935,8 @@ void main(){
   vec3 reflection=texture2D(uPosters,peek).rgb;
   img+=sqrt(max(vec3(0.),reflection))*smoothstep(.01,.12,vB)*(.16+.61*sheen);
   float edge=mix(.19,1.,sheen)*(.9+.8*vFacet.y);
-  img+=texture2D(uImg,vec2(1.-vUv.x,vUv.y)+shift).rgb*k*(.065+sheen*.61);
+  // Each piece tips and takes a plain wash of the light in there, warm from the lamp or cool from the words (a flipped copy of the picture lay here: a second face, and a second set of letters the right way round)
+  img+=mix(vec3(.07,.13,.17),vec3(.34,.20,.10),smoothstep(-.6,.6,vFacet.x-vFacet.y*.5))*(.55+.45*vUv.y)*k*(.05+sheen*.62);
   vec3 old=img+vec3(1.,.78,.43)*(line*1.33+glow*.19)*edge*(1.+2.1*smoothstep(0.,.12,vB));
   // The image leaves the glass as it pitches away from the lens.
   // The cut faces carry the backlight between two polished rims.
@@ -2459,9 +2964,10 @@ void main(){
   // Each pixel only knows its own shard edge, so a spoke's light would break where a ring meets it: corners on a spoke add a round cap
   float pr = smoothstep(.04, .3, uT);
   vec3 sl = max(slit(vK, vE, d, pr), max(slit(vVK.x, length(vP - vV.xy), d, pr), slit(vVK.y, length(vP - vV.zw), d, pr)));
-  vec3 nw = img * (1. + 1.83 * pr * exp(-d / 200.)) + sl*(.69+.42*edge)
-    + vec3(1., .78, .5) * pr * (.55 * exp(-d / 45.) + .25 * exp(-d / 150.));
-  gl_FragColor = vec4(mix(nw, old, smoothstep(0., .05, uB)), 1.);
+  vec3 press = sl*(.69+.42*edge) + vec3(1., .78, .5) * pr * (.55 * exp(-d / 45.) + .25 * exp(-d / 150.));
+  vec3 nw = img * (1. + 1.83 * pr * exp(-d / 200.)) + press;
+  // The light does not go out in the frame where the pieces let go: it hands over to the burst behind them
+  gl_FragColor = vec4(mix(nw, old + (press + img * 1.83 * pr * exp(-d / 200.)) * (1. - smoothstep(.02, .16, uB)), smoothstep(0., .05, uB)), 1.);
 }`;
 const v2b = new THREE.Vector2();
 function buildPane(P) {
@@ -2549,16 +3055,24 @@ function hush() {
   newFxBus();
 }
 function initAudio() {
+  // An iPhone with its side switch on silent would play none of this; it was turned on by hand, so it is meant to be heard, like a video
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* as before */ }
   ac = new (window.AudioContext || window.webkitAudioContext)();
   // Everything goes out through one gain, so muting silences beds, one-shots and notes already scheduled alike
-  outG = ac.createGain(); outG.connect(ac.destination);
+  outG = ac.createGain(); lastStage(outG);
   newFxBus();
   try {
     const mk = makeSfx(ac);
     buf.crack = mk.crack();
-    ['shatter', 'ignite', 'boom'].forEach((k, i) => setTimeout(() => { try { buf[k] = mk[k](); } catch (e) { /* that one-shot stays silent */ } }, 30 * (i + 1)));
+    ['drip', 'shatter', 'ignite', 'boom'].forEach((k, i) => setTimeout(() => { try { buf[k] = mk[k](); } catch (e) { /* that one-shot stays silent */ } }, 30 * (i + 1)));
   } catch (e) { /* one-shots stay silent */ }
   snd = createSound(ac, outG, paceDur);
+  [0, 1, 2].forEach(b => setTimeout(() => { try { snd.warm(b); } catch (e) { /* rendered when first played */ } }, 120 + 40 * b));
+}
+// The burst stacks a boom, glass and a chord on one instant: a limiter keeps the sum from clipping
+function lastStage(g) {
+  const l = ac.createDynamicsCompressor(); l.threshold.value = -5; l.knee.value = 4; l.ratio.value = 20; l.attack.value = .001; l.release.value = .12;
+  g.connect(l).connect(ac.destination);
 }
 const sndLabel = () => {
   const t = TEXT.sound;
@@ -2569,7 +3083,7 @@ function play(n, gain) {
   const s = ac.createBufferSource(), g = ac.createGain();
   s.buffer = buf[n]; g.gain.value = gain; s.connect(g).connect(fxBus); s.start();
 }
-const NOTES = [659, 784, 880, 1047, 1175, 1319, 1568, 1760, 2093];
+const NOTES = [587, 740, 880, 988, 1175, 1319, 1480, 1760, 2349];   // D major, five notes: home
 function tileDone(i, k = 0) {
   if (!k) vibrate(8);
   if (!sndOn || !ac) return;
@@ -2581,7 +3095,7 @@ function tileDone(i, k = 0) {
     o.frequency.value = NOTES[i] * m; og.gain.value = v; o.connect(og).connect(g); o.start(t0); o.stop(t0 + 1.2);
   });
 }
-const vibrate = ms => { if (navigator.vibrate && navigator.userActivation && navigator.userActivation.hasBeenActive) navigator.vibrate(ms); };
+const vibrate = ms => { deaf(ms + 140, 'shake'); if (navigator.vibrate && navigator.userActivation && navigator.userActivation.hasBeenActive) navigator.vibrate(ms); };
 sndBtn.addEventListener('click', async () => {
   if (!ac) initAudio();
   sndOn = !sndOn;
@@ -2603,13 +3117,14 @@ sndBtn.addEventListener('click', async () => {
 // A hidden page holds still: the audio clock and the story timers pause (frames stop by themselves), and the frame clock restarts on return
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { pauseTimers(); if (ac && sndOn) { clearTimeout(sufT); ac.suspend().catch(() => {}); } }
-  else { resumeTimers(); last = performance.now(); if (ac && sndOn) ac.resume().catch(() => {}); }
+  else { if (mode === 'intro') stayAwake(true); resumeTimers(); last = performance.now(); if (ac && sndOn) ac.resume().catch(() => {}); }
 });
 
 // ———————————————— Interaction ————————————————
 function setCaption(i) {
   if (i < 0) {
     cap.innerHTML = TEXT.pick[HOVER ? 0 : 1];
+    if (MAIL) { const m = document.createElement('small'); m.textContent = TEXT.mail.after; cap.replaceChildren(TEXT.mail.got(MAIL), m); }   // whoever skipped the film still gets their line
     return;
   }
   const [n, d] = SITES[i];
@@ -2617,20 +3132,110 @@ function setCaption(i) {
 }
 function setHover(i) { hover = i; if (mode === 'steady') setCaption(i); }
 function startExit(i, url) {
-  mode = 'exit'; exitTile = i; exitUrl = url; exitT0 = performance.now(); exitGone = false; hover = -1;
-  fade.style.background = SITES[i][2];
-  play('shatter', .45); vibrate(18);
+  mode = 'exit'; cap.style.opacity = '0'; exitTile = i; exitUrl = url; exitT0 = performance.now(); exitGone = struck = false; hover = -1;
+  fade.style.background = SITES[i][2]; if (url) showGoing(i);
+  const wait = 1000 * exitCast(); setTimeout(() => { play('shatter', .45); vibrate(18); }, wait); if (wait) play('ignite', .5);
 }
 function activate(i) {
   if (mode !== 'steady') return;
+  const url = links[i].href;
+  if (REDUCE && !url) { setHover(i); return; }
   // Reduced motion: no tile bursting toward the lens, just a short fade in the tile's colour, then go
   if (REDUCE) {
     mode = 'leave'; hover = -1;
-    fade.style.background = SITES[i][2]; fade.style.opacity = '1';
+    fade.style.background = SITES[i][2]; fade.style.opacity = '1'; if (links[i].href) showGoing(i);
     setTimeout(() => { location.href = links[i].href; backAfterDownload(links[i].href); }, 240);
     return;
   }
-  startExit(i, links[i].href);
+  startExit(i, url);
+}
+
+// Knock on the bare glass between the tiles: one of them comes to where you knocked, on their side of it, and knocks back. The fourth time, all three
+let heyT = -1, heys = 0, heyEnd = 4;
+// Left alone, one of them gets curious: comes up to an empty stretch of glass and knocks on yours. Three or four times at most, further and further apart
+let cameT = -1e9, stillT = 0, cames = 0;
+for (const k of ['pointermove', 'pointerdown', 'keydown']) addEventListener(k, () => { stillT = performance.now(); }, { passive: true, capture: true });
+function comeAndKnock(now) {
+  if (REDUCE || steadyT < 9 || heyT >= 0 || cames > 3 || document.hidden || now - Math.max(stillT, cameT) < 11000 + 14000 * cames) return;
+  const u = bgMat.uniforms, i = cames++ % 3, low = Math.max(...tiles.map(T => H / 2 - T.y0)), left = Math.min(...tiles.map(T => T.x0 + W / 2)), side = i % 2 ? .3 : .7;
+  const [x, y] = left > 150 ? [cames % 2 ? W - left / 2 : left / 2, H * (.45 + .12 * i)] : [W * side, Math.min(H - 64, (low + 96 + H) / 2)];
+  if (left <= 150 && H - low < 190) return;
+  setBeats(PAIR); heyEnd = 4; u.uHey.value.set(-9999, -9999, 0); heyT = cameT = now;
+  u.uBack.value.forEach((v, j) => v.set(x, y, j === i ? .45 : 0));
+  if (snd && sndOn) snd.answer(i, .45);
+}
+// A second window of this page (nextdoor.js). What is knocked there runs in from that side; the three come to the edge nearest to it and knock back through the wall
+let door = null;
+function throughTheWall(x, y, beats, reply) {
+  if (REDUCE || steadyT < 1) return;
+  const u = bgMat.uniforms, now = performance.now(), ex = Math.min(W - 46, Math.max(46, x)), ey = Math.min(H - 60, Math.max(60, y)), way = Math.min(1.6, Math.hypot(x - W / 2, y - H / 2) / 560);
+  u.uFar.value = 1; u.uHey.value.set(x, y, 0); heyT = cameT = now; heyEnd = 4; u.uBack.value.forEach(v => { v.z = 0; });
+  setTimeout(() => { if (mode === 'steady') { play('crack', .22); vibrate(8); } }, way * 600);
+  if (reply) return;
+  // They stand in a row along the wall, clear of the tiles
+  const side = Math.abs(x - W / 2) / W > Math.abs(y - H / 2) / H, wait = way + .55; setBeats(beats); heyEnd = wait + beats.at(-1) + 2.6;
+  u.uBack.value.forEach((v, i) => side ? v.set(ex, Math.min(H - 60, Math.max(60, H * (.32 + .18 * i))), wait + .05 * i) : v.set(W * (.3 + .2 * i), ey, wait + .05 * i));
+  setTimeout(() => { if (mode === 'steady') { if (snd && sndOn) snd.echo(3, 0, beats); door?.knock(ex, ey, beats, true); } }, wait * 1000);
+}
+function openDoor() {
+  door = nextDoor({ alive: () => mode === 'steady' && !document.hidden && !REDUCE, tiles: () => tiles.map(T => [T.x0 + W / 2, H / 2 - T.y0 - T.s, T.s]), onKnock: throughTheWall, onType: s => crowd?.type(s),
+    onMeet: () => { if (steadyT < 3) return false; if (hover < 0) { cap.innerHTML = TEXT.nextdoor; setTimeout(() => { if (mode === 'steady' && hover < 0) setCaption(-1); }, 7000); } return true; } });
+}
+// On a day like that everybody behind there is typing the same thing: letter by letter, held a while, wiped
+const GREET = greeting(); let greeted = 0;
+function wellWish() {
+  if (!GREET || greeted < 0 || REDUCE) return;
+  const L = [...GREET], t = steadyT - 5.4 - (BEATS ? 5 : 0); if (t < 0) return;
+  if (document.documentElement.classList.contains('writing')) { greeted = -1; return; }
+  const n = t > 9 ? -1 : Math.min(L.length, 1 + Math.floor(t / .24)); if (n === greeted) return;
+  greeted = n; crowd?.type(n < 0 ? null : L.slice(0, n).join(''));
+}
+// Whoever sent the line knocked as well: once everybody has settled, the three knock it on your glass just as it was knocked
+let brought = !BEATS;
+function bringKnock(now) {
+  if (brought || REDUCE || steadyT < 5.2 || heyT >= 0 || document.hidden) return;
+  brought = true; const u = bgMat.uniforms, tall = H > W, y = Math.min(H - 60, Math.max(...tiles.map(T => H / 2 - T.y0)) + 130), wait = .3;
+  setBeats(BEATS); heyEnd = wait + BEATS.at(-1) + 2.6; u.uHey.value.set(-9999, -9999, 0); heyT = cameT = now;
+  u.uBack.value.forEach((v, i) => tall ? v.set(W * (.2 + .3 * i), y, wait) : v.set(Math.max(60, W * .08), H * (.43 + .21 * i), wait));
+  if (hover < 0) { const m = cap.querySelector('small'); if (m) m.textContent = TEXT.mail.knocked; }
+  BEATS.forEach(b => setTimeout(() => { if (mode === 'steady') vibrate(14); }, (wait + b) * 1000));
+  if (snd && sndOn) snd.echo(3, wait, BEATS);
+}
+// Knock a rhythm and they knock the same rhythm back. The old one that asks for two more gets its two, from all three of them
+let taps = [], tapTimer = 0, told = false;
+const PAIR = [0, .36];
+function setBeats(list) { const u = bgMat.uniforms; u.uBeats.value = list.length; list.forEach((v, i) => { u.uBeat.value[i] = v; }); }
+let backTold = false;
+function knockOnGlass(x, y, own) {
+  if (REDUCE) return;
+  const now = performance.now(), u = bgMat.uniforms;
+  if (taps.length && now - taps[taps.length - 1] > 700 || taps.length > 7) taps = [];
+  taps.push(now); u.uFar.value = 0; u.uHey.value.set(x, y, 0); heyT = now; heyEnd = 4; u.uBack.value.forEach(v => { v.z = 0; });
+  if (!own) { play('crack', taps.length > 1 ? .34 : .5); vibrate(14); }
+  if (taps.length === 1 && snd && sndOn) snd.crowd(x / W * 2 - 1);
+  clearTimeout(tapTimer); tapTimer = setTimeout(() => {
+    if (mode === 'steady') { if (door?.near) { door.knock(x, y, taps.map(v => (v - taps[0]) / 1000)); heyEnd = 3; } else answerKnock(x, y); }   // with somebody next door the answer comes from there
+    taps = [];
+  }, 640);
+}
+function answerKnock(x, y) {
+  const u = bgMat.uniforms, beats = taps.map(v => (v - taps[0]) / 1000), n = beats.length, q = beats[n - 1] / 3;
+  // Answering one who knocked first brings all of them
+  const answered = performance.now() - cameT < 7000, asks = n === 5 && [1, 1.5, 2].every((v, i) => Math.abs(beats[i + 1] / q - v) < .24);
+  const who = answered || asks ? 3 : heys++ % (n > 1 ? 3 : 4), reply = asks ? [0, q] : n > 1 ? beats : PAIR, lead = asks ? Math.max(.34, 2 * q - .64) : n > 1 ? .42 : .36;
+  const wait = (performance.now() - heyT) / 1000 + lead, step = asks || n > 1 ? 0 : .16, bottom = Math.max(...tiles.map(T => H / 2 - T.y0)), tall = H > W;
+  const by = v => Math.min(H - 60, Math.max(60, v)), bx = v => Math.min(W - 50, Math.max(50, v));
+  // Across from the knock, clear of the tiles and of the words
+  const side = Math.abs(W - 2 * x) < 170 ? (x > W / 2 ? x - 120 : x + 120) : W - x;
+  setBeats(reply); heyEnd = wait + reply[reply.length - 1] + 2.6;
+  u.uBack.value.forEach((v, i) => {
+    if (who < 3) v.set(bx(side), by(y + (tall ? 0 : 16)), i === who ? wait : 0);
+    else if (tall) v.set(W * (.2 + .3 * i), by(y > H / 2 ? Math.max(y, bottom + 130) : y), wait + step * i);
+    else v.set(bx(W - x), H * (.43 + .21 * i), wait + step * i);
+  });
+  // Told once, after the first single knock has been answered
+  if (n === 1 && !told) { told = true; setTimeout(() => { if (mode === 'steady' && hover < 0) { cap.innerHTML = TEXT.rhythm; setTimeout(() => { if (mode === 'steady' && hover < 0) setCaption(-1); }, 6000); } }, 1500); }
+  if (snd && sndOn) { n > 1 ? snd.echo(who, lead, reply) : snd.answer(who, lead); setTimeout(() => deaf((reply.at(-1) + 3 * step + .5) * 1000, 'sound'), lead * 1000 - 60); }   // its own answer, out of the speakers, is no knock
 }
 
 if (renderer) {
@@ -2639,8 +3244,10 @@ if (renderer) {
     a.addEventListener('mouseleave', () => setHover(-1));
     a.addEventListener('focus', () => setHover(i));
     a.addEventListener('blur', () => setHover(-1));
+    a.addEventListener('keydown', e => { if (!a.href && (e.key === 'Enter' || e.key === ' ') && !e.repeat) { e.preventDefault(); e.stopPropagation(); activate(i); } });
     // Plain clicks play the exit; Cmd/Ctrl/Shift/Alt clicks (new tab, new window, download) are left to the browser
     a.addEventListener('click', e => {
+      if (document.documentElement.classList.contains('nogl')) return;   // plain links while there is no picture
       if (noClick) { noClick = false; e.preventDefault(); return; }
       if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
       e.preventDefault(); activate(i);
@@ -2670,6 +3277,7 @@ if (renderer) {
   gridEl.addEventListener('contextmenu', e => { if (press) e.preventDefault(); });
   // A tap off the tiles puts the caption back to the hint
   addEventListener('pointerdown', e => { if (mode === 'steady' && e.pointerType !== 'mouse' && e.isPrimary && !e.target.closest('.grid a, button')) setHover(-1); });
+  addEventListener('pointerdown', e => { if (mode === 'steady' && steadyT > .6 && e.isPrimary && e.button === 0 && !e.target.closest('.grid a, button, a, #post')) knockOnGlass(e.clientX, e.clientY); });
   // Only the primary pointer's main button knocks: a second finger or a right click does nothing
   termCanvas.addEventListener('pointerdown', e => { if (e.isPrimary && e.button === 0) crack(e.clientX, e.clientY); });
   addEventListener('pointerdown', e => {
@@ -2681,25 +3289,45 @@ if (renderer) {
       return;
     }
     if (holding) release([e.clientX - W / 2, H / 2 - e.clientY]);
+    else if (tIntro < SPU.FREEZE) pokeGlass(e.clientX, e.clientY);
     else knockThird([e.clientX - W / 2, H / 2 - e.clientY]);
   });
   skipBtn.addEventListener('click', skipIntro);
+  for (const k of ['pointermove', 'pointerdown']) addEventListener(k, e => { you.x = e.clientX / W * 2 - 1; you.y = 1 - e.clientY / H * 2; you.on = true; you.mouse = e.pointerType === 'mouse'; }, { passive: true, capture: true });
   addEventListener('pointermove', e => {
     if (mode !== 'steady' || REDUCE) return;
     if (e.pointerType === 'mouse' || e.buttons) { tiltT.x = (e.clientY / H - .5) * .26; tiltT.y = (e.clientX / W - .5) * .34; }
   }, { passive: true });
+  addEventListener('pointermove', e => { if (mode === 'intro' && e.isPrimary && (e.pointerType === 'mouse' || e.buttons)) {
+    // A finger drags the view from wherever it came down; a mouse points at it
+    if (e.pointerType === 'mouse') { gaze.tx = e.clientX / W * 2 - 1; gaze.ty = 1 - e.clientY / H * 2; }
+    else { const m = Math.min(W, H) * .42; gaze.tx = Math.max(-1, Math.min(1, (e.clientX - grip.x) / m)); gaze.ty = Math.max(-1, Math.min(1, (grip.y - e.clientY) / m)); }
+  } }, { passive: true });
+  for (const k of ['pointerup', 'pointercancel']) addEventListener(k, e => { if (e.pointerType !== 'mouse') gaze.tx = gaze.ty = 0; });
   addEventListener('pointerup', e => { if (e.pointerType !== 'mouse') tiltT.x = tiltT.y = 0; });
-  document.documentElement.addEventListener('mouseleave', () => { tiltT.x = tiltT.y = 0; });
+  addEventListener('pointerdown', e => { if (mode === 'intro' && e.isPrimary && e.button === 0 && e.target !== termCanvas && !e.target.closest('button, a')) { grip.down = performance.now(); grip.x = e.clientX; grip.y = e.clientY; } }, { passive: true, capture: true });
+  for (const k of ['pointerup', 'pointercancel', 'blur']) addEventListener(k, unGrip, { capture: true });
+  addEventListener('keyup', e => { if (e.key === 'Enter' || e.key === " ") { unGrip(); if (!you.mouse) gaze.tx = gaze.ty = 0; } });
+  addEventListener('pointermove', e => { if (mode === 'start' && e.pointerType === 'mouse' && !REDUCE) wade(e.clientX, e.clientY, performance.now()); }, { passive: true });
+  addEventListener('contextmenu', e => { if (mode === 'intro' && grip.down) e.preventDefault(); });
+  // Turning the phone does the same as the mouse, unless a finger is on the glass
+  let touching = false; for (const [k, v] of [['pointerdown', true], ['pointerup', false], ['pointercancel', false]]) addEventListener(k, e => { touching = v; }, { passive: true, capture: true });
+  if (!REDUCE) lean((x, y) => { if (touching || you.mouse) return; if (mode === 'start') tipGlass(x, y); else if (mode === 'intro') { gaze.tx = x; gaze.ty = y; } else if (mode === 'steady') { tiltT.x = -y * .10; tiltT.y = x * .14; } });
+  document.documentElement.addEventListener('mouseleave', () => { tiltT.x = tiltT.y = gaze.tx = gaze.ty = 0; });
   addEventListener('keydown', e => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const go = (e.key === 'Enter' || e.key === ' ') && !e.target.closest('button, a');
     // A held key repeats: only the first press knocks
     if (go && e.repeat) { if (mode !== 'steady') e.preventDefault(); return; }
+    if (mode==='film') { if(e.key==='Escape') film.close(false); return; }
     if (mode === 'start') { if (e.key === 'Escape') { skipIntro(); return; } if (go) { e.preventDefault(); crack(term.cur[0], term.cur[1]); } return; }
     if (mode === 'intro') {
       if (e.key === 'Escape') skipIntro();
       else if (go && holding) { e.preventDefault(); release(knockP); }
       else if (go && tIntro >= SPU.FREEZE && !knock3) { e.preventDefault(); knockThird(null); }
+      else if (go && !castOn) { e.preventDefault(); pokeGlass(W * (.35 + .3 * Math.random()), H * (.35 + .25 * Math.random())); grip.down = performance.now(); grip.x = W * .3; grip.y = H / 2; }
+      // Held with the space bar, the arrows do the walking round
+      else if (grip.down && /^Arrow/.test(e.key)) { e.preventDefault(); if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') gaze.tx = e.key === 'ArrowLeft' ? -1 : 1; else gaze.ty = e.key === 'ArrowUp' ? 1 : -1; }
       return;
     }
     if (mode !== 'steady') return;
@@ -2712,22 +3340,63 @@ if (renderer) {
     if (mode !== 'steady') return;
     uiShown(false); hover = -1;
     mode = 'start';
+    film.show(true);
+    // The screen they broke last time has been mended with gold, and the three have something to say about it
+    if (recall() && !MAIL) { Q = TEXT.back.ask; R = TEXT.back.answer; RT = R.join(''); RE = TEXT.back.cracked; }
     Object.assign(term, { typed: Q.length, think: -1, rt: RT.length, re: 0, hit: 0, hint: true, cursor: true });
     sizeTerm(); drawTerm(); termCanvas.classList.remove('gone'); skipBtn.hidden = false; say(TEXT.ui.live.start);
     warmStart();
   });
-  addEventListener('pageshow', e => { if (e.persisted && (mode === 'exit' || mode === 'leave')) { fade.style.opacity = '0'; mode = 'steady'; } });
+  addEventListener('pageshow', e => { if (e.persisted && (mode === 'exit' || mode === 'leave')) backToGrid(); });
+  // The tab and the console are behind the screen too (backstage.js)
+  tabKnock(TEXT.tab, REDUCE, s => { if (mode === 'steady' && s > 6 && hover < 0) { cap.innerHTML = TEXT.tab.home; cameT = -1e9; stillT = 0; cames = 0; setTimeout(() => { if (mode === 'steady' && hover < 0) setCaption(-1); }, 5000); } });
+  // A knock with no place on the screen: from the console, on the back of the phone, on the desk. It lands on a bare stretch of glass. own: it made its own sound
+  const spot = () => { const left = Math.min(...tiles.map(T => T.x0 + W / 2)), low = Math.max(...tiles.map(T => H / 2 - T.y0)); return left > 150 ? [left / 2 + Math.random() * 20, H * (.4 + .2 * Math.random())] : [W * (.3 + .4 * Math.random()), Math.min(H - 64, (low + 96 + H) / 2)]; };
+  const blind = own => {
+    if (document.documentElement.classList.contains('writing')) return false;
+    if (mode === 'steady') { if (REDUCE || steadyT < .6) return false; const [x, y] = spot(); knockOnGlass(x, y, own); return true; }
+    if (mode === 'start' && !probing) { crack(term.cur[0], term.cur[1]); return true; }
+    if (mode !== 'intro' || castOn || knock3) return false;
+    if (tIntro >= SPU.FREEZE) knockThird(null); else pokeGlass(W * (.3 + .4 * Math.random()), H * (.3 + .4 * Math.random()), own);
+    return true; };
+  consoleKnock(TEXT.console, n => { const ok = blind(); if (ok) for (let i = 1; i < n; i++) setTimeout(blind, 270 * i); return ok; });
+  // The back of the phone. The first pane only breaks for two knocks close together: one jolt may be nothing but the phone being put down
+  let felt = 0; const tellFor = (html, ms) => { if (mode !== 'steady' || hover >= 0) return; cap.innerHTML = html; setTimeout(() => { if (mode === 'steady' && hover < 0) setCaption(-1); }, ms); };
+  const onBack = () => { const n = performance.now(), twice = n - felt < 650; felt = n; if (mode === 'start' && !twice) return; if (blind(true) && mode === 'steady' && !backTold) { backTold = true; tellFor(TEXT.thump.felt, 6000); } };
+  const desk = $('#desk'); let stop = null;
+  const phone = matchMedia('(pointer: coarse)').matches;
+  if (phone && !backAsks()) { if (feelBack(onBack)) setInterval(() => { if (mode === 'steady' && steadyT > 14 && !backTold && taps.length === 0 && heyT < 0) { backTold = true; tellFor(TEXT.thump.back, 7000); } }, 1500); }
+  else if (phone ? backAsks() : HOVER && canHear()) {
+    desk.hidden = false; desk.textContent = phone ? TEXT.thump.askBack : TEXT.thump.ask;
+    desk.addEventListener('click', async () => {
+      if (stop) { stop(); stop = null; desk.setAttribute('aria-pressed', 'false'); desk.textContent = TEXT.thump.ask; setCaption(-1); return; }
+      desk.disabled = true;
+      try {
+        if (phone) { if (await DeviceMotionEvent.requestPermission() !== 'granted') throw 0; feelBack(onBack); desk.hidden = true; tellFor(TEXT.thump.back, 7000); }
+        else { stop = await hearDesk(() => { if (mode !== 'intro' || !sndOn || tIntro >= SPU.FREEZE) blind(true); })   /* while the film is playing out loud it would only hear the film */; desk.setAttribute('aria-pressed', 'true'); desk.textContent = TEXT.thump.on; tellFor(TEXT.thump.desk, 8000); }
+      } catch (e) { tellFor(TEXT.thump.no, 5000); }
+      desk.disabled = false;
+    });
+    addEventListener('pagehide', () => { stop?.(); stop = null; desk.setAttribute('aria-pressed', 'false'); desk.textContent = phone ? TEXT.thump.askBack : TEXT.thump.ask; });
+  }
+  openDoor(); const post = createMail(s => { crowd?.type(s); door?.type(s); }, k => { play('crack', k > 1 ? .3 : .42); vibrate(14); }); post.closed = () => { if (innerHeight !== H || innerWidth !== W) dispatchEvent(new Event('resize')); };
   addEventListener('resize', () => {
+    if (post.open && innerWidth === W) return;   // only the keyboard coming up
+    if (mode === 'intro' && !rsz) holdPicture();
     W = innerWidth; H = innerHeight; D = camDist();
     camera.aspect = W / H; camera.updateProjectionMatrix();
     fitGL(); layout();
+    winT = -1;
     if (mode === 'start') { sizeTerm(); drawTerm(); }
     else if (mode === 'steady') { buildSteady(false); resetCam(); }
     else if (mode === 'intro') {
-      // Mid-intro the shards, the gold drops and the third-knock glass were all laid out for the old size: dip to black at once,
-      // and once the resizing settles lay the intro out again at the new size, at the same moment, then fade back in
-      if (!rsz) { rsz = { w: rW, h: rH }; fade.style.transition = 'none'; fade.style.background = 'var(--void)'; fade.style.opacity = '1'; }
-      cancel(rszT); rszT = later(() => { const o = rsz; rsz = null; if (mode === 'intro') replan(o.w, o.h); fade.style.transition = 'opacity .3s ease'; fade.style.opacity = '0'; later(() => { fade.style.transition = ''; }, 320); }, 180);
+      // Mid-intro everything was laid out for the old size. Keep the last picture up while the resizing settles, lay the
+      // intro out again at the new size, at the same moment, draw it once, and only then dissolve into it. Never black
+      if (!rsz) rsz = { w: rW, h: rH };
+      cancel(rszT); rszT = later(() => {
+        const o = rsz; rsz = null;
+        try { if (mode === 'intro') { replan(o.w, o.h); renderFrame(); } } finally { letGo(); }
+      }, 180);
     }
     rW = W; rH = H;
   });
@@ -2738,6 +3407,21 @@ if (renderer) {
 // Rotation or window resize mid-intro: same seed, knock points scaled to the new size, built again and stepped to the current moment
 // (positions are all closed-form in story time, as with ?freeze). Cues and sounds already played are not replayed
 let rW = W, rH = H, rsz = null, rszT = 0;
+// The last frame at the old size, kept over the canvas while the new layout is worked out (over a second on a slow device)
+const held = document.createElement('canvas'); held.id = 'held'; held.setAttribute('aria-hidden', 'true');
+let heldT = 0;
+function holdPicture() {
+  const g = renderer.domElement;
+  // Drawn again right here: the browser drops the drawing buffer once a frame has been shown
+  renderFrame();
+  held.width = g.width; held.height = g.height; held.getContext('2d').drawImage(g, 0, 0);
+  cancel(heldT); held.className = 'on';
+  if (!held.parentNode) g.after(held);
+}
+function letGo() {
+  held.className = '';
+  cancel(heldT); heldT = later(() => { held.remove(); held.width = held.height = 1; }, 500);
+}
 function replan(w0, h0) {
   const kx = W / w0, ky = H / h0, sc = p => p && [p[0] * kx, p[1] * ky];
   const t = tIntro, k3 = sc(knock3);
@@ -2747,7 +3431,7 @@ function replan(w0, h0) {
   termTex.colorSpace = THREE.SRGBColorSpace; termTex.generateMipmaps = false; termTex.minFilter = THREE.LinearFilter;
   shardMat.uniforms.uTerm.value = termTex;
   knock1 = sc(knock1); knockP = sc(knockP);
-  buildIntro(knock1);
+  buildIntro(knock1); planSeep(seepT0);
   if (!holding) aimBurst(knockP);
   dustMat.uniforms.uImpact.value.set(knockP[0], knockP[1]);
   disposePane(); castOn = false;
@@ -2774,7 +3458,8 @@ function warmStart() {
   const rt = composer.readBuffer, quad = m => new THREE.Mesh(sea.bg.geometry, m);
   const c = (o, t = rt, sc = scene) => () => { renderer.setRenderTarget(t); return renderer.compile(o, camera, sc); };
   paneWarm = paneMat(null, [0, 0]);   // kept: disposing it would drop the cached program the real pane reuses
-  warmQ = [c(flock), c(quad(comp.material)), ...sea.warm(camera, rt), ...sky.warm(camera), c(quad(rays.prep), rays.rtA), c(quad(rays.blur), rays.rtB),
+  const back = m => () => { renderer.setRenderTarget(rt); return renderer.compile(m, inside.camera, inside.scene); };
+  warmQ = [() => { inside.mirror(renderer, W, H); }, back(inside.scene), c(flock), c(bank), c(palm), c(ask), c(quad(comp.material)), ...sea.warm(camera, rt), ...sky.warm(camera), c(quad(rays.prep), rays.rtA), c(quad(rays.blur), rays.rtB),
     ...space.warm(renderer, camera, scene, rt), c(sparkPts), c(liqPts, fieldRT, liqScene), c(quad(paneWarm), null)];
 }
 // One step a frame: build the next piece, or, once its shaders have compiled (in the background where the browser can), fetch their uniforms so the first real draw finds them ready.
@@ -2790,13 +3475,80 @@ function warmTick(all) {
     } else return;
   } while (all);
 }
+// Behind the screen: from the moment the lens starts to fall toward the cursor until the glass breaks
+const zoomed = { on: false };
+let waitT0 = -1;
+const YOUK = .36;   // how strongly the cracked glass mirrors them
+function insideFrame() {
+  const e = mode === 'intro' && seaOn ? elapsed(tIntro) : 0, on = e > INSIDE.DIVE - .02;
+  insidePass.enabled = on;
+  // Laid out while the cursor hangs still, so the fall itself never waits for it
+  if (e > INSIDE.GATHER) inside.plan({ key: crackInfo, W, H, D, dpr: DPR, shards, crackEdge, first: knock1, second: knockP });
+  if (!on) { space.sparkMat.uniforms.uSz.value = 18; scenePass.enabled = true; insidePass.clear = false; if (zoomed.on) { camera.clearViewOffset(); zoomed.on = false; } return false; }
+  if (zoomed.on) camera.clearViewOffset();
+  camera.updateMatrixWorld();
+  v3.copy(rimPoint()).project(camera);
+  const c = [v3.x, v3.y];
+  // Time stands still for the third knock, but they do not
+  if (tIntro < SPU.FREEZE) waitT0 = -1; else if (waitT0 < 0) waitT0 = time;
+  const wait = window.holdAge ?? (waitT0 < 0 ? 0 : time - waitT0);
+  inside.frame({ t: tIntro, time, wait, from: c, tap: knock3 && tIntro >= SPU.WAIT ? knock3 : null, term: termTex, buffer: renderer.domElement.height });
+  // The hole falls away round the pane: the same view, cut down to a window about the cursor, so it stays sharp at any depth
+  const { zoom: z, at, cover } = inside.lay;
+  scenePass.enabled = !cover; insidePass.clear = cover;
+  // The petals stay points of light as they part round the lens, instead of swelling into beads
+  space.sparkMat.uniforms.uSz.value = 18 * (1 - .72 * smooth01((z - 1.5) / 7));
+  if (!cover) {
+    const w = W / z, h = H / z;
+    camera.setViewOffset(W, H, (c[0] * .5 + .5) * W - (at[0] * .5 + .5) * w, (.5 - c[1] * .5) * H - (.5 - at[1] * .5) * h, w, h);
+    zoomed.on = true;
+  } else zoomed.on = false;
+  return true;
+}
+// The nine windows move whenever the grid can be seen, and are painted once as the last knock lands (the glass mirrors them). Still for reduced motion
+let winT = -1;
+function windowsFrame() {
+  if (!(castOn || mode === 'steady' || mode === 'exit' || (pane && winT < 0)) || (REDUCE && winT >= 0)) return;
+  winT = time; wins.resize(tiles[0].s * RS); wins.frame(REDUCE ? 3.2 : time + 1.4, mode === 'exit' ? exitTile : hover, stirAt(), mode === 'exit' ? smooth01((exitAct() - exitCast()) / .34) : 0, mode === 'exit' ? performAct() : -1);
+}
+// The pointer stirs the liquid gold in its tile: position there, and how fast it moves
+const stir = { x: 0, y: 0, vx: 0, vy: 0, at: 0, v: new THREE.Vector4() };
+function stirAt() {
+  const T = tiles[POSTERS.indexOf('gold')], age = performance.now() - stir.at; if (!T || age > 250) return null;
+  return stir.v.set((stir.x - T.x0) / T.s, (stir.y - T.y0) / T.s, stir.vx / T.s * Math.exp(-age / 90), stir.vy / T.s * Math.exp(-age / 90));
+}
+addEventListener('pointermove', e => {
+  const n = performance.now(), x = e.clientX - W / 2, y = H / 2 - e.clientY, d = Math.max(8, n - stir.at) / 1000, k = n - stir.at > 120 ? 0 : 1, lim = v => Math.max(-1400, Math.min(1400, v));
+  Object.assign(stir, { vx: lim((x - stir.x) / d) * k, vy: lim((y - stir.y) / d) * k, x, y, at: n });
+}, { passive: true });
 function renderFrame() {
+  const within = insideFrame();
+  windowsFrame();
   const sOn = mode === 'intro' && seaOn;
+  // The other screens stay out there behind the nine
+  crowd.visible = mode === 'steady' && !sOn;
+  if (crowd.visible) {
+    const cu = crowd.material.uniforms, hey = bgMat.uniforms.uHey.value, key = W + 'x' + H; if (key !== crowdKey) { crowdKey = key; crowd.plan(W, H, D, true); }
+    cu.uAmt.value = 1; cu.uDim.value = .075 * smooth01((steadyT - .4) / 2.6); cu.uTime.value = REDUCE ? 2 : time; cu.uPx.value = H * RS / (2 * Math.tan(camera.fov * Math.PI / 360)); cu.uHoleAt.value.w = W / H;
+    if (hey.z > 0) cu.uWave.value.set(hey.x / W * 2 - 1, 1 - hey.y / H * 2, hey.z);
+    // The knock that opened the grid was yours, and it was the answer: it goes out through all of them once
+    else if (yesT >= 0 && steadyT < 4.6) { const t = steadyT - .6; if (t > 0) { if (yesT === 0) { yesT = 1; if (snd && sndOn) snd.crowd(0); } cu.uWave.value.set(0, 0, t * .85); } else cu.uWave.value.z = -1; }
+    else cu.uWave.value.z = -1;
+  }
   sea.on = sOn; voidBg.visible = dustPts.visible = !sOn;
+  bank.visible = sOn && tIntro > 6.51 && tIntro < 7.59;
+  palm.visible = sOn && tIntro > 7.3 && tIntro < 8.6;
+  shardMat.uniforms.uTouch.value.w = shardMat.uniforms.uPart.value.w = 0;
+  ask.visible = false; if (sOn) ask.pose(elapsed(tIntro), camera);
+  if (palm.visible) palm.pose(tIntro, sea.U.uPass.value, handFrame(W / H), RS <= 1);
   flock.visible = sOn && tIntro >= ST.FISH0 && tIntro < SPU.IGN1 + .2;
+  if (flock.visible) { camera.updateMatrixWorld(); flock.sort(stateArr, N, camera, H * RS / (2 * Math.tan(camera.fov * Math.PI / 360))); }
   shardMesh.visible = (sOn && tIntro < lastFold) || castOn || mode !== 'intro';
   sparkPts.visible = mode === 'intro' && sparkOn;
   shardMat.uniforms.uSeaOn.value = sOn ? 1 : 0;
+  halos.visible = shardMesh.visible && sOn && sea.U.uPass.value > 3 && sea.U.uPass.value < 15.6;
+  wakes.visible = sOn && sea.U.uPass.value > 10.2 && sea.U.uPass.value < 18.4;
+  if (halos.visible || wakes.visible) { shardMat.uniforms.uWin.value.set(W, H); shardMat.uniforms.uPx.value = H * RS / (2 * Math.tan(camera.fov * Math.PI / 360)); }
   if (mode === 'intro' && tIntro < 1) {
     const box = (u, L) => { if (L) u.set(L[0] / W, L[1] / W, 1 - L[2] / H, L[3] * .5 / H); else u.set(0, 0, 0, 0); };
     box(shardMat.uniforms.uTxtA.value, term.reL); box(shardMat.uniforms.uTxtB.value, term.hint ? term.hintL : null);
@@ -2804,6 +3556,10 @@ function renderFrame() {
   const castView=castOn && pane && pane.cap;
   shardMat.uniforms.uTerm.value=castView ? pane.tex : termTex;
   shardMat.uniforms.uCasting.value=!!castView;
+  { const k = mode === 'intro' ? smooth01((tIntro - .05) / .25) * (1 - smooth01((tIntro - .7) / .9)) : 0; shardMat.uniforms.uYouK.value = YOUK * k; if (k > 0) {
+      shardMat.uniforms.uYouT.value = inside.mirror(renderer, W, H);
+      // It moves when you do
+      const at = shardMat.uniforms.uYouAt.value; at.x += ((you.on ? -you.x * .030 : 0) - at.x) * .07; at.y += ((you.on ? -you.y * .016 : 0) - at.y) * .07; } }
   shardMat.uniforms.uCk.value.set(tIntro, mode === 'intro' ? 1 - smooth01((tIntro - .55) / .4) : 0);
   camera.updateMatrixWorld();
   const wake=sea.U.uWake.value;
@@ -2816,9 +3572,8 @@ function renderFrame() {
       wake.set(v3.x,d,v3.y,smooth01((d+.2)/.18)*(1-smooth01((d-.137)/.643)));
     }
   }
-  whale.frame(sOn?tIntro:0,camera,shards,stateArr);
   space.frame(camera, renderer, tIntro, sOn);
-  if (sOn && !space.opaque) { const sw = simT - (tIntro - fishW(tIntro)); sea.frame(camera, sw+.34*Math.max(0,elapsed(tIntro)-37), sw, H, RS); sky.frame(camera, tIntro); if (tIntro < SPU.IGN1 + .2 && camera.position.y < sea.U.uYs.value + 170) sea.refract(camera); } else { sea.U.uCloudOn.value = 0; sky.rain.visible = false; }
+  if (sOn && !space.opaque) { const sw = simT - (tIntro - fishW(tIntro)); sea.frame(camera, sw+.34*Math.max(0,elapsed(tIntro)-37), sw, H, RS, elapsed(tIntro)); sky.frame(camera, tIntro); if (tIntro < SPU.IGN1 + .2 && camera.position.y < sea.U.uYs.value + 170) sea.refract(camera); } else { sea.U.uCloudOn.value = 0; sky.rain.visible = false; }
   if (space.opaque) sea.on = false;
   camera.updateMatrixWorld();
   // Project ✻'s 3D position to screen space so the background star tracks and scales as the camera orbits
@@ -2830,6 +3585,8 @@ function renderFrame() {
   bu.uSky.value.set(-camYaw * D, camPitch * D);
   bu.uCast.value = castOn && mode==='intro' ? 1-smooth01((tIntro-T_BANG-.72)/.77) : 0;
   bu.uTime.value = time; bu.uIgnite.value = ignite;
+  door?.tick(frameDt); if (mode === 'steady') { wellWish(); bringKnock(performance.now()); comeAndKnock(performance.now()); }
+  if (heyT >= 0) { bu.uHey.value.z = (performance.now() - heyT) / 1000; if (bu.uHey.value.z > heyEnd || mode !== 'steady') { heyT = -1; bu.uHey.value.z = -1; } }
   bu.uPar.value.set(tilt.y * 70, -tilt.x * 70);
   shardMat.uniforms.uIgnite.value = Math.min(ignite, 1.3);
   dustMat.uniforms.uTime.value = time; dustMat.uniforms.uIgnite.value = ignite; dustMat.uniforms.uD.value = D;
@@ -2850,14 +3607,18 @@ function renderFrame() {
     v3b.set(STAR.CF[0] + spkO[3] * 500, STAR.CF[1] + ry + spkO[4] * 500, STAR.CF[2] + spkO[5] * 500).project(camera);
     comp.uniforms.uBeamA.value = Math.atan2(v3b.y - v3.y, (v3b.x - v3.x) * W / H);
   }
+  { const u = comp.uniforms.uIce.value, k = sOn ? smooth01((tIntro - SK.FORM0 - .5) / .5) * (1 - smooth01((tIntro - SK.END + .14) / .28)) : 0; u.x = rays.enabled ? k : 0;
+    if (k > 0) { u.y = Math.tan(22 * Math.PI / 180) / (2 * Math.tan(camera.fov * Math.PI / 360)); u.z = smooth01((tIntro - SK.FORM0 - .55) / .75); v3.copy(SUNA).setY(0).normalize().multiplyScalar(5e4).add(camera.position).project(camera); u.w = v3.y * .5 + .5; } }
   comp.uniforms.uBeamK.value = sOn ? smooth01((tIntro - SK.FORM0) / 1.1) : 0;
   if (comp.enabled) {
     const cu = comp.uniforms;
     const ending = mode==='intro' && tIntro>22.24 && tIntro<T_BANG;
-    cu.uKnuckle.value = ending ? elapsed(tIntro)-107.67 : -1;
+    cu.uKnuckle.value = within ? elapsed(tIntro)-INSIDE.KNOCK : -1;
     if (ending) {
       v3.copy(rimPoint()).project(camera);
-      cu.uReturn.value.set(.5+.5*v3.x,.5+.5*v3.y,Math.min(1,(elapsed(tIntro)-elapsed(22.24))/(107.67-elapsed(22.24))),knock3||freezeAt>=0||tIntro<SPU.WAIT||cursorOn()?1:0);
+      cu.uReturn.value.set(.5+.5*v3.x,.5+.5*v3.y,Math.min(1,(elapsed(tIntro)-elapsed(22.24))/(INSIDE.GATHER-elapsed(22.24))),knock3||freezeAt>=0||tIntro<SPU.WAIT||cursorOn()?1:0);
+      // Once the lens is falling, the cursor is the pane itself. The knock travels out from the scar of the first one
+      if (within) { const s=inside.scar(); cu.uReturn.value.set(.5+s[0]/W,.5+s[1]/H,0,0); }
     } else cu.uReturn.value.z=0;
     cu.uCapture.value = sOn ? smooth01((tIntro-.52)/.84)*(1-smooth01((tIntro-SPU.FREEZE+.45)/.45)) : 0;
     cu.uShutter.value = Math.floor(elapsed(tIntro)*48);
@@ -2868,7 +3629,10 @@ function renderFrame() {
     cu.uAmt.value = liqOn ? 1 : 0;
     cu.uStarUv.value.set(sx / W, 1 - sy / H);
     if (shockAtStar) cu.uShockC.value.set(sx / W, 1 - sy / H); else cu.uShockC.value.set(knockP[0] / W + .5, knockP[1] / H + .5);
-    cu.uShock.value.set(shockR, .05, shockA);
+    cu.uPit.value.set(mode === 'intro' && seaOn ? holeAt(tIntro) : 0, 1 - smooth01((tIntro - SPU.STOP + .44) / .36));
+    { const s = mode === 'intro' && seaOn ? elapsed(tIntro) : 0; cu.uDraw.value = s > 86 && s < 90 ? .34 * smooth01((s - 86.85) / .75) * (1 - smooth01((s - 87.75) / .95)) : 0; }
+    if (mode === 'intro' && tIntro < T_HOLD + .1) cu.uSeepT.value.set(Math.max(0, time - seepT0), 1 - smooth01((tIntro - T_HOLD) / .07)); else cu.uSeepT.value.x = -1;
+    cu.uShock.value.set(shockR, .05, shockA); cu.uPokeOn.value = pokeTick() && mode === 'intro' && tIntro < SPU.FREEZE ? 1 : 0;
     if (liqOn) { renderer.setRenderTarget(fieldRT); renderer.render(liqScene, camera); renderer.setRenderTarget(null); }
   }
   composer.render();
@@ -2905,27 +3669,29 @@ function stepDown() {
 let last = performance.now();
 function loop(now) {
   requestAnimationFrame(loop);
+  if(mode==='film') { last=now; return; }
   watchSpeed(now - last, now);
   const dt = Math.min((now - last) / 1000, .05); last = now; frameDt = dt;
   if (mode === 'start' || mode === 'intro') warmTick(false);
   if (mode === 'start') {
-    if (!document.hidden && now-term.now>100) drawTerm();
+    if (!document.hidden && now-term.now>32) drawTerm();
     return;
   }
   time += dt;
   if (mode === 'intro') {
-    if (holding && (term.hit || now-term.impact<410)) {
+    if (holding && term.hit<1) {
       const k=Math.max(0,(now-term.impact)/410);
-      term.hit=k<1?k:0; drawTerm(); termTex.needsUpdate=true;
+      term.hit=Math.min(1,k); drawTerm(); termTex.needsUpdate=true;
     }
     if (introSpeed > 0) {
       const end = holding ? T_HOLD : wait3 ? SPU.WAIT : Infinity;
-      const next = Math.min(end, storyAt(elapsed(tIntro) + dt * introSpeed));
-      simT += (next-tIntro)*slowmo(next); tIntro=next; updateIntro(true);
+      const next = Math.min(end, storyAt(elapsed(tIntro) + dt * introSpeed * gripTick(now, dt)));
+      simT += (next-tIntro)*slowmo(next); tIntro=next; updateIntro(true); nudgeAt(elapsed(tIntro));
     }
   } else if (mode === 'steady') updateSteady(dt);
   else if (mode === 'exit') updateExit();
   renderFrame();
+  if (grip.print) { grip.print = false; if (mode === 'intro') (keep ||= createKeep(renderer.domElement, TEXT.keep, TEXT.ui.brand)).take(); }
 }
 
 // Debug: with ?freeze, call __seek(sec) in console to jump to any timestamp (only steps forward past the burst)
@@ -2938,15 +3704,14 @@ if (renderer && freezeAt >= 0) {
 // The prompt shows on the very first paint: textures, shader builds and the speed probe come after it (frozen debug runs keep the old one-go order).
 // Returning visitors and reduced motion go straight to the grid and prepare nothing for the intro
 if (renderer) {
-  uiShown(false);
+  watchContext(renderer.domElement); uiShown(false);
   const debug = qs.has('fast') || qs.has('tier') || freezeAt >= 0;
-  const grid = REDUCE || qs.has('steady') || (!debug && seenBefore());
+  const grid = REDUCE || cameBack() || qs.has('steady') || (!debug && !MAIL && seenBefore());
   const toGrid = () => imgReady.then(() => enterSteady(false));
-  const toIntro = () => { sndBtn.classList.add('lead'); sndLabel(); skipBtn.hidden = false; startTyping(qs.has('fast')); say(TEXT.ui.live.start); warmStart(); };
+  const toIntro = () => { if (seenBefore()) recall(); film.show(true); sndBtn.classList.add('lead'); sndLabel(); skipBtn.hidden = false; startTyping(qs.has('fast')); say(TEXT.ui.live.start); warmStart(); };
   const boot = () => {
     probing = false;
     layout();
-    drawAtlas();
     renderFrame();
     if (grid) toGrid();
     else if (!probeTier().skip) { toIntro(); heldInput(); }

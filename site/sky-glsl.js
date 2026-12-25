@@ -3,7 +3,9 @@
 import { SEA_BASE } from './sea-glsl.js';
 
 export const CLOUD_BASE = `
+uniform sampler2D uMenT; uniform mat3 uMenB; uniform vec4 uMen; uniform vec2 uMenL; uniform vec2 uMenP[3];
 uniform vec4 uStorm;
+uniform vec2 uBurst;   // the baked storm: how much of it there is, and how far it has been torn open round the sun (0..1)
 uniform float uAfter;
 uniform sampler2D uNoiseRG; uniform float uCloudK; uniform float uCloudT; uniform vec2 uAsc; uniform float uIn;
 // Climbing at the light (12.56–13.1): uRush tints and sharpens the cloud interior, uSunIn grows the sun's glow and beams ahead,
@@ -28,6 +30,18 @@ float fbmL(vec3 p, float k){
   return k2 > .01 ? v + (n3(p * 16.7 + 5.3) - .5) * .10 * k2 : v;
 }
 float fbm4(vec3 p){ return fbmL(p, 1.); }
+// Billows for the parting cloud: every octave turned, so the lattice underneath never shows as squares; rounded lumps, not threads
+float puffs(vec2 p, float z){
+  const mat2 TURN = mat2(.737,.676,-.676,.737); float v = 0., a = .5, w = 0.;
+  for (int j=0;j<5;j++) { float n = n3(vec3(p, z+float(j)*5.3)); v += a*(j==0 ? n : 1.-abs(2.*n-1.)*.9); w += a; a *= .54; p = TURN*p*2.07+vec2(3.7,1.3)+.35*(n-.5); }
+  return v/w;
+}
+// A knock lands on the cloud sea (uHit: where on it, seconds since): it dents there, and a swell runs out over the tops
+uniform vec4 uHit;
+float hitAt(vec2 xz){
+  float d = length(xz - uHit.xy), a = uHit.z, x = (d - 500. - 1900. * a) / (560. + 330. * a);
+  return (exp(-x * x) * .15 - exp(-(x + 1.4) * (x + 1.4)) * .15 - exp(-d * d / 640000.) * .26 * exp(-a * 2.2)) * smoothstep(0., .2, a) * exp(-a * .6) * (1. - smoothstep(2.3, 3.1, a));
+}
 // Coverage: large cloud decks + medium undulation; guaranteed cloud along the camera's ascent column
 float covAt(vec2 xz){
   // Sample a 2D slice via 3D noise: raw 8-bit texture directly as height would cause stair-stepping
@@ -44,7 +58,8 @@ float covAt(vec2 xz){
   float deck=uCloudT*smoothstep(6.8,10.2,uStorm.x);
   c=mix(c,.705+.295*c,deck);
   c *= 1.-.34*uCloudT*(1.-smoothstep(1170.,2400.,cameraPosition.y-uYs-CBASE));
-  return c * mix(smoothstep(3200., 1600., dA), 1., max(uCloudT,uStorm.y));
+  c *= mix(smoothstep(3200., 1600., dA), 1., max(uCloudT,uStorm.y));
+  return uHit.z > 0. ? c + hitAt(xz) : c;
 }
 // Cloud top height above base
 float topAt(float c){ return 180. + 1500. * pow(c, 1.4); }
@@ -107,7 +122,8 @@ vec4 crestMist(vec3 rd, float dist){
   return vec4((1. - tr) * light, tr);
 }
 // Ambient sky: cloud underside receives warm sea bounce and horizon fill; grades up into blue-violet zenith light
-vec3 ambAt(float hk){ return mix(vec3(.075, .065, .1), vec3(.11, .12, .22), hk); }
+// Above it, the hollows are lit by the blue overhead alone
+vec3 ambAt(float hk){ return mix(mix(vec3(.075, .065, .1), vec3(.11, .12, .22), hk), mix(vec3(.018, .026, .062), vec3(.062, .082, .175), hk), uCloudT); }
 // Inside the cloud: light pours down from the top (grey low, warm white near the top). Puffs are lit from above and shade
 // what hangs below them; in the haze between puffs the light falls as vertical beams
 vec3 inLight(vec3 p, float top, float h, float W){
@@ -128,6 +144,27 @@ float cloudDen(vec3 p){
 
 // Half-res pass: raymarch from camera through the cloud slab to accumulate scattering
 export const CLOUD_FS = SEA_BASE + CLOUD_BASE + `
+// How much the three stand in the way at v (tangent plane of the view at the flash), and how much their eyes let through; soft 0..1 goes from a clean edge to a blurred one
+// A piece of the baked storm, in its own units; box: left, bottom, size; cell: its place in the sheet. soft > 0 fades its border, 0 carries the edge on
+uniform sampler2D uStormT, uStormC, uCeilT; uniform vec4 uPoke[3];
+vec4 cumulus(vec2 p, vec4 box, vec4 cell, float soft){
+  vec2 u = (p-box.xy)/box.zw, in_ = min(u,1.-u); float k = 1.;
+  if (soft > 0.) { if (min(in_.x,in_.y) <= 0.) return vec4(0.); k = smoothstep(0.,soft,in_.x)*smoothstep(0.,soft,in_.y); }
+  if (soft <= 0.) { vec2 o_ = max(abs(u-.5)-.47,0.); float w_ = smoothstep(0.,.10,max(o_.x,o_.y)); if (w_ > 0.) u += w_*vec2(.10,.17)*(vec2(n3(vec3(p*1.7,3.)),n3(vec3(p*1.7,8.)))-.5)*2.;   // bent out there, so the fold does not read as a mirror
+    vec2 m = 34./cell.zw, t = (u-m)/(1.-2.*m); u = m+(1.-2.*m)*(1.-abs(1.-mod(abs(t),2.))); }   // the bank folds back on itself past its border
+  vec2 px = clamp(vec2(cell.x+u.x*cell.z,cell.y+(1.-u.y)*cell.w),cell.xy+(soft>0. ? 2. : 34.),cell.xy+cell.zw-(soft>0. ? 2. : 34.)), at = vec2(px.x/3168.,1.-px.y/1100.);
+  vec3 c = texture2D(uStormT,at).rgb; return vec4(c*c*1.2,texture2D(uStormC,at).r)*k;
+}
+vec2 menAt(vec2 v, float soft){
+  vec2 k = vec2(0.);
+  for (int i=0;i<3;i++) {
+    vec2 u = (v-uMenP[i])/uMen.x/vec2(18.,13.)+.5;
+    if (min(min(u.x,u.y),min(1.-u.x,1.-u.y)) <= 0.) continue;
+    vec3 m = texture2D(uMenT,vec2((u.x+float(i))/3.,u.y)).rgb;
+    k = max(k,vec2(mix(m.r,m.g,min(soft,1.)),m.b));
+  }
+  return k;
+}
 uniform vec2 uCRes;
 float hg(float mu, float g){ float g2 = g * g; return (1. - g2) / pow(1. + g2 - 2. * g * mu, 1.5); }
 void main(){
@@ -143,6 +180,7 @@ void main(){
   else if (ro.y < floorY || ro.y > yt) hit = false;
   vec3 acc = vec3(0.);
   float T = 1.;
+  if (uBurst.x > .999 && uBurst.y <= 0.) hit = false;   // the baked storm covers the whole frame: nothing behind it to march through
   if (hit && t1 > t0) {
     float mu = dot(rd, uSunA);
     // Dual-lobe phase: forward-scattering silver lining toward the sun plus slight backscatter
@@ -157,7 +195,30 @@ void main(){
     vec3 tint = mix(vec3(.3, .24, .48), vec3(1.2, 1., .8), smoothstep(.3, .985, mu));
     float t = t0, outN = 0., lastOut = t0;
     bool inside = false;
-    vec3 haze = skyScatter(normalize(vec3(rd.x, max(rd.y, .015), rd.z)));
+    vec3 hzD = normalize(vec3(rd.x, max(rd.y, .015), rd.z)), haze = clearSky(hzD, skyScatter(hzD));
+    // Seen from below, near enough to matter: the baked ceiling of hanging pouches, raked by the low sun (ceiling.c)
+    vec3 ceil_ = vec3(0.); float ceilK = 0.;
+    if (ro.y < yb && rd.y > .02) {
+      float tb = (yb + 30. - ro.y) / rd.y;
+      if (tb < 11000.) {
+        vec2 az = normalize(uSunA.xz), w2 = (ro + rd * tb).xz - vec2(0., -1500.);
+        // The bake repeats mirrored; where it folds over, a straight dark band ran away from the lens. Bent like this the fold is one more crease in the cloud
+        w2 += 620. * (vec2(n3(vec3(w2 / 1900., 21.)), n3(vec3(w2.yx / 2100., 27.))) - .5) + 130. * (vec2(n3(vec3(w2 / 520., 33.)), n3(vec3(w2.yx / 560., 39.))) - .5);
+        vec2 u = vec2(dot(w2, vec2(-az.y, az.x)), dot(w2, az)) / 4500. + vec2(.76, .3);
+        u = 1. - abs(1. - 2. * fract(u * .5));
+        vec3 L = texture2D(uCeilT, u).rgb; L *= L;
+        // Close overhead the same relief again, three times finer, on the backs of the big pouches
+        float close_ = 1. - smoothstep(500., 2700., tb);
+        if (close_ > 0.) {
+          vec2 f = 1. - abs(1. - 2. * fract((mat2(.94, .34, -.34, .94) * vec2(dot(w2, vec2(-az.y, az.x)), dot(w2, az)) / 1350. + .17) * .5));
+          vec3 F = texture2D(uCeilT, f).rgb; F *= F;
+          L = mix(L, L * (.42 + 1.25 * F) + .10 * F, close_);
+        }
+        float toward = smoothstep(-.35, .95, mu);
+        ceil_ = vec3(1.42, .56, .23) * L.r * (.45 + .65 * L.r) * (.26 + .95 * toward) + vec3(.092, .078, .128) * L.g * (.25 + L.g) + vec3(.10, .035, .06) * L.b * L.b;
+        ceilK = .96 * (1. - smoothstep(5600., 11000., tb));
+      }
+    }
     for (int i = 0; i < 110; i++) {
       if (t >= t1 || T < .015) break;
       vec3 p = ro + rd * t;
@@ -191,6 +252,8 @@ void main(){
       float d = min((top - h + (bil - .5) * 900.) / soft, (h + dn) / 70.), den = clamp(d, 0., 1.) * smoothstep(.04, .22, c) * uCloudK;
       if (den < .002) { t += dtf; outN += 1.; if (outN > 8.) { inside = false; lastOut = t - dtf; } continue; }
       outN = 0.;
+      // ...and their skin is pebbled all the way down to a few metres
+      if (uCloudT > 0. && uIn < 1. && t < 5200. && den < 1.) den = clamp(den + uCloudT * (1. - uIn) * (1. - smoothstep(2200., 5200., t)) * 1.5 * (n3(p / 27. + 2.7 * bil) * .62 + n3(p / 12.3 + 5.1) * .38 - .56) * (1. - den), 0., 1.);
       float wk = wispK(d), W = wk > 0. || uIn > 0. ? wispW(p) : .5;
       den *= mix(1., wispDen(W), wk);
       float tk = uTear > 0. ? tearK(p, a0, R0 * (.45 + bil * 1.08)) : 0.;
@@ -238,8 +301,10 @@ void main(){
         // n = (-∇dn, -1) normalized, light = sun-side horizontal ×1.4 + down; only the slope toward the sun side is sampled
         float kd = pow(clamp((1. - 1.4 * gs) / (sqrt(1. + gs * gs) * 1.72) * .6 + .4, 0., 1.), 1.6);
         S += (vec3(.46, .26, .2) * kd + vec3(.05, .05, .085) * (1. - kd)) * (.45 + .55 * cs) * (bot - .15) * 1.18;
+        if (ceilK > 0.) S = mix(S, ceil_, ceilK * smoothstep(.15, .5, bot));
       }
       S += inLight(p, top, h, W);
+      if (uHit.z > 0.) { float kw = hitAt(p.xz); S = S * (1. + 2.4 * kw) + vec3(1., .56, .24) * smoothstep(.02, .12, kw) * .5 * hk * hk; }
       if (uRush > 0.) {
         // Dark violet away from the light, warm toward it; the sun's disc swells ahead with beams through the gaps,
         // and when the cloud tears, its ragged edge burns gold
@@ -247,22 +312,27 @@ void main(){
         S += vec3(1., .8, .56) * uSunIn * (2.2 * exp(-a0 * a0 / .009) + 1. * exp(-a0 / .3) * bm0) * (1. - .7 * W);
         if (uTear > 0.) S += vec3(1., .55, .2) * uTearE * .37 * exp(-pow(abs(a0 - R0) / (.025 + .21 * R0), 2.)) * step(R0 * .78, a0) * smoothstep(cameraPosition.y - 300., cameraPosition.y - 60., p.y);
       }
-      S = mix(S, haze, 1. - exp(-t / 18100.));
+      // Out in the open: thick gold where the sun gets through, and nothing in between
+      if (uCloudT > 0.) S = mix(S, S * mix(vec3(.62, .66, .84), vec3(1.42, 1.13, .80), smoothstep(.06, .62, Tl + .35 * Tm)), uCloudT * (1. - uIn));
+      S = mix(S, haze, 1. - exp(-t / mix(18100., 30000., uCloudT)));
       if (uStorm.y > 0.) {
         float under = 1.-smoothstep(0.,360.,h);
         vec3 cold = vec3(.037,.061,.096)*(.43+.74*relief+.41*occ);
         cold += (S*vec3(.23,.29,.36)+.025)*under;
         S = mix(S,cold,uStorm.y);
       }
-      float a = 1. - exp(-den * dtf * .011);
+      // Up on the open deck the tops nearest the lens are packed tighter, or they looked out of focus next to the far ones
+      float a = 1. - exp(-den * dtf * .011 * (1. + 2.1 * uCloudT * (1. - uIn) * (1. - smoothstep(1800., 7000., t))));
       acc += T * a * S;
       T *= 1. - a;
       t += dtf;
     }
   }
+  // The undersides catch the same red light
+  if (uCloudT < .5) acc = mix(acc, redden(acc, 0.), .7);
   // Looking down from above: blend residual transmittance into distant horizon cloud sea (faded into haze) to avoid a hard cutoff
   if (uCloudT > .5 && ro.y > yb && rd.y < 0. && T > 0.) {
-    vec3 far = skyScatter(normalize(vec3(rd.x, .015, rd.z)));
+    vec3 fd = normalize(vec3(rd.x, .004, rd.z)), far = clearSky(fd, skyScatter(fd));
     acc += T * mix(far, far * .55 + SUNCL * .12, smoothstep(-.02, -.25, rd.y));
     T = 0.;
   }
@@ -283,7 +353,7 @@ void main(){
   vec4 mist = crestMist(rd, 70000.);
   acc = mist.rgb + mist.a*acc;
   T *= mist.a;
-  if (uStorm.y > 0.) {
+  if (max(uStorm.y,uBurst.x) > 0.) {
     // A scud layer shears sideways below the shelf. Closer rags
     // overtake the soft bank behind them as the camera climbs.
     vec3 drift = vec3(112.,-35.,-54.)*(uStorm.x-5.);
@@ -298,11 +368,91 @@ void main(){
     lace += .15*(filaments-.5);
     float shadow = smoothstep(.35,.66,.77*lace+.23*filaments);
     float bank = smoothstep(.29,.73,.65*roll+.35*lace);
-    float tr = exp(-uStorm.y*(.15+1.36*bank)-uStorm.z*(1.4+1.65*lace));
-    vec3 fog = vec3(.074,.108,.164)*(.12+1.26*bank)*(.5+.81*lace)*(.67+.59*shadow);
-    fog += vec3(.067,.073,.079)*smoothstep(.2,.66,roll)*(1.-bank)*(.54+.67*filaments);
-    acc = mix(fog,acc,tr);
-    T *= tr*(1.-uStorm.z);
+    // The storm itself is baked (go/behind-notes/render/storm.c) as three lights that are turned up and down here: fire in the rift, sky, bolt.
+    // A bank with a rift through it stands far ahead; towers of the same cloud go by on both sides as the lens climbs
+    float opening = smoothstep(1.,3.1,uStorm.x)*(1.-smoothstep(6.9,9.2,uStorm.x));
+    // It closes over the light just before the flash
+    opening *= 1.-.88*smoothstep(3.98,5.0,uStorm.x)*(1.-smoothstep(5.29,6.32,uStorm.x));
+    float ahead_ = max(.15,dot(rd,uMenB[2]));
+    vec2 sv = vec2(dot(rd,uMenB[0]),dot(rd,uMenB[1]))/ahead_;
+    // Out of the storm we break through its wall: everything in the frame is pushed aside from where the sun stands, and rushes past the edges
+    vec2 sv0 = sv, sunV = vec2(dot(uSunA,uMenB[0]),dot(uSunA,uMenB[1]))/max(.2,dot(uSunA,uMenB[2])); float hole = 0., past = 1.;
+    if (uBurst.y > 0.) {
+      vec2 e_ = sv-sunV; float re = length(e_), ae = atan(e_.y,e_.x), k_ = uBurst.y, b_ = n3(vec3(2.3*cos(ae),2.3*sin(ae),4.));
+      hole = (.20*k_+1.75*k_*k_)*(.72+.56*b_); past = max(0.,re-hole*exp(-max(re-hole,0.)/(1.1+.9*hole)));
+      sv = sunV+e_*((past+.55*min(hole,re))/max(re,1e-3));
+    }
+    float boltK = uStorm.w*(1.+.6*uMen.z);
+    // Knock on the storm and it goes off right there: two strokes inside the cloud, the nearest billows brightest. Slow to fade and capped, so a hurried finger cannot make it strobe
+    float struck = 0.;
+    for (int i=0;i<3;i++) { vec4 k = uPoke[i]; if (k.z<0.) continue; float l = length((ndc-k.xy)*vec2(k.w,1.)), a = k.z;
+      struck += (exp(-a*6.)+smoothstep(.24,.29,a)*.6*exp(-(a-.26)*3.6))*smoothstep(0.,.05,a)*(1.2*exp(-l*l*1.7)+.22); }
+    struck = min(struck,1.); boltK += struck*1.75; float hush_ = 1.-.62*struck;
+    vec3 fireC = vec3(1.42,.50,.155)*opening*(1.-.9*uMen.z)*hush_, airC = vec3(.026,.046,.088)*(1.+.5*boltK), boltC = vec3(.50,.72,1.25)*boltK*1.7;
+    // Past the rift, the burning sky they left behind
+    float far_ = length(sv-vec2(.36,.24));
+    float streaks = fbmL(vec3(sv.x*1.3-sv.y*.8+3.,(sv.y+.35*sv.x)*5.2,1.7+.03*uStorm.x),2.);
+    vec3 beyond = mix(vec3(.62,.15,.10),vec3(1.32,.74,.35),clamp(1.12-1.15*far_+.9*(streaks-.5),0.,1.))*(.10+.90*opening)*mix(vec3(1.02,.74,1.75),vec3(1.),smoothstep(.12,.85,opening))*(1.-.9*uMen.z)*hush_;   // half-lit it is rose, not a dim yellow gone olive
+    // ...with the same burning rows of cloud in it, seen small through the gap
+    { float gx = sqrt((sv.x+.24)*(sv.x+.24)+.03)-.60, gy = sv.y+.55*max(0.,-.24-sv.x);   // turned back at the left, where that sheet has a bare patch and the sky was one flat coral
+      vec2 gv = vec2(.525+gx*.155,pow(clamp((.66+(gy-.24)*.52+.004*uStorm.x)/1.4835,.03,1.),.8)); vec3 G = texture2D(uGlowT,gv).rgb; G.rg *= G.rg;
+      vec3 rose = mix(vec3(.20,.085,.105),vec3(.52,.25,.19),clamp(1.1-.9*far_,0.,1.))*(.25+.75*opening)*(1.-.9*uMen.z)*hush_;
+      beyond *= .72+.56*streaks*smoothstep(-.1,-.9,sv.x)+.28*smoothstep(-.9,-.1,sv.x); beyond = mix(beyond, rose*(.40+.65*G.g)+beyond*G.r*1.9, G.b*.88); }
+    vec3 body_ = beyond + boltC*.10; float c_ = 0.;
+    { // the bank
+      float dep = .98-.034*(uStorm.x-2.);
+      vec4 c = cumulus((sv-vec2(.02,.03))*dep+vec2(.0,.02), vec4(-2.4,-1.1,4.8,2.2), vec4(0.,0.,2400.,1100.), 0.);
+      body_ = body_*(1.-c.a)+c.r*c.r*fireC*1.7+c.r*fireC*.28+c.g*c.g*airC*1.5+c.b*boltC;
+      body_ = mix(body_, airC*.9+fireC*.05, .13*c.a); c_ = c.g*c.a;
+    }
+    for (int i=0;i<5;i++) {
+      // where it stands, how far, when it reaches us, how big; every other one mirrored so its lit side faces the rift
+      vec4 K = i==0 ? vec4(-1.05,-.30,4.6,1.30) : i==1 ? vec4(1.50,-.55,5.3,1.25) : i==2 ? vec4(-.62,-.62,6.9,1.0) : i==3 ? vec4(.95,-.72,7.9,1.15) : vec4(-1.55,-.28,8.9,1.3);
+      float z = (K.z-uStorm.x)*.42; if (z<.10 || z>1.75) continue;
+      vec2 p = sv*z-K.xy*vec2(uCRes.x<uCRes.y ? .55 : 1.,1.); p /= K.w; if (K.x>0.) p.x = -p.x;
+      vec4 c = cumulus(p, vec4(-.62,-.75,1.24,1.5), vec4(2400.,0.,768.,930.), .06);
+      c *= smoothstep(1.75,1.35,z)*smoothstep(.10,.34,z);
+      float haze = .30*smoothstep(.5,1.7,z);
+      vec3 t_ = c.r*c.r*fireC*.95+c.r*fireC*.1+c.g*c.g*airC*(1.3-.5*smoothstep(1.,.2,z))+c.b*boltC*.8;
+      body_ = body_*(1.-c.a)+mix(t_, (airC*.9+fireC*.06)*c.a, haze);
+    }
+    // Thin scud at the lens
+    float tr = exp(-uStorm.y*(.02+.34*bank*bank)-uStorm.z*(.04+.30*lace*lace));
+    vec3 fog = (airC*1.5+vec3(.03,.035,.045))*(.3+.9*lace)*(.67+.59*shadow)+fireC*.07*lace;
+    // Out of the storm: the cloud thins and parts from the sun outward. Where it is thin the light soaks through it, where it is thick it stays slate, and loose rags of it blow past the lens
+    float wall_ = max(uStorm.y,uBurst.x);
+    if (uBurst.y <= 0. && wall_ < 1.) {
+      // Into it: the deck does not fade into the storm. The storm's own heads come down over it like a shelf, a far row and then a near one, slate above and lit from below by the dawn they are shutting out
+      vec3 dark_ = vec3(.020,.024,.046), glowU = vec3(1.05,.40,.33); vec3 shelf = vec3(0.); float in_ = 0., above_ = 0.;
+      for (int i=0;i<2;i++) {
+        float f = float(i), w_ = clamp(wall_*(1.45-.15*f)-.10-.22*f,0.,1.), fall = mix(2.5,-3.1,w_*(1.25-.25*w_)), k = mix(1.05,.72,w_)*(1.-.30*f);
+        vec2 p = vec2((i==0 ? sv.x : -sv.x)*k+.55-1.3*f,(fall-sv.y)*k-.12*sv.x);
+        vec4 c = cumulus(p, vec4(-2.4,-1.1,4.8,2.2), vec4(0.,0.,2400.,1100.), 0.); c = mix(c, vec4(0.,.18,0.,1.), 1.-smoothstep(-1.05,-.70,p.y)); c *= 1.-smoothstep(.72,1.,p.y); above_ = max(above_,1.-smoothstep(-1.0,-.25,p.y+.25*(c.g-.5)));
+        float lit_ = exp(-max(0.,-p.y-.1)*1.1);
+        shelf = shelf*(1.-c.a)+c.r*c.r*glowU*(.55+.75*lit_)+c.r*glowU*.16*lit_+c.g*c.g*vec3(.050,.062,.105)*1.3+dark_*c.a*(.5+.5*f); in_ += (1.-in_)*c.a;
+      }
+      body_ = mix(shelf/max(in_,.02), body_, max(above_*smoothstep(.2,.5,wall_),smoothstep(.62,.98,wall_))); wall_ = in_;
+    }
+    if (uBurst.y > 0.) {
+      vec2 d2 = sv0-sunV; float ra = length(d2), k_ = uBurst.y;
+      // The open sky behind it changes over first, quietly; the cloud itself gives way where it is thin, and its thick heads hang on round the hole with the sun behind them
+      float big = puffs(mat2(.86,.51,-.51,.86)*sv*2.1,3.1), fine = puffs(mat2(.45,-.89,.89,.45)*sv*6.3+1.7*big,7.3);
+      float need = (.22+.78*k_)*(1.05-.62*c_-1.5*(big-.56)-.9*(fine-.56))+1.5*k_*smoothstep(-.62,-1.05,sv.y), e1 = past-need*.80+.16*(1.-k_);
+      float held = smoothstep(-.10,.42,e1)*smoothstep(0.,.10,past)*(1.-smoothstep(.70,1.,k_+.5*(.5-c_))), thru = 1.-held*mix(1.-smoothstep(.02,.42,k_),1.,smoothstep(.10,.55,c_));
+      float rim = held*(1.-held)*4.*exp(-past*1.1)*smoothstep(0.,.10,k_), soak = held*exp(-past*2.6)*smoothstep(0.,.16,k_);
+      wall_ *= 1.-thru;
+      body_ = body_*(1.-.35*rim)+(vec3(1.42,.72,.31)*(.55+.75*c_)+vec3(.24,.10,.05))*(.80*rim+.55*soak);
+      // rags at the lens: two sheets of them, quick, dark in the middle, lit at the rims
+      for (int i=0;i<2;i++) {
+        float f = float(i), age = k_*(1.15+.55*f)-.18*f; if (age<=0.) continue;
+        vec2 q = d2*(2.3-1.5*min(age,1.4))+vec2(3.7,1.9)*(f+1.); float r_ = puffs(q*1.25,11.+4.*f);
+        float dr = max(0.,(r_-.62)*6.)*smoothstep(.10,.75,ra*1.2-.25*age)*smoothstep(0.,.2,age)*(1.-smoothstep(.55,1.05,age-.25*f));
+        float t2 = exp(-dr*2.6); acc = mix(acc,vec3(.13,.12,.17)*(.7+.6*r_)+vec3(1.15,.62,.32)*t2*(1.-t2)*3.2*exp(-ra*.5),1.-t2); T *= t2;
+      }
+    }
+    acc = mix(acc, body_, wall_);
+    acc = mix(fog,acc,mix(1.,tr,wall_));
+    T *= (1.-wall_)*(1.-uStorm.z*wall_);
     if (uStorm.w > 0.) {
       // A buried discharge backlights the cloud body. The nearer
       // folds stay dark, even when the distant bank is luminous.
@@ -312,14 +462,43 @@ void main(){
       float relief = exp(-1.74*shadow-.64*(middle-.5)-.55*(filaments-.5));
       float bloom = smoothstep(.24,.78,roll+.38*(middle-lace));
       glow *= .41+1.37*bloom;
-      acc += vec3(.61,.77,1.)*uStorm.w*glow*relief*(.46+1.2*roll);
+      vec3 lit = vec3(.61,.77,1.)*uStorm.w*glow*relief*(.46+1.2*roll)*.30;
+      // The bolt opens behind the three who lead. They stand between it and us, so the cloud carries their shadows:
+      // black where they are, then long shafts of dark running outward, with light pouring through the eyes
+      if (uMen.z > 0.) {
+        float ahead = dot(rd,uMenB[2]);
+        if (ahead > .2) {
+          vec2 v = vec2(dot(rd,uMenB[0]),dot(rd,uMenB[1]))/ahead + vec2(roll-.5,middle-.5)*uMen.x*1.5;
+          vec2 q = v-uMenL; float far = length(q)/uMen.y;
+          // Folds of cloud in front of them blur one part of an edge and leave the next part sharp
+          float veil = smoothstep(.30,.72,.6*lace+.4*roll);
+          vec2 here = menAt(v,.08+.62*veil*veil); float body = here.x, shaft = 0., eyes = 0., w = 1., sum = 0.;
+          for (int j=0;j<18;j++) {
+            float n = float(j)+.4+.6*roll; vec2 m = menAt(v-q*n*.036,.2+.045*n);
+            shaft += w*m.x; eyes += w*m.y; sum += w; w *= .93;
+          }
+          shaft = smoothstep(.05,.8,shaft/sum); eyes = max(here.y,min(.7,2.1*eyes/sum)*(1.-.94*body)*exp(-2.6*max(far-.62,0.)));
+          vec2 dir = q/max(length(q),1e-4);
+          float streak = fbmL(vec3(dir*3.1,uStorm.x*.6+2.),2.)*.62+fbmL(vec3(dir*9.,uStorm.x*.9),1.)*.38;
+          float halo = 1.05*exp(-far*far*1.5)+.62*exp(-far*1.25)+1.3*exp(-far*7.);
+          float air = (.40+1.05*bloom)*(.55+.9*relief)*mix(1.,.45+1.1*streak,smoothstep(.12,.7,far));
+          vec3 bolt = mix(vec3(.30,.50,1.),vec3(.90,.95,1.),smoothstep(.15,1.,halo))*halo*air*uMen.w;
+          bolt *= (1.-.98*body)*(1.-.74*shaft*(1.-eyes));
+          acc *= 1.-uMen.z*(.50+.45*body+.16*shaft*(1.-body));
+          bolt += vec3(.80,.90,1.)*eyes*(.30+.75*halo)*uMen.w*.55;
+          lit = mix(lit,bolt+vec3(.010,.017,.034)*body*(.5+air),uMen.z);
+        }
+      }
+      acc += lit;
     }
   }
   if (uAfter > 0. && rd.y < 0.) {
     vec3 q = (ro + rd*((uYs+3560.-ro.y)/min(-.1,rd.y)))/vec3(640.,795.,640.);
     float folds = fbm4(q);
     float charge = exp(-13.*max(0.,1.-dot(rd,normalize(vec3(-.39,-.52,-.73)))+.23*(folds-.51)));
-    acc += vec3(.16,.33,.6)*charge*uAfter*smoothstep(.0,.24,-rd.y);
+    // It is inside: the hollows light up, the tops that the sun already has don't, and the folds in front stay dark against it
+    float veins = pow(1.-abs(2.*fbmL(q*2.3+vec3(1.7*folds,3.,0.),2.)-1.),2.), hollow = 1.-smoothstep(.18,.75,dot(acc,vec3(.35,.5,.15)));
+    acc += (vec3(.30,.27,.78)*(.12+.95*hollow*folds)+vec3(.62,.66,1.05)*veins*hollow*pow(charge,1.6))*charge*uAfter*.62*smoothstep(.0,.24,-rd.y);
   }
   gl_FragColor = vec4(acc,T);
 }`;
@@ -358,20 +537,20 @@ vec3 cloudFog(vec3 col, vec3 p){
   vec3 rd = d / max(L, 1e-3);
   if (uFlockDepth.y > 0.) {
     float farWing = smoothstep(-400.,410.,dot(p,uSunA)-uFlockDepth.x);
-    col = mix(col,skyScatter(rd),.32*uFlockDepth.y*farWing);
+    col = mix(col,clearSky(rd,skyScatter(rd)),.32*uFlockDepth.y*farWing);
   }
   float volume = smoothstep(0.,2.55,uStorm.x)*(1.-smoothstep(9.6,10.9,uStorm.x));
   if (volume > 0.) {
     // Use the actual illuminated volume behind each bird, so that
     // distant silhouettes disappear into the same folds of fog.
     vec4 cl = texture2D(uCloud,gl_FragCoord.xy/uRes);
-    vec3 sky = cl.rgb+cl.a*skyScatter(rd);
-    float blind = smoothstep(3.41,4.67,uStorm.x)*(1.-smoothstep(4.85,5.34,uStorm.x));
-    float depth = L*mix(.00048,.00158,uStorm.z)*(1.-.65*uStorm.w);
+    vec3 sky = cl.rgb+cl.a*clearSky(rd,skyScatter(rd));
+
+    float depth = L*mix(.00048,.00076,uStorm.z)*(1.-.65*uStorm.w);
     float rag = smoothstep(5.8,6.86,uStorm.x)*(1.-smoothstep(7.94,9.45,uStorm.x));
-    depth += max(0.,L-360.)*.004*blind;
+
     depth = mix(depth,depth*.4 + max(0.,L-395.)*.0053,rag);
-    float air = exp(-depth*(.51+1.22*wispW(ro+rd*256.)));
+    float air = exp(-depth*(.43+.92*wispW(ro+rd*256.)));
     vec3 bird = col*mix(vec3(1.),vec3(.31,.46,.65),uStorm.y)*(1.+1.65*uStorm.w);
     bird += rag * max(vec3(0.),col-.92*min(col.r,min(col.g,col.b)))*.51;
     vec3 fogged = mix(sky,bird,air);

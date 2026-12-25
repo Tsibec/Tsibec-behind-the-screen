@@ -1,15 +1,19 @@
 // A single indexed surface shared by the school and the flock. Local +X points
 // forward. Paired fins open into wings, the tail fans out and the snout becomes a bill.
+import { POKE_VS, POKE_LIT } from './poke.js';
+import { sprites } from './guides.js';
 import * as THREE from 'three';
 import { SEA_COMMON } from './sea-glsl.js';
 import { CLOUD_BASE, CLOUD_FOG } from './sky-glsl.js';
 
-function anatomy() {
+// far: the same animal in a sixth of the triangles, for the many that are only a few pixels long
+function anatomy(far = false) {
   const fish = [], bird = [], part = [], indices = [];
-  function patch(rows, cols, sample) {
+  function patch(R, C, sample) {
+    const rows = far && R > 1 ? Math.ceil(R / 2.2) : R, cols = far && C > 1 ? Math.max(2, Math.ceil(C / 2.5)) : C;
     const offset = part.length / 3;
     for (let i = 0; i <= rows; i++) for (let j = 0; j <= cols; j++) {
-      const [a, b, p] = sample(i / rows, j / cols, i);
+      const n = Math.round(i * R / rows), [a, b, p] = sample(n / R, j / cols, n);
       fish.push(...a); bird.push(...b); part.push(...p);
       if (!i || !j) continue;
       const k = offset + i * (cols + 1) + j;
@@ -89,21 +93,26 @@ function anatomy() {
   return geo;
 }
 
-const FLOCK_VS = `
+const FLOCK_VS = POKE_VS + `
 uniform highp sampler2D uState;
 uniform vec2 uRes;
-uniform vec3 uGuides;
-attribute vec3 aBird, aPart;
+uniform vec3 uGuides, uBow; uniform vec4 uPart, uPartAx; uniform float uPartR;
+attribute vec3 aBird, aPart; attribute float aId;
 varying vec3 vW, vN, vPart, vBody;
 varying vec4 vLife;
 varying float vSeed, vGuide;
 varying vec2 vMotion;
 vec3 rot(vec4 q, vec3 p) { return p + 2.*cross(q.xyz, cross(q.xyz,p) + q.w*p); }
 void main() {
-  int id = gl_InstanceID;
+  int id = int(aId + .5);
   vec4 s = texelFetch(uState,ivec2(id,3),0);
   if (s.x <= .001 || s.z <= .001) { gl_Position = vec4(2.,2.,2.,1.); return; }
   vec3 center = texelFetch(uState,ivec2(id,0),0).xyz;
+  if (uPart.w > 0.) {
+    // Whoever swims between us and the hand makes way for it
+    vec3 d = center - uPart.xyz; float al = dot(d, uPartAx.xyz); vec3 lat = d - uPartAx.xyz * al; float R = uPartR * max(.12, 1. - al / uPartAx.w) * uPart.w, L = length(lat);
+    if (al < uPartAx.w) center += lat / max(L, 1.) * (sqrt(L * L + R * R) - L) * smoothstep(-300., -40., al);
+  }
   vec4 q = texelFetch(uState,ivec2(id,1),0), move = texelFetch(uState,ivec2(id,4),0);
   float b = s.w, life = s.z;
   vSeed = fract(float(id)*.618034);
@@ -150,8 +159,11 @@ void main() {
   amp += kick*bend;
   float slope = amp*((2.91+.97*brood)*cos(wave)-1.333*sin(wave)/max(.06,bend));
   slope += .667*kick*sin(wave);
+  // In a tight turn the trunk follows the arc, tail to the inside.
+  float bow = vGuide>2.5?uBow.z:vGuide>1.5?uBow.y:vGuide>.5?uBow.x:0.;
+  slope -= 1.333*bow*bend;
   p.x -= p.z*slope;
-  p.z += amp*sin(wave);
+  p.z += amp*sin(wave)+bow*bend*bend;
   // The thin leading ray of a fin is stiffer than its trailing edge.
   if (aPart.x>1.5 && aPart.x<3.5) {
     float fan = (1.-f)*(1.-smoothstep(.0,.14,b))*sin(wave-.7*aPart.z+6.28*brood);
@@ -234,7 +246,8 @@ void main() {
     vec2 joints = span-vec2(.335,.715);
     vec2 rest = .5*(joints+sqrt(joints*joints+vec2(.033,.055)));
     vec3 len = vec3(span-rest.x,rest.x-rest.y,rest.y);
-    vec3 angles = vec3(inner,outer,hand);
+    float buffet=f*abs(move.x)*sin(phase+.7*side);
+    vec3 angles = vec3(inner,outer,hand)+buffet*vec3(.08,.26,.53);
     float reach = dot(len,cos(angles))/max(span,.01);
     p.y *= mix(1.,reach*(1.-.19*recovery*wrist),f);
     p.z += f*(dot(len,sin(angles))-.056*sin(span*2.6));
@@ -243,7 +256,9 @@ void main() {
     if (aPart.x>3.5) {
       float vane = (aPart.x-4.)/7., tip = aPart.y*aPart.y*f;
       float spread = .43+.41*sin(phase+.5*side+individual*4.);
-      p.y += side*tip*(.5-vane)*(.018+.046*spread);
+      p.y += side*tip*(.5-vane)*(.018+.046*spread+.11*abs(move.x));
+      p.x -= tip*vane*abs(move.x)*.13;
+      p.z += tip*buffet*(.16*vane+.038*sin(26.*vane+side));
       p.z += tip*(.5-vane)*(.035+.07*recovery);
       p.x += tip*(.5-vane)*(.031+.052*spread);
       p.x -= tip*(.014+.036*spread)*vane;
@@ -265,6 +280,7 @@ void main() {
   // The long-winged offshore birds are lighter than their diving forms.
   float size = 1.-smoothstep(.66,1.,b)*(.135+.2*build)*(vGuide>.5?0.:1.);
   vW = center + rot(q,p*(move.w*s.x*size) - vec3(0.,0.,3.*s.x));
+  { vec4 pc = projectionMatrix * viewMatrix * vec4(center, 1.); if (pc.w > 20.) { vec3 j = pokeAt(pc.xy / pc.w, vSeed); vW += (vec3(viewMatrix[0].x, viewMatrix[1].x, viewMatrix[2].x) * j.x / projectionMatrix[0][0] + vec3(viewMatrix[0].y, viewMatrix[1].y, viewMatrix[2].y) * j.y / projectionMatrix[1][1]) * min(pc.w, 2600.); } }
   gl_Position = projectionMatrix * viewMatrix * vec4(vW,1.);
   // Subpixel wingtips lose their individual barbs. Thicken the
   // projected airfoil toward one pixel instead of leaving dotted lines.
@@ -284,7 +300,11 @@ void main() {
   }
 }`;
 
-const FLOCK_FS = SEA_COMMON + CLOUD_BASE + CLOUD_FOG + `
+// Each guide's little pixel face as rows of bits, for the lamp it keeps under its scales
+const FACE_BITS = sprites.map((g, i) => g.map((r, y) => { let v = 0; for (let x = 0; x < 14; x++) if (r[x] === '#' && !((y === (i ? 3 : 2) || y === (i ? 4 : 3)) && (x === (i ? 4 : 3) || x === (i ? 9 : 10)))) v |= 1 << x; return v; }).join()).join();
+const FLOCK_FS = POKE_LIT + SEA_COMMON + CLOUD_BASE + CLOUD_FOG + `
+
+const int FACE[27] = int[27](${FACE_BITS});
 varying vec3 vW, vN, vPart, vBody;
 varying vec4 vLife;
 varying float vSeed, vGuide;
@@ -393,6 +413,34 @@ void main() {
       iris += light*.8*exp(-dot(eyePos-vec2(.009,.015),eyePos-vec2(.009,.015))*8000.);
       col = mix(col,iris,detail*(1.-smoothstep(.046-aa,.046+aa,eye)));
     }
+    // Coming straight at us a fish has almost no length on screen, and everything drawn along its flank is squeezed away: it was left a pale bean.
+    // So the front of it is drawn for that view: dark back, dull belly, the two eyes standing out at the sides, the line of the mouth
+    // Going away from us it is the same without the face
+    float endOn = 0.;
+    if (fin<.5) {
+      float fx = fwidth(p.x), fy = max(fwidth(p.y),1e-4), head = smoothstep(1.7,3.6,fx/fy)*(1.-smoothstep(.06,.20,fy)); endOn = head;
+      if (head>.01) {
+        float e_ = length(vec2(max(abs(p.x-.70)-.05,0.)*.8,p.y-.035)), m_ = max(abs(p.y+.045)*1.4,max(.86-p.x,0.));
+        vec3 face_ = light*mix(vec3(.16,.22,.22)*(.55+.6*sky),vec3(.018,.042,.052),smoothstep(-.10,.13,p.y+.05*(tint-.5)))*(.75+.5*shoal);
+        face_ += light*iridescent*.10*smoothstep(.16,.02,abs(p.x-.52))*sky;
+        float front = smoothstep(.05,.3,p.x); face_ *= 1.-.9*front*(1.-smoothstep(.030-fy,.045+fy,e_)); face_ += front*light*.30*exp(-abs(e_-.052)/(.012+fy));
+        face_ *= 1.-.8*front*(1.-smoothstep(.012,.030+fy,m_));
+        col = mix(col,face_,head*.88);
+      }
+    }
+    // Rising into the sunrise: against the light a fish is a dark cut-out with a burning edge, and when the school leans over
+    // together a wave of polished flanks runs through it
+    float g = gild();
+    if (g > 0.) {
+      float against = pow(max(dot(-V,uSunW),0.),3.), rim = pow(max(0.,1.-abs(dot(n,V))),2.6);
+      vec3 gold = vec3(1.7,.98,.36)*exp(-SIG.g*max(uYs-vW.y,0.)*.7)*uGlow;
+      float lean = dot(vW,vec3(.0031,.0047,.0019))-uSeaT*2.3;
+      float wave = pow(.5+.5*sin(lean+.9*vSeed+.8*sin(lean*.37+1.)),12.)*smoothstep(-.35,.45,R.y);
+      col *= mix(1.,.40+.18*(1.-against),g);
+      rim *= 1.-.88*endOn;   // (end-on every flank is seen at a slant, so the whole fish would count as edge)
+      col += g*gold*(rim*(.03+1.25*against*against)*(1.-.6*fin)+fin*against*.10);
+      col += g*light*vec3(.85,.97,1.)*wave*(.35+.65*ripples)*(1.-fin)*(1.-.45*back)*1.7;
+    }
   }
   if (wet<1.) {
     float sun = max(dot(-V,uSunA),0.), feather = step(2.5,vPart.x);
@@ -418,8 +466,13 @@ void main() {
     }
     float rachis = primary*exp(-vane*16.)*smoothstep(.12,.74,vPart.y);
     featherCol *= 1.+.33*rachis+.26*feather*(barb-.5);
-    vec3 air = featherCol*(.37+.92*max(n.y,0.)+lit*1.3)*(.65+.55*vSeed);
-    air += SUNC*vec3(1.,.65,.36)*pow(sun,10.)*(.21*thin+.037*pow(1.-clamp(dot(n,V),0.,1.),4.));
+    // One low sun and a wide dim sky: what faces us against the light goes nearly dark, its thin feathers glow,
+    // and a bird with the sun on it is warm on that side and slate blue on the other
+    float facing = smoothstep(.10,.93,sun)*(1.-uStorm.y);
+    vec3 dome = mix(vec3(.20,.135,.10),vec3(.40,.47,.60),.5+.5*n.y)+vec3(.34,.17,.07)*max(dot(n,normalize(vec3(uSunA.x,.0,uSunA.z))),0.);
+    vec3 air = featherCol*(mix(vec3(.37+.92*max(n.y,0.)),dome*1.5,1.-uStorm.y)*mix(1.,.50,facing)+lit*mix(vec3(1.3),vec3(2.5,1.62,.96),1.-uStorm.y))*(.65+.55*vSeed);
+    float rimL = pow(1.-clamp(dot(n,V),0.,1.),3.);
+    air += SUNC*vec3(1.,.62,.32)*(pow(sun,10.)*(.30*thin+.05*rimL)+facing*(.085*thin+.05*rimL)*(1.-.6*uIn));
     // Silver flanks reflect the warm horizon as the tail leaves
     // the wave. The sky and sea separate along the turning flank.
     vec3 env = reflect(-V,n);
@@ -452,11 +505,65 @@ void main() {
       air *= 1.-wetSkin*(.46*exp(-abs(cover+.023)*90.)+.37*smoothstep(.02,.16,p.y));
       air=mix(air,ring+glint*1.9,wetSkin*detail*iris);
     }
+    // Just out of the water, against the sun: a dark wet body with a burning edge, and light through the thin fins
+    float fresh = (1.-smoothstep(.10,.80,b))*(1.-uStorm.y), edgeA = pow(max(0.,1.-abs(dot(n,V))),1.7);
+    air = mix(air, air*vec3(.16,.13,.16)+vec3(.030,.016,.012), fresh*.92*smoothstep(.2,.9,sun));
+    air += fresh*SUNC*vec3(1.,.60,.26)*(edgeA*(.06+1.1*pow(sun,8.))*(1.-.4*fin)+fin*(.04+.55*pow(sun,10.))*(.4+.6*vPart.z))*.55;
     air *= 1.-.88*uIn;
     col = mix(air,col,wet);
   }
+  if(uPass>12.7 && uPass<25.3 && vPart.x<.5) {
+    // Each flank catches a strip of sky as the front of the turn passes.
+    vec2 arm=vW.xz-vec2(0.,-1700.);
+    float crest=dot(normalize(arm),vec2(cos(uPass*1.03),sin(uPass*1.03)));
+    float reflection=pow(abs(dot(n,normalize(V+uSunW))),8.);
+    float glint=smoothstep(.52,.98,crest)*(.11+.89*reflection);
+    glint*=smoothstep(12.7,16.,uPass)*(1.-smoothstep(22.,25.3,uPass));
+    col+=vec3(.68,1.,1.12)*glint*(.26+.87*vSeed)*exp(-abs(p.y-.042)*6.);
+  }
+  // Night water: the body is a shadow; light sits where it pushes the water, on the snout, the fins and the beating tail
+  float night = nightAt(uPass)*wet*smoothstep(.6,1.,vLife.x);
+  if (night>.001) {
+    float edge = pow(max(0.,1.-abs(dot(n,V))),2.2), hit = knockAt(vW)+1.5*pokeLit(gl_FragCoord.xy/uRes*2.-1.), tailGlow = smoothstep(.1,-.95,vBody.x);
+    float grain = texture2D(uNoise,p*vec2(.31,.47)+vSeed+uSeaT*.05).r;
+    vec3 blue = mix(vec3(.03,.36,1.10),vec3(.10,1.05,1.0),fract(vSeed*5.3));
+    col *= 1.-.72*night;
+    col += night*blue*(edge*(.30+.55*tailGlow)+fin*(.10+.42*tailGlow)+.9*pow(grain,5.)*tailGlow)*(.62+2.6*hit)*(.5+.8*vSeed);
+  }
+  if(uPass<26.5) {
+    vec3 dye=vGuide>.5?vec3(.57,.8,1.08):vec3(.067,.19,.35);
+    col*=mix(vec3(1.),dye,abyss());
+  }
   if (vGuide>.5) {
     vec3 hue = vGuide<1.5?vec3(1.,.38,.105):vGuide<2.5?vec3(.1,1.,.53):vec3(.15,.52,1.);
+    if (uPass>16. && uPass<26.) {
+      float turn=smoothstep(16.,19.,uPass)*(1.-smoothstep(24.,26.,uPass));
+      vec2 scale=vBody.xy*vec2(27.,31.);
+      scale.x+=.5*floor(scale.y);
+      float facet=texture2D(uNoise,(floor(scale)+.5)*.056+vSeed).g;
+      float broad=exp(-abs(vBody.y-.03)*5.)*(1.-smoothstep(.48,.71,vBody.x));
+      col+=turn*broad*hue*(.033+.24*facet*facet)*(.3+.7*abs(n.y));
+    }
+    // The face it wore on the glass did not go out when the glass became a fish: it stays lit under the scales, dot by dot, and beats like a heart
+    if (uPass > 4.5 && uPass < 40. && b < .8) {
+      vec3 hue = vGuide<1.5 ? vec3(2.1,.40,.12) : vGuide<2.5 ? vec3(.1,1.,.53) : vec3(.15,.52,1.);   // water takes the red first: the orange one has to burn redder to arrive orange
+      vec2 at = (p-vec2(-.20,.155))*vec2(1.,-1.)/.034; ivec2 c = ivec2(floor(at));
+      float beat = pow(.5+.5*sin(uPass*3.1+vGuide*2.1),3.), keep = mix(1.,.45,smoothstep(12.,16.,uPass))*(1.-smoothstep(37.,40.,uPass))*(1.-smoothstep(.35,.8,b))*(1.+1.3*(1.-wet))*(1.+2.2*knockAt(vW))*smoothstep(.4,.9,vLife.x);
+      float inside = exp(-dot((p-vec2(.07,0.))*vec2(2.1,3.6),(p-vec2(.07,0.))*vec2(2.1,3.6)));
+      if (fin<.5) {
+        col += keep*hue*inside*mix(.34,1.,wet)*(.20+.16*beat);
+        if (c.x>=0 && c.x<14 && c.y>=0 && c.y<9 && ((FACE[(int(vGuide+.5)-1)*9+c.y]>>c.x)&1)==1) {
+          vec2 q = fract(at)-.5; float px_ = footprint/.034, dot_ = mix(smoothstep(.5,.30,length(q)),.55,smoothstep(.35,1.1,px_));
+          col += keep*hue*dot_*(1.5+1.5*beat)*(.35+.65*abs(dot(n,V)));
+        }
+      } else col += keep*hue*.08*wet*(1.+beat);
+    }
+    // As a bird the lamp sits in the breast and shines out through the roots of the wings, so the three can still be told apart when the cloud closes in
+    if (b > .8 && uPass > 36. && uPass < 60.) {
+      float on = smoothstep(.8,1.,b)*smoothstep(37.,44.,uPass)*mix(.16,1.,smoothstep(49.,52.4,uPass))*(1.-smoothstep(56.5,59.,uPass))*(.45+.75*texture2D(uNoise,vPart.yz*vec2(.31,.12)+vSeed).a), beat = pow(.5+.5*sin(uPass*3.1+vGuide*2.1),3.);
+      vec3 lamp = vGuide<1.5 ? vec3(1.6,.42,.10) : vGuide<2.5 ? vec3(.12,1.15,.58) : vec3(.18,.62,1.4);
+      col += on*lamp*(.8+.7*beat)*(fin<.5 ? .35+.65*abs(dot(n,V)) : .55*exp(-vPart.y*3.4));
+    }
     // The same pigment passes from the operculum to the coverts.
     // Its brightness follows the wing's angle to the sun.
     float shoulder=smoothstep(.04,.21,vPart.y)*(1.-smoothstep(.37,.57,vPart.y));
@@ -468,7 +575,7 @@ void main() {
     float sheen=pow(max(0.,1.-abs(dot(n,V))),2.)*.52+.36*pow(max(0.,dot(n,uSunW)),6.);
     float stripe=exp(-abs(vBody.y-.105+.034*sin(vBody.x*6.))*14.);
     float flash=pow(max(0.,dot(n,normalize(V+uSunW))),5.);
-    col += hue*(sheen*(.16+.42*max(n.y,0.))*(1.-b)
+    col += hue*(1.+.96*abyss())*(sheen*(.16+.42*max(n.y,0.))*(1.-b)
         +stripe*(.14+.46*flash)*(.42+.72*texture2D(uNoise,vBody.xy*.84).r)*(1.-b)*smoothstep(-.85,-.5,vBody.x));
   }
   if (vLife.x<1. && vGuide>.5) {
@@ -483,13 +590,20 @@ void main() {
   if (uStorm.x>2. && uStorm.x<13. && vGuide>.5) {
     tint = vGuide<1.5 ? vec3(1.,.42,.105) : vGuide<2.5 ? vec3(.09,.91,.54) : vec3(.12,.47,1.);
     float wash = max(0.,dot(n,normalize(vec3(.092,.71,-.74))));
-    float grazing = pow(1.-abs(dot(n,V)),2.);
+    float grazing = pow(max(0.,1.-abs(dot(n,V))),2.);
     col += (wash*.36+grazing*.28)*uStorm.w*vec3(.43,.61,1.);
     float vane=texture2D(uNoise,vPart.yz*.78+vSeed).r;
+    float leak = smoothstep(2.,3.5,uStorm.x)*(1.-smoothstep(6.,8.,uStorm.x));
+    col += vec3(.41,.62,.75)*leak*(.072+.34*grazing)*(.3+.7*wash)*(.4+.81*vane);
     col += tint*heat*(.013+.38*wash+.24*grazing)*(.26+1.08*vane);
   }
   col += tint*heat*heat*(.12+1.65*max(0.,1.-abs(dot(n,V))));
   col = cloudFog(seaFog(col,vW),vW);
+  // Half in, half out: where a far body goes up through the surface it meets the bright underside of it, broken by the ripples it makes, instead of ending in a flat cut
+  if (wet>0. && vGuide<.5 && uPass>31. && uPass<46. && !pixAbove()) {
+    float under = uYs+waveH(vW.xz)-vW.y-9.*(.5+.5*sin(vW.x*.55+3.*sin(vW.x*.21+vSeed*9.)+uSeaT*5.)); if (under<0.) discard;
+    col = mix(col,vec3(.20,.39,.37)*uGlow,smoothstep(100.,260.,length(cameraPosition-vW))*.92*exp(-under*.075));
+  }
   float coverage = 1.;
   if (dot(vMotion,vMotion)>.0000002) {
     vec2 shift = vMotion*vec2(uRes.x/uRes.y,1.);
@@ -500,10 +614,81 @@ void main() {
 }`;
 
 export function createFlock(uniforms) {
-  const mesh = new THREE.Mesh(anatomy(), new THREE.ShaderMaterial({
-    uniforms, vertexShader: FLOCK_VS, fragmentShader: FLOCK_FS, side: THREE.DoubleSide
-  }));
-  mesh.frustumCulled = false;
-  mesh.visible = false;
+  const mat = new THREE.ShaderMaterial({ uniforms, vertexShader: FLOCK_VS, fragmentShader: FLOCK_FS, side: THREE.DoubleSide });
+  const make = far => { const m = new THREE.Mesh(anatomy(far), mat); m.frustumCulled = false; return m; };
+  const mesh = make(false), far = make(true); mesh.visible = false; mesh.add(far);
+  // How many there can be; the lists of who is drawn which way are made fresh every frame
+  mesh.seat = n => { for (const m of [mesh, far]) { m.geometry.dispose(); m.geometry.setAttribute('aId', new THREE.InstancedBufferAttribute(new Float32Array(n), 1).setUsage(THREE.DynamicDrawUsage)); m.geometry.instanceCount = 0; } };
+  // a: the state table, five rows of N. px: how many pixels one unit covers at distance one
+  mesh.sort = (a, N, camera, px) => {
+    const A = mesh.geometry.attributes.aId, B = far.geometry.attributes.aId, e = camera.matrixWorld.elements, x = e[12], y = e[13], z = e[14], fx = -e[8], fy = -e[9], fz = -e[10], P = camera.projectionMatrix.elements, tx = 1 / P[0], ty = 1 / P[5], kx = Math.hypot(1, tx), ky = Math.hypot(1, ty); let n = 0, m = 0;
+    for (let i = 0; i < N && i < A.count; i++) {
+      const s = (3 * N + i) * 4; if (a[s] <= .001 || a[s + 2] <= .001) continue;
+      const o = i * 4, dx = a[o] - x, dy = a[o + 1] - y, dz = a[o + 2] - z, d = dx * fx + dy * fy + dz * fz, size = a[(4 * N + i) * 4 + 3] * a[s] * 2.4; if (d < -size - 60) continue;   // behind us
+      // Or clean off to a side: on a phone held upright that is most of them. Room is left for a body's length, a knock's shove and those stepping aside
+      const room = size + 60 + .06 * Math.max(d, 0); if (Math.abs(dx * e[0] + dy * e[1] + dz * e[2] + P[8] * d * tx) > d * tx + room * kx || Math.abs(dx * e[4] + dy * e[5] + dz * e[6]) > d * ty + room * ky) continue;
+      if (size * px < 34 * Math.max(d, 1)) B.array[m++] = i; else A.array[n++] = i;
+    }
+    mesh.geometry.instanceCount = n; far.geometry.instanceCount = m; A.needsUpdate = B.needsUpdate = true;
+  };
+  return mesh;
+}
+
+// The far bank stays behind the individually steered guides. At this
+// distance a tapered body and a forked, beating tail occupy a few pixels.
+export function createBank(uniforms) {
+  const g = new THREE.InstancedBufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute([
+    1,0,0, .21,.23,0, .21,0,.15, .21,-.22,0, .21,0,-.15,
+    -.65,0,0, -1,.29,0, -.86,0,0, -1,-.29,0
+  ],3));
+  g.setIndex([0,1,2,0,2,3,0,3,4,0,4,1,5,2,1,5,3,2,5,4,3,5,1,4,5,6,7,5,7,8]);
+  g.instanceCount=8400;
+  const vertexShader = `
+    uniform vec2 uCk;
+    varying vec3 vWorld;
+    varying float vFlash;
+    float hash(float n) {
+      vec3 p=fract(vec3(n)*vec3(.1031,.11369,.13787));
+      p+=dot(p,p.yzx+19.19);
+      return fract((p.x+p.y)*p.z);
+    }
+    void main() {
+      float i=float(gl_InstanceID), a=hash(i), b=hash(i+3.77), c=hash(i+8.32);
+      float t=uCk.x-7.04;
+      float drift=hash(i+12.93)-.5;
+      float core=1.-smoothstep(.08,.5,abs(b-.52));
+      float x=(a-.5)*(986.+core*538.)+3550.*t+304.*drift+178.*sin(b*7.+c*2.);
+      float bend=.005*x+3.5*b-5.*t;
+      float y=-685.+234.*c+108.*cos(bend)+70.*sin(6.*a);
+      float gap=smoothstep(-.03,.19,t-.13*a)*tanh(14.*(b-.54+.09*cos(a*7.)));
+      float wave=.005*x+8.*t+6.*c;
+      float z=-1860.+.18*x+(b-.5)*456.+190.*sin(bend)+334.*gap
+        +(c-.5)*153.+81.*sin(wave)+88.*drift+107.*cos(9.*a);
+      float split=1.-smoothstep(0.,.16,abs(t-.08-.13*a));
+      float fork=split*tanh(14.*(b-.54+.09*cos(a*7.)));
+      vec3 forward=normalize(vec3(1.,-.39*sin(bend),.18+.68*cos(bend)+.58*cos(wave)+.83*fork));
+      vec3 side=normalize(cross(forward,vec3(0.,1.,0.)));
+      vec3 up=cross(side,forward);
+      float swing=sin(32.*t+23.*c);
+      float roll=.72*sin(bend+5.*t)+.32*swing;
+      vec3 body=position;
+      body.z+=swing*.28*max(0.,-body.x);
+      body.yz=mat2(cos(roll),sin(roll),-sin(roll),cos(roll))*body.yz;
+      float span=smoothstep(-.53,-.41,t)*(1.-smoothstep(.4,.55,t));
+      vWorld=vec3(x,y,z)+mat3(forward,up,side)*body*(10.+8.*hash(i+1.19))*span;
+      vFlash=pow(max(0.,cos(roll*3.+bend+1.4)),22.)*(.1+.9*c);
+      gl_Position=projectionMatrix*viewMatrix*vec4(vWorld,1.);
+    }`;
+  const fragmentShader = SEA_COMMON + `
+    varying vec3 vWorld;
+    varying float vFlash;
+    void main() {
+      vec3 col=vec3(.002,.009,.014)+vec3(.09,.22,.27)*vFlash;
+      gl_FragColor=vec4(seaFog(col,vWorld),1.);
+    }`;
+  const mesh=new THREE.Mesh(g,new THREE.ShaderMaterial({uniforms,vertexShader,fragmentShader,side:THREE.DoubleSide}));
+  mesh.frustumCulled=false;
+  mesh.visible=false;
   return mesh;
 }

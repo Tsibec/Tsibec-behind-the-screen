@@ -1,7 +1,7 @@
 // A second shoal drafts under the birds, then clears the wave in small groups.
 // Use the same path for the body, orientation and point of impact on the water.
 import { elapsed } from './clock.js';
-import { at, HDIR, headQ, qSlerp } from './sea.js';
+import { at, HDIR, headQ, qSlerp, seaCam } from './sea.js';
 const ease = x => x<0?0:x>1?1:x*x*(3-2*x);
 const mix = (a,b,k) => a+(b-a)*k;
 
@@ -37,6 +37,9 @@ export function planPassage(shards) {
 export function passage(group,t,n,arr) {
   if(t<9.83 || t>=12.31)return;
   const sec=elapsed(t);
+  // Once the lens flies low among them, whoever would come up right under it keeps a little further out: a snout as big as the frame,
+  // there for five frames and gone, was only a jolt
+  const run=ease((t-11.49)/.05)*(1-ease((t-11.95)/.35)), [eye,to]=run>0?seaCam(t):[], F=run>0?to.map((v,k)=>v-eye[k]):null, fl=F?Math.hypot(...F):1;
   for(const p of group) {
     const i=p.i*4, d=sec-p.when;
     const w=ease((t-9.83)/.36)*(1-ease((t-11.77)/.54));
@@ -60,6 +63,11 @@ export function passage(group,t,n,arr) {
     const j=i+n*4, rot=qSlerp([arr[j],arr[j+1],arr[j+2],arr[j+3]],q,w);
     arr.set(rot,j);
     for(let k=0;k<3;k++) arr[i+k]=mix(arr[i+k],pos[k],w);
+    if(run>0) {
+      const v=[0,1,2].map(k=>arr[i+k]-eye[k]), al=(v[0]*F[0]+v[1]*F[1]+v[2]*F[2])/fl, off=v.map((x,k)=>x-F[k]/fl*al), far=Math.hypot(...off)||1;
+      const push=run*Math.max(0,190-far)*(1-ease((Math.abs(al)-60)/280));
+      if(push>0) for(let k=0;k<3;k++) arr[i+k]+=off[k]/far*push;
+    }
     const z=12*n+i, f=16*n+i;
     arr[z+3]=mix(arr[z+3],b,w);
     const kick=ease((d+.36)/.24)*(1-ease((d-.03)/.28));

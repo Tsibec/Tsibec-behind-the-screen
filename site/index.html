@@ -19,13 +19,19 @@
 <meta property="og:image:type" content="image/jpeg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Birds forming an eight-petal asterisk in front of the sun above a sea of clouds, next to the title Behind the Screen">
+<meta property="og:image:alt" content="Birds forming an eight-petal asterisk inside a rainbow-edged halo round the sun, above a sea of clouds, next to the title Behind the Screen">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Behind the Screen">
 <meta name="twitter:description" content="Knock on a terminal until it breaks: a three.js trip through sea, sky and a black hole that ends in a grid of nine links.">
 <meta name="twitter:image" content="https://tsibec.com/og.jpg">
-<meta name="twitter:image:alt" content="Birds forming an eight-petal asterisk in front of the sun above a sea of clouds, next to the title Behind the Screen">
+<meta name="twitter:image:alt" content="Birds forming an eight-petal asterisk inside a rainbow-edged halo round the sun, above a sea of clouds, next to the title Behind the Screen">
 <link rel="stylesheet" href="style.css">
+<link rel="modulepreload" href="vendor/three.module.min.js">
+<link rel="modulepreload" href="vendor/three.core.min.js">
+<link rel="modulepreload" href="sea.js">
+<link rel="modulepreload" href="space-glsl.js">
+<link rel="modulepreload" href="sea-glsl.js">
+<link rel="modulepreload" href="content.js">
 <style>.bar{padding-right:260px}@media (max-width:520px){.bar{padding-right:176px}.bar span{display:none}}</style>
 <script>
 // The nine links are plain HTML and show as simple buttons until main.js says the scene is up. If it never does (a script
@@ -38,9 +44,15 @@ addEventListener('DOMContentLoaded', () => { if (!window.__btsUp) document.docum
 <body>
 <canvas id="gl" aria-hidden="true"></canvas>
 <canvas id="term" aria-hidden="true"></canvas>
-<button class="btn" id="snd" type="button" aria-pressed="false">Sound: off</button>
+<button class="btn" id="snd" type="button" aria-pressed="false" hidden>Sound: off</button>
 <button class="btn" id="skip" type="button" hidden>Skip</button>
 <button class="btn" id="lang" type="button" hidden></button>
+<button class="btn" id="watch" type="button" hidden>Watch film</button>
+<section id="cinema" hidden>
+  <video playsinline controls preload="none"></video>
+  <p role="status"></p>
+  <button type="button" class="btn">Back</button>
+</section>
 <p id="say" aria-hidden="true"></p>
 
 <div id="ui">
@@ -52,8 +64,8 @@ addEventListener('DOMContentLoaded', () => { if (!window.__btsUp) document.docum
       <a href="https://tsibec.com/making-of/">How the opening was made</a>
       <a href="https://chat.tsibec.com/">AI Group Chat</a>
       <a href="https://github.com/Tsibec/Tsibec-chat-export/releases/download/chat-export-2.0.1/Chat-Export-2.0.1-macOS-arm64.zip">AI Chat Export</a>
+      <a href="https://github.com/Tsibec/Tsibec-sts2-gojo">Gojo, a Slay the Spire 2 mod</a>
       <a href="https://github.com/Tsibec/Tsibec-desk-pet/releases/download/v0.7.0/Kaoruko-0.7.0-macOS.zip">Desktop Companion</a>
-      <a href="https://github.com/Tsibec/Tsibec-quota-tools">Quota Tools</a>
       <a href="https://github.com/Tsibec/Tsibec-ai-setup">My AI Setup</a>
       <a href="https://schedule.tsibec.com/en/">Dopamine Schedule</a>
       <a href="https://github.com/Tsibec/Tsibec-behind-the-screen">Make your own</a>
@@ -62,8 +74,9 @@ addEventListener('DOMContentLoaded', () => { if (!window.__btsUp) document.docum
     <p class="cap" id="cap" aria-live="polite"></p>
   </main>
 </div>
+<button class="btn" id="desk" type="button" aria-pressed="false" hidden></button>
 <button class="btn" id="again" type="button" aria-label="Knock again">↻<span class="lbl"> Knock again</span></button>
-<div id="fade"></div>
+<div id="fade"><p id="going" aria-hidden="true"></p></div>
 
 <p id="live" class="sr" aria-live="polite"></p>
 <div class="sr">Claude, in guide mode. You ask: Heard there's something behind the screen? Claude: Yep. Nine sites, all right back here. Give it a knock.</div>

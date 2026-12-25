@@ -2,9 +2,11 @@
 // hard stop lands right in front of the black hole: its shadow fills the screen, black and silent, ✻ the only light → camera pulls back, the photon ring slides in from the edges and the disk rises from below,
 // revealing the void was the black hole (✻ holds constant size) → ✻ falls to the rim as time freezes → await the third knock
 // Like sea and sky, purely time-driven (pauses at WAIT before the third knock without consuming timeline)
+import { pokes } from './poke.js';
 import * as THREE from 'three';
 import { elapsed } from './clock.js';
 import { lunarPass } from './lunar.js';
+import { createSatellite } from './satellite.js';
 import { FULL_VS } from './sea-glsl.js';
 import { SPACE_FS, WARP_VS, WARP_FS, SPARK_VS, SPARK_FS } from './space-glsl.js';
 import { SUNA } from './sea.js';
@@ -188,6 +190,12 @@ export function starFrame(t, base, cam, F) {
   // Recede more slowly than Earth, then stretch back into the warp.
   F.retreat = 1 - .33 * ss((t - U.IGN1) / .88) * (1 - ss((t - U.WARP0) / .63));
   const sec = elapsed(t), glide = ss((sec-76.19)/3.92)*(1-ss((sec-86.15)/2.46));
+  // The flock races ahead, skims the saddle, then falls back
+  // toward the lens as we overtake it above the near rim.
+  const lead=ss((sec-77.22)/3.08)*(1-ss((sec-81.9)/2.84));
+  const catchUp=ss((sec-81.91)/2.18)*(1-ss((sec-84.1)/1.71));
+  const sweep=ss((sec-85.02)/1.64)*(1-ss((sec-86.72)/1.29));
+  F.retreat *= (1-.52*lead+.78*catchUp+.83*sweep);
   F.retreat *= (1-.64*glide)*(1-.47*galSlow(t));
   F.wc = ss((sec-75.5)/1.2); F.pf = 0; F.sig = F.sigH = F.retreat;
   if (F.wc <= 0) return F;
@@ -220,8 +228,8 @@ export function starFrame(t, base, cam, F) {
   const turn = ss((sec-102.45)/1.77)*(1-ss((sec-104.42)/1.93));
   // Sweep across the foreground rim before climbing out to the left.
   const skim = ss((sec-103.45)/1.54)*(1-ss((sec-105.04)/1.67));
-  const ox = ((.132*cross-.171*exit+.131*dive-.208*skim)/Math.max(.46,lay.asp)+off[0]+glide*(.172*Math.sin((sec-78.7)*.71)-.305*ss((sec-79)/3.76)))*tanH*lay.asp*Z;
-  const oy = (off[1]-.267*dive-.072*turn-.057*skim-.402*dip-.322*cross+.065*exit+.28*galSlow(t)+glide*(.63-.109*ss((sec-79.8)/3.3)+.072*Math.sin(sec*1.37)))*tanH*Z;
+  const ox = ((.132*cross-.171*exit+.131*dive-.208*skim)/Math.max(.46,lay.asp)+off[0]+glide*(.172*Math.sin((sec-78.7)*.71)+.196*catchUp-.305*ss((sec-79)/3.76)))*tanH*lay.asp*Z;
+  const oy = (off[1]-.267*dive-.072*turn-.057*skim-.475*dip-.196*catchUp+.095*sweep-.322*cross+.065*exit+.28*galSlow(t)+glide*(.63-.109*ss((sec-79.8)/3.3)+.072*Math.sin(sec*1.37)))*tanH*Z;
   // Petal tips trail the slide across the screen: offset against the last 0.08 s of the heart's screen motion, growing toward the tips
   {
     const x0 = off[0], y0 = off[1], o1 = slideOff(t - .08);
@@ -267,9 +275,10 @@ export function starFrame(t, base, cam, F) {
   // past the camera. Use slowed local time so it freezes with the core.
   F.shear=ss((t-U.STOP+.06)/1.26)*(.81+.19*Math.sin(tauAt(t)*4.7));
   for (let c=0;c<3;c++) {
+    F.lag[c]+=Z*tanH*(.087*lead-.13*catchUp+.15*sweep)*F.ey[c];
     F.lag[c]+=skim*Z*tanH*(.111*F.ex[c]-.116*F.ey[c]);
   }
-  F.drift = .87*turn+glide*(1-.91*open) + cross + .72*exit;
+  F.drift = .87*turn+glide*(1-.81*open)+.65*sweep + cross + .72*exit;
   F.phase = (sec-79)*1.43;
   F.om = (spinAt(t) - spinAt(t - .05)) / .05;
   return F;
@@ -318,17 +327,28 @@ export function createSpace(scene, W, DPR) {
   const loader = new THREE.TextureLoader();
   const albedo = loader.load(new URL('./lroc_color_2k.jpg', import.meta.url).href);
   const terrain = loader.load(new URL('./ldem_3_8bit.jpg', import.meta.url).href);
+  // Gas baked offline; until it arrives the warp simply stays dark there
+  const gasDisk = loader.load(new URL('./disk-gas.webp', import.meta.url).href); gasDisk.wrapS = THREE.RepeatWrapping; gasDisk.wrapT = THREE.RepeatWrapping; 
+  const isle = loader.load(new URL('./galaxy.webp', import.meta.url).href); isle.anisotropy = 4;
+  const milk = loader.load(new URL('./milky.webp', import.meta.url).href); milk.anisotropy = 4;
+  const air = loader.load(new URL('./weather.webp', import.meta.url).href); air.format = THREE.RedFormat; air.anisotropy = 4;
+  const land = loader.load(new URL('./land.webp', import.meta.url).href); land.anisotropy = 4;
+  const towns = loader.load(new URL('./towns.webp', import.meta.url).href); towns.format = THREE.RedFormat; towns.anisotropy = 8;
+  const gasReady = { value: 0 }; let gasLeft = 3;
+  const [wall, dust, cover] = ['wall', 'dust', 'cover'].map(n => { const x = loader.load(new URL(`./nebula-${n}.webp`, import.meta.url).href, () => { if (!--gasLeft) gasReady.value = 1; }); x.anisotropy = 2; if (n === 'cover') x.format = THREE.RedFormat; return x; });
   albedo.wrapS = terrain.wrapS = THREE.RepeatWrapping;
   const Un = {
+    uPoke: pokes,
     uInvProj: { value: new THREE.Matrix4() }, uCamMat: { value: new THREE.Matrix4() }, uRes: { value: new THREE.Vector2(1, 1) },
-    uK: { value: 0 }, uTilt: { value: 0 }, uThin: { value: 0 }, uTw: { value: 1 }, uTwK: { value: 0 }, uAlt: { value: A0 }, uA0: { value: A0 }, uPix: { value: .001 }, uStars: { value: 1 }, uSunI: { value: 1 }, uSunH: { value: 0 }, uMWk: { value: 1 },
-    uWarp: { value: 0 }, uWS: { value: 0 }, uBHon: { value: 0 }, uTau: { value: 0 }, uSpin: { value: 1 }, uHole: { value: 0 }, uCool: { value: 0 }, uSparse: { value: 0 }, uRing: { value: 0 }, uRingX: { value: 0 }, uLz: { value: new THREE.Vector3() }, uE: { value: 0 }, uSw: { value: -1.6 }, uDh: { value: .1 }, uFl: { value: 0 }, uG: { value: 0 }, uOrbit: { value: new THREE.Vector3() },
+    uK: { value: 0 }, uMilk: { value: 0 }, uTilt: { value: 0 }, uThin: { value: 0 }, uTw: { value: 1 }, uTwK: { value: 0 }, uAlt: { value: A0 }, uA0: { value: A0 }, uPix: { value: .001 }, uStars: { value: 1 }, uSunI: { value: 1 }, uSunH: { value: 0 }, uMWk: { value: 1 },
+    uWarp: { value: 0 }, uWS: { value: 0 }, uBHon: { value: 0 }, uKin: { value: 1 }, uTau: { value: 0 }, uSpin: { value: 1 }, uHole: { value: 0 }, uCool: { value: 0 }, uSparse: { value: 0 }, uRing: { value: 0 }, uRingX: { value: 0 }, uLz: { value: new THREE.Vector3() }, uE: { value: 0 }, uSw: { value: -1.6 }, uDh: { value: .1 }, uFl: { value: 0 }, uG: { value: 0 }, uOrbit: { value: new THREE.Vector3() },
     uNeb: { value: 0 }, uNZ: { value: 0 }, uSt: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] }, uGal: { value: 0 }, uGS: { value: 1 }, uGY: { value: 0 }, uNF: { value: 0 }, uNO: { value: 0 },
     uSun: { value: SUNA.clone() }, uMW: { value: new THREE.Vector3(.42, .78, -.46).normalize() },
     uBHc: { value: new THREE.Vector3(0, 0, 100) }, uBHm: { value: BH.mat },
+    uDisk: { value: gasDisk }, uIsle: { value: isle }, uMilkT: { value: milk }, uAir: { value: air }, uLand: { value: land }, uTowns: { value: towns }, uWall: { value: wall }, uDust: { value: dust }, uCover: { value: cover }, uGas: gasReady,
     uRake: {value:new THREE.Vector2()}, uStarStretch: { value: 1 },
   };
-  const moon = lunarPass(scene,albedo,terrain);
+  const moon = lunarPass(scene,albedo,terrain), sat = createSatellite(scene);
   const mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: Un, vertexShader: FULL_VS, fragmentShader: SPACE_FS, depthTest: false, depthWrite: false,
     // Bypass transparent queue: draw before birds so it covers sea and clouds without occluding birds
     blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor }));
@@ -353,29 +373,31 @@ export function createSpace(scene, W, DPR) {
   const warp = new THREE.Mesh(wg, new THREE.ShaderMaterial({ uniforms: Uw, vertexShader: WARP_VS, fragmentShader: WARP_FS,
     transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
   warp.frustumCulled = false; warp.renderOrder = 7; warp.visible = false; scene.add(warp);
-  const sparkMat = new THREE.ShaderMaterial({ uniforms: { uRecall: { value: new THREE.Vector4() }, uPx: { value: 1 }, uSz: { value: 18 }, uSig: { value: 1 }, uT: { value: 0 }, uBoost: { value: 0 }, uSub: { value: 0 }, uRed: { value: 0 }, uTail: { value: 0 }, uFront: {value:new THREE.Vector2()} },
+  const sparkMat = new THREE.ShaderMaterial({ uniforms: { uPoke: pokes, uRecall: { value: new THREE.Vector4() }, uPx: { value: 1 }, uSz: { value: 18 }, uSig: { value: 1 }, uT: { value: 0 }, uBoost: { value: 0 }, uSub: { value: 0 }, uRed: { value: 0 }, uTail: { value: 0 }, uFront: {value:new THREE.Vector2()} },
     vertexShader: SPARK_VS, fragmentShader: SPARK_FS, transparent: true, depthWrite: false,
     blendSrc: THREE.DstAlphaFactor, blendDst: THREE.OneFactor,
     blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, blending: THREE.AdditiveBlending });
   const v2 = new THREE.Vector2(), MW1 = Un.uMW.value.clone(), MW2 = new THREE.Vector3(.4, .92, -.02).normalize(), cp = [0, 0, 0];
   return {
     U: Un, mesh, sparkMat,
-    opaque: false,
+    opaque: false, star: null,   // where the ✻ is, set by main.js
     setDpr(d) { Uw.uW.value = 1.2 * d; },
     warm(renderer, camera, scene, rt) {
       const c = o => () => { renderer.setRenderTarget(rt); return renderer.compile(o, camera, scene); };
-      return [c(mesh), c(moon.mesh), c(warp)];
+      return [c(mesh), c(moon.mesh), c(moon.left), ...sat.meshes.map(c), c(warp)];
     },
     frame(camera, renderer, t, on) {
       const k = on ? ss((t - U.RISE0 - .1) / (U.OPAQUE - U.RISE0 - .1)) : 0;
       mesh.visible = k > 0; this.opaque = k >= 1;
       warp.visible = on && t > U.WARP0 - .02 && t < U.STOP;
       const sec = elapsed(t);
-      moon.frame(on ? sec : 0);
+      moon.frame(on ? sec : 0, camera.aspect, camera, this.star); sat.frame(on ? sec : 0, camera, this.star);
       if (!mesh.visible) return;
       renderer.getDrawingBufferSize(v2);
       Un.uRes.value.copy(v2); Un.uK.value = k; Un.uAlt.value = altAt(t);
-      Un.uPix.value = camera.fov * Math.PI / 180 / v2.y;
+      // From the projection itself, so a zoom through a view offset counts too
+      const half = 1 / camera.projectionMatrix.elements[5];
+      Un.uPix.value = 2 * Math.atan(half) / v2.y;
       Un.uInvProj.value.copy(camera.projectionMatrixInverse); Un.uCamMat.value.copy(camera.matrixWorld);
       // Sun dims as ✻ ignites (absorbing its light); stars stretch into warp streaks; after hard stop stars fade back sparsely, then reach full brightness as the black hole swells
       // Sun flares as it breaks over the limb, then dims as ✻ ignites (absorbing its light)
@@ -389,7 +411,7 @@ export function createSpace(scene, W, DPR) {
       // The planet look comes in under the climb's crossfade, so the cloud sea below turns into Earth's own cloud cover instead of a grey haze
       Un.uE.value = ss((t - U.RISE0 - .1) / .61) * (1 - ss((t - U.WARP0 - .02) / .27));
       // Climb over the near ridge and bring the lit hemisphere up above it.
-      Un.uG.value = ss((t - U.IGN1 + .05) / .35);
+      Un.uG.value = ss((t - U.IGN1 + .33) / .55);
       const earthrise = ss((sec-82.14)/3.16)*(1-ss((sec-86.7)/1.65));
       Un.uTilt.value += earthrise*.555
         +.075*ss((sec-76.4)/1.29)*(1-ss((sec-78.)/1.65));
@@ -402,16 +424,17 @@ export function createSpace(scene, W, DPR) {
       Un.uFl.value = Math.exp(-(((t - 16.3) / .012) ** 2)) + .6 * Math.exp(-(((t - 16.345) / .01) ** 2));
       // Twilight dome over the limb: the sky blackens from the top down, a glowing band hugging the limb narrows until only the thin atmosphere line is left
       Un.uTw.value = .95 * Math.pow(.15, ss((t - U.LIMB0) / (U.SUNUP + .12 - U.LIMB0))) * (1 - .6 * ss((t - U.SUNUP - .1) / .25));
-      Un.uTwK.value = t < U.STOP ? ss((t - U.OPAQUE + .1) / .2) * (1 - ss((t - U.DROP) / .2)) : 0;
+      Un.uTwK.value = t < U.STOP ? ss((t - U.OPAQUE + .42) / .52) * (1 - ss((t - U.DROP) / .2)) : 0;
       // On the climb only a sparse scatter of fine stars comes out, late; the full field returns after the hard stop
       Un.uThin.value = t < U.STOP ? 1 : 0;
       Un.uStars.value = t < U.STOP ? .11*galSlow(t) + (.014 * ss((t - U.OPAQUE + .1) / .35) + .05 * ss((t - U.IGN1 - .3) / .58)) * (1 - ss((t - U.WARP0) / .12)) : .62 + .38 * ss((t - U.APP0) / 1.2);
+      Un.uMilk.value = on ? ss((sec - 78.9) / 4) * (1 - ss((sec - 86.7) / 1.1)) : 0;
       const far = t >= U.CUT;
       Un.uMW.value.copy(far ? MW2 : MW1); Un.uMWk.value = far ? 1.25 : 1;
       const v = vAt(t);
       Un.uWarp.value = v * .9; Un.uWS.value = sAt(t) * 14; Un.uHole.value = holeAt(t);
       // Black hole: appears the instant warp cuts; transform camera position into black hole local space
-      Un.uBHon.value = t >= U.STOP ? 1 : 0;
+      Un.uBHon.value = t >= U.STOP ? 1 : 0; Un.uKin.value = Math.max(0, Math.min(1, (sec - 101.0) / 1.25));
       // Measure the pull-back and the final slowing drift over a short
       // exposure. Sample the same camera path even when seeking or paused.
       if (t >= U.STOP) {
@@ -427,7 +450,7 @@ export function createSpace(scene, W, DPR) {
       Un.uRingX.value = ss((t - U.APP0 - .05) / .15) * (1 - ss((t - U.APP0 - .75) / .4));
       // Inside the warp: the nebula (gas walls rushing past, three young stars flashing by close) and then the galaxy, its core where the hole will open
       // In: from NEB0-.1 over .6 s the gas comes from far ahead to the edges (uNF); out: from NEB1-.22 over .55 s it opens around the galaxy core (uNO)
-      Un.uNF.value = Math.min(Math.max((t - U.NEB0 + .1) / .6, 0), 1); Un.uNO.value = Math.min(Math.max((t - U.NEB1 + .22) / .55, 0), 1);
+      Un.uNF.value = Math.min(Math.max((t - U.NEB0 + .1) / .6, 0), 1); Un.uNO.value = Math.min(Math.max((t - U.NEB1 + .34) / .68, 0), 1);
       Un.uNeb.value = t < U.STOP ? ss((t - U.NEB0 + .1) / .03) * (1 - ss((t - U.NEB1 + .03) / .49)) : 0;
       // Once the sky completely fills the frame, its alpha can carry
       // dust and disk transmission to every spark without a second texture pass.
@@ -437,7 +460,7 @@ export function createSpace(scene, W, DPR) {
       Un.uNZ.value = sec - 88;
       STF.forEach(([t0, a, br], i) => { const x = (t - t0) / .42, r = .05 * Math.exp(3.4 * x);
         Un.uSt.value[i].set(Math.cos(a) * r, Math.sin(a) * r, .006 + .05 * x * x, x > 0 && x < 1 ? br * Math.sin(Math.PI * Math.pow(x, .7)) : 0); });
-      Un.uGal.value = t < U.STOP ? ss((t - U.GAL0 + .36) / .57) * (1 - .64 * ss((t - U.CUT + .26) / .21)) * (1 - ss((t - U.CUT + .02) / .15)) : 0;
+      Un.uGal.value = t < U.STOP ? ss((t - U.GAL0 + .42) / .42) * (1 - .45 * ss((t - U.CUT + .26) / .21)) * (1 - ss((t - U.STOP + .30) / .24)) : 0;
       Un.uGS.value = Math.min(1,lay.asp)*(.217+.058*ss((t-U.GAL0+.2)/.55)+1.26*ss((t-U.CUT+.32)/.38));
       // The galaxy spreads out below ✻; in the last moments the warp swings onto its core, so the core lands dead centre where the hole opens
       Un.uGY.value = -.19 * (1 - ss((t - U.CUT + .36) / .3));
@@ -455,7 +478,7 @@ export function createSpace(scene, W, DPR) {
       }
       // Sparks: boost small points during warp so distant ✻ isn't drowned by streaks; redshift near the black hole as time slows
       const su = sparkMat.uniforms;
-      su.uPx.value = v2.y / 2 / Math.tan(camera.fov * Math.PI / 360); su.uT.value = tauAt(t);
+      su.uPx.value = v2.y / 2 / half; su.uT.value = tauAt(t);
       // Boost fades before the stop so the ✻ lands on the hard cut at the same brightness it hovers at
       // The boost starts on the journey out, not at warp: after ignition the far ✻'s sparks were specks no brighter than the stars around it, so on a phone it all but vanished over Earth and the Moon
       // ...and again while the bright disk swells in behind ✻ (its thin gold got lost against the band), easing off as the fall begins and the sparks stretch into threads

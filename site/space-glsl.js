@@ -1,12 +1,15 @@
+import { POKE_VS } from './poke.js';
 // Space backdrop: starfield depends only on ray direction (position-independent, hiding the warp relocation); black hole ray-traced from local camera position
 // Earth is a unit sphere (R = 1), uAlt is camera altitude above cloud tops (in Earth radii); the sphere surface represents cloud tops
 export const SPACE_FS = `
 uniform mat4 uInvProj; uniform mat4 uCamMat; uniform vec2 uRes;
-uniform float uK, uTilt, uThin, uTw, uTwK, uAlt, uA0, uPix, uStars, uSunI, uSunH, uMWk, uWarp, uWS, uBHon, uTau, uSpin, uHole, uCool, uSparse, uRing, uRingX, uE, uSw, uDh, uFl, uG, uNeb, uNZ, uGal, uGS, uGY, uNF, uNO;
+uniform float uK, uTilt, uThin, uTw, uTwK, uAlt, uA0, uPix, uStars, uSunI, uSunH, uMWk, uWarp, uWS, uBHon, uKin, uTau, uSpin, uHole, uCool, uSparse, uRing, uRingX, uE, uSw, uDh, uFl, uG, uNeb, uNZ, uGal, uGS, uGY, uNF, uNO;
 uniform vec3 uLz;
+uniform vec4 uPoke[3];
 uniform float uStarStretch;
 uniform vec3 uOrbit;
 uniform vec2 uRake;
+uniform sampler2D uWall, uDust, uCover, uAir, uLand, uTowns; uniform float uGas;
 float gThin = 0.;   // set only round the hush's bent stars, for a sparse scatter there
 uniform vec3 uSun, uMW, uBHc; uniform mat3 uBHm; uniform vec4 uSt[3];
 vec3 rayDir(vec2 ndc){ vec4 v = uInvProj * vec4(ndc, 1., 1.); return normalize(mat3(uCamMat) * (v.xyz / v.w)); }
@@ -17,16 +20,31 @@ float vn(vec3 x){
   return mix(mix(mix(h13(i), h13(i + vec3(1., 0., 0.)), f.x), mix(h13(i + vec3(0., 1., 0.)), h13(i + vec3(1., 1., 0.)), f.x), f.y),
              mix(mix(h13(i + vec3(0., 0., 1.)), h13(i + vec3(1., 0., 1.)), f.x), mix(h13(i + vec3(0., 1., 1.)), h13(i + vec3(1., 1., 1.)), f.x), f.y), f.z);
 }
+float fbmN(vec3 p){ return vn(p) * .55 + vn(p * 2.07 + 3.) * .29 + vn(p * 4.3 + 8.) * .16; }
+// The nebula's gas is baked by go/behind-notes/render/nebula.c: a real density field, lit by one star behind it, seen through from the front.
+// uWall is the far cloud, uDust three pieces of nearer dust, uCover how much each hides (the far cloud's sits below the dust's). Colour is premultiplied, square-root coded
+vec4 dustAt(vec2 p, vec4 box, vec4 cell, float soft, float foot){
+  // p in the piece's own units; box: left, bottom, width, height of what was baked; cell: its place in the sheet, in pixels from the top left
+  vec2 u = (p - box.xy) / box.zw, in_ = min(u, 1. - u);
+  if (min(in_.x, in_.y) <= 0.) return vec4(0.);
+  vec2 px = vec2(cell.x + clamp(u.x * cell.z, 1., cell.z - 1.), cell.y + clamp((1. - u.y) * cell.w, 1., cell.w - 1.));
+  float cover = texture2D(uCover, vec2(px.x / 1792., 1. - px.y / 2304.)).r, edge = smoothstep(0., soft, in_.x) * smoothstep(0., soft, 1. - u.y) * smoothstep(0., foot, u.y);
+  vec3 c = texture2D(uDust, vec2(px.x / 1792., 1. - px.y / 1536.)).rgb;
+  return vec4(c * c * 1.2, cover) * edge;
+}
 // Stars: project ray onto a cube face and hash grid cells, at most one star per cell. Each pixel sums the 3x3 cells around it,
 // so a bright star's glow (wider than a small cell) isn't cut off at its cell border into a square; a soft window ends it by 1.15 cells
+vec3 gMW; float gFull = 0.; uniform float uMilk;
 vec3 stars(vec3 d, vec3 tangentCorrection){
   vec3 col = vec3(0.), a = abs(d);
-  float bb = dot(d, uMW), band = exp(-bb * bb / .02);   // Much denser stars along the Milky Way
+  float bb = dot(d, gMW), band = exp(-bb * bb / .02);   // Much denser stars along the Milky Way
   vec2 uv; vec3 q;
   if (a.x >= a.y && a.x >= a.z) { uv = d.yz / a.x; q = vec3(sign(d.x), 0., 0.); }
   else if (a.y >= a.z) { uv = d.xz / a.y; q = vec3(0., sign(d.y), 0.); }
   else { uv = d.xy / a.z; q = vec3(0., 0., sign(d.z)); }
   float fq = dot(q, vec3(1., 2., 3.));
+  // Toward the edge of a wide frame a pixel covers less sky: without this the stars there swelled into grey balls
+  vec2 off = gl_FragCoord.xy / uRes * 2. - 1.; vec3 vr = normalize((uInvProj * vec4(off, 1., 1.)).xyz); float lens = pow(max(.2, -vr.z), 1.5);
   for (int L = 0; L < 2; L++) {
     float n = L == 0 ? 60. : 170., th = (L == 0 ? .24 : .13) * (1. + 2.2 * band);
     vec2 c0 = floor(uv * n);
@@ -42,115 +60,132 @@ vec3 stars(vec3 d, vec3 tangentCorrection){
       float along = dot(delta,tangentCorrection);
       float ang2 = dot(delta,delta) + along*along;
       float b = pow(h13(vec3(c, 9.1 + float(L))), 9.);
-      float sg = uPix * (.44 + .28 * b);
+      float sg = uPix * lens * (.44 + .28 * b);
       vec3 tint = mix(vec3(.62, .76, 1.), vec3(1., .8, .58), h13(vec3(c.yx, 3.3 + float(L))));
       // Thin: drop the dense fine layer and the faintest stars, leaving a sparse scatter
-      float keep = mix(1., L == 0 ? smoothstep(.004, .04, b) : 0., max(max(uThin, uSparse), gThin));
-      col += tint * (.06 + 3.2 * b) * exp(-ang2 / (2. * sg * sg)) * (1.-smoothstep(.9,1.15,cd)) * keep;
+      float keep = mix(1., L == 0 ? smoothstep(.004, .04, b) : 0., max(max(uThin, uSparse), gThin) * (1. - gFull));
+      col += tint * (.045 + 3.6 * b) * exp(-ang2 / (2. * sg * sg)) * (1.-smoothstep(.9,1.15,cd)) * keep;
     }
   }
   return col;
 }
 // Milky Way: tilted band with dark dust lanes; uMW is its galactic pole, swapped across warp (new sky)
+uniform sampler2D uMilkT;
 vec3 milky(vec3 d){
   float b = dot(d, uMW);
   float n = vn(d * 7.) * .55 + vn(d * 19.) * .3 + vn(d * 53.) * .15;
   float dust = smoothstep(.48, .72, vn(d * 13. + 3.)) * exp(-b * b / .004);
+  // Behind the hole it is the same baked galaxy as over the Moon (milky.c), only dimmer: its star clouds and dust are what the hole bends into arcs
+  if (uSparse > .001) {
+    const vec3 C = vec3(0.1069, 0.1416, -0.9841), A = vec3(-0.8328, -0.5279, -0.1664), P = vec3(-0.5431, 0.8374, 0.0615); vec2 u = vec2(atan(dot(d, A), dot(d, C)) / 2.4, asin(clamp(dot(d, P), -1., 1.))) + .5, e = abs(u - .5);
+    if (e.x < .499 && e.y < .499) { vec3 c = textureGrad(uMilkT, u, vec2(.0012, 0.), vec2(0., .003)).rgb; c *= c;
+      // Bent this far, its faint outskirts would lie round the hole as a flat grey fog: take that floor away, let a finer copy of its own clouds break up what is stretched, and keep
+      // the colour in it, old gold where the stars crowd and cold blue where they thin out
+      vec3 g = textureGrad(uMilkT, fract(u * vec2(2.7, 1.9) + .17) * .9 + .05, vec2(.003, 0.), vec2(0., .006)).rgb; float l = dot(c, vec3(.33)), grain = dot(g * g, vec3(.33));
+      l = max(0., l - .055) / max(l, 1e-3); c *= l * l * (.45 + 2.6 * grain); float k = smoothstep(.02, .30, dot(c, vec3(.33)));
+      return max(vec3(0.), mix(vec3(dot(c, vec3(.3, .5, .2))), c, 1.9)) * mix(vec3(.50, .84, 1.65), vec3(1.34, .88, .82), k) * .62 * uSparse; }
+    return vec3(0.);
+  }
   return vec3(.5, .55, .78) * exp(-b * b / .03) * (.2 + n) * (1. - .45 * dust) * .22 * uMWk * (1. - .9 * uSparse);
 }
-// Accretion disk (in units of M, radius RIN–ROUT): Keplerian differential rotation shears texture into golden filaments;
-// approaching side beams bright white, receding side dims to deep orange (Doppler), hotter toward the inner edge
+// Behind the moon, with the sun and the Earth both hidden, the eye opens and the whole galaxy is there. Its band leans across the frame:
+// star clouds of unresolved light, warmer and thicker towards the middle, split by dust that reddens what it doesn't hide, a few red knots of gas
+const vec3 GC = vec3(0.1006, 0.6948, -0.7121), GA = vec3(0.5954, 0.5314, 0.6026), GP = vec3(0.7971, -0.4846, -0.3603);
+vec3 galaxy(vec3 d){
+  float b = dot(d, GP), l = atan(dot(d, GA), dot(d, GC));
+  // Baked by go/behind-notes/render/milky.c: longitude across, latitude up, stored as square roots
+  vec2 mu = vec2(l / 2.4, b) + .5, mi = abs(mu - .5); vec3 c = mi.x < .499 && mi.y < .499 ? texture2D(uMilkT, mu).rgb : vec3(0.); c *= c * 1.28; c = max(vec3(0.), mix(vec3(dot(c, vec3(.3, .5, .2))), c, 1.42));
+  float glow = exp(-b * b / .012), dust = 1. - smoothstep(.02, .22, dot(c, vec3(.33))); c += vec3(.010, .013, .022) * exp(-b * b / .055);
+  gMW = GP; gFull = .85;
+  vec3 s = stars(d, vec3(0.)) * (.055 + .25 * glow * (1. - .8 * dust));
+  gMW = uMW; gFull = 0.;
+  return (c * .62 + s) * uMilk;
+}
+// Accretion disk (in units of M, radius RIN–ROUT). The gas is baked by go/behind-notes/render/disk.c: clumps drawn out into threads by an orbit
+// that runs faster inside. x angle, y log radius; R threads, G broad cloud, B hot knots. Here it turns, heats up inward and beams towards us
 const float RIN = 4.2, ROUT = 15.;
-vec4 disk(vec3 p, float r, vec3 k){
-  // Advect from the start of the encounter. Letting shear build up from
-  // the opening knock winds even the broadest eddies into subpixel bands.
-  float az = atan(p.z,p.x), elapsed = uTau - 20.;
-  float speed = uSpin * 9. * pow(r,-1.5);
-  vec2 q = vec2(cos(az-speed*elapsed),sin(az-speed*elapsed));
-  // A lensed image samples nearly one azimuth along a long arc. Trace
-  // the ray a short way through the hot atmosphere above the midplane.
-  // Parallax separates neighbouring filaments on the upper and lower arcs.
-  float los = dot(vec3(-p.z,0.,p.x)/r,k);
-  float azH = az-.69*speed*elapsed + .24*los/(abs(k.y)+.26);
-  vec2 halo = vec2(cos(azH),sin(azH));
-  float shell = vn(vec3(halo*8.8,log(r)*6.8+elapsed*.3));
-  float clump = vn(vec3(halo*24.+shell*3.,r*1.58+shell*2.));
-  float skin = vn(vec3(halo*49.+clump,r*4.+shell*3.7));
-  float bulk = vn(vec3(q*3.7,r*.79)+1.7);
-  float arc = vn(vec3(q*6.2,r*1.73+bulk*1.9)+5.4);
-  // Edge-on, the far arc is compressed into a handful of pixels. Give
-  // hot knots a longer lifetime and a slower shear than the fine gas.
-  vec2 drift = vec2(cos(az-.43*speed*elapsed),sin(az-.43*speed*elapsed));
-  float cell = vn(vec3(drift*14.,r*1.32+3.*bulk));
-  float lane = r+.72*(bulk-.5)+.36*(arc-.5)+.47*(cell-.5)
-    +1.4*(shell-.5)+.43*(clump-.5)+.11*(skin-.5);
-  float n1 = vn(vec3(q*2.2,lane*1.55));
-  lane += .22*(vn(vec3(q*17.,r*2.+bulk))-.5);
-  float n2 = vn(vec3(q*5.3,lane*4.7+arc)+4.1);
-  float detail = 1.-smoothstep(.008,.036,length(p-uBHc)*uPix);
-  float wisps = mix(.5,vn(vec3(q*16.,lane*19.+n2*2.1)+9.3),detail);
-  float knots = smoothstep(.48,.9,.48*arc+.32*n2+.2*wisps);
-  float churn = vn(vec3(q*29.,lane*4.1+arc*1.3)+13.);
-  float tex = (.16+1.15*n1*n2+.68*arc*arc+knots*.95)*(.37+1.27*wisps)*(.38+1.29*churn);
-  // Convective patches above the disk interrupt the long sheared lanes.
-  // Project along each ray so adjacent rays sampling nearly the same
-  // midplane radius can emerge through different patches of hot gas.
-  float plume = vn(vec3(halo*18.,.72*r-.8*elapsed)+k.xzy*13.+shell);
-  float gas = .25*shell+.34*clump+.17*skin+.24*plume;
-  // The near side sweeps across the lensed lower arc. Resolve fine
-  // wind-stretched strands only while their spacing spans a pixel.
-  float eddy = vn(vec3(halo*42.+plume,r*8.+clump*2.)+k*4.);
-  float strand = vn(vec3(q*21.+shell,lane*31.+eddy*4.));
-  float fibre = mix(eddy,strand,.66*detail);
-  // Turbulent gas above the plane partially veils the nearest
-  // filaments. Its density moves along a slower, inclined orbit.
-  vec3 cloud = vec3(halo*r*.94,elapsed*.62)+k.xzy*min(3.,.93/(abs(k.y)+.19));
-  float wind = vn(cloud*2.2+.81*plume);
-  float smoke = .49*wind+.28*vn(cloud*4.8+wind)+.23*vn(cloud*11.9);
-  float depth = smoothstep(.27,.72,smoke)*(.21+.76*detail);
-  // Cross the thin, hot mid-plane and its cooler, offset upper skin.
-  // Along grazing rays the foreground can hide the foot of a bright knot.
-  float path = min(3.8, .22/(.028+abs(k.y)));
-  vec3 cap = vec3(q*r, lane*1.3) + vec3(-q.y,q.x,los)*path;
-  float gap = vn(cap*3.6+1.52*wind)*.65 + vn(cap*10.7+1.37*plume)*.35;
-  float absorption = smoothstep(.32,.81,gap)*detail;
-  tex *= .42+1.48*smoothstep(.22,.79,fibre);
-  tex = mix(tex,.26+1.68*smoke*smoke+.53*skin,depth);
-  tex = mix(tex,.21+1.36*plume*plume,.36*smoothstep(.32,.81,plume));
-  tex *= (.58+1.07*smoothstep(.24,.8,cell))*(.21+1.52*smoothstep(.25,.71,gas));
-  tex += 1.32*smoothstep(.62,.89,gas)*(.42+skin);
-  float edge = smoothstep(RIN,RIN+1.1,mix(r,lane,.38))*(1.-smoothstep(ROUT*.48,ROUT,lane));
-  edge *= smoothstep(RIN*.92,RIN*1.06,r)*(1.-smoothstep(ROUT*.86,ROUT,r));
+uniform sampler2D uDisk, uIsle;
+// Orbits shear without end: left alone for a minute they wind any clump into record grooves. So the whole sheet turns as one, and the shear on top of it
+// is only ever a couple of seconds old: two copies, half a life apart, each fading out while it is most drawn out and coming back fresh
+vec3 gasAt(vec3 p, vec3 dx, vec3 dy, float turn, vec2 n, vec2 off){
+  const float LIFE = 4.6; const vec2 S = vec2(.1591549, .69686);
+  float r2 = dot(p.xz, p.xz), r = sqrt(r2), e = uTau - 20., w = uSpin * 9. * pow(r, -1.5) * turn, w0 = uSpin * .42 * turn;
+  vec2 rx = p.xz * dx.xz, ry = p.xz * dy.xz; float ax = (rx.x + rx.y) / r2, ay = (ry.x + ry.y) / r2, tx = (p.x * dx.z - p.z * dx.x) / r2, ty = (p.x * dy.z - p.z * dy.x) / r2;
+  float u = atan(p.z, p.x) - w0 * e, v = log(r / 3.57), c = e / LIFE + off.x; vec3 sum = vec3(0.);
+  for (int i = 0; i < 2; i++) {
+    float f = fract(c + .5 * float(i)), age = (f - .4) * LIFE, k = 1. - abs(2. * f - 1.), sh = 1.5 * w * age;
+    vec2 o = off + vec2(.37, .59) * (floor(c + .5 * float(i)) + .5 * float(i));
+    sum += k * textureGrad(uDisk, (vec2(u - (w - w0) * age, v) * S + o) * n, clamp(vec2(tx + sh * ax, ax) * S * n * .65, -.2, .2) + 1e-6, clamp(vec2(ty + sh * ay, ay) * S * n * .65, -.2, .2) + 1e-6).rgb;
+  }
+  float f = abs(fract(c) * 2. - 1.); f = 1. / sqrt(f * f + (1. - f) * (1. - f));   // two half-faded copies would look flat: give the contrast back
+  return vec3((sum.rg - .5) * mix(1., f, .8) + .5, sum.b);
+}
+vec4 disk(vec3 p, float r, vec3 k, vec3 dx, vec3 dy){
+  // Three sheets: the mid-plane, hot vapour a little above it that slides over it as the view changes, and close up the same gas again, finer
+  float graze = 1. / (abs(k.y) + .16);
+  vec3 lift = p - k * min(.34 * graze, 1.7);
+  // Lensing and grazing angles squeeze the radius and stretch the turn, and any clump comes out as a groove. So the second sheet is cut to the view:
+  // as many repeats around as make its eddies come out round-ish on screen, sliding between powers of two
+  vec2 rx = p.xz * dx.xz, ry = p.xz * dy.xz; float across = length(vec2(rx.x + rx.y, ry.x + ry.y)), along = length(vec2(p.x * dx.z - p.z * dx.x, p.x * dy.z - p.z * dy.x));
+  float L = clamp(log2(across / max(along, 1e-7) * .34), 0., 4.5), L0 = floor(L), L1 = L0 + 1., Lf = smoothstep(0., 1., L - L0); vec2 lv = vec2(.317, .213);
+  vec3 a = gasAt(p, dx, dy, 1., vec2(1., 2.), vec2(0.)), b0 = gasAt(lift, dx, dy, .86, vec2(exp2(L0), .6), lv * L0 + .13), b1 = gasAt(lift, dx, dy, .86, vec2(exp2(L1), .6), lv * L1 + .13), b = mix(b0, b1, Lf);
+  float thread = .42 * a.r + .62 * b.r, cloud = clamp(.5 + 1.75 * (.3 * a.g + .7 * b.g - .5), 0., 1.), knot = .7 * a.b + 1.1 * b.b;
+  float x_ = clamp(thread * .60 + cloud * .62 - .17, 0., 1.), lit = x_ * x_ * (3. - 2. * x_);
+  // From straight above, close to, the clumps are only what the shear has left of them: long drawn-out lanes, no ragged spots (they looked like fur), wound into two loose arms
+  float above = smoothstep(.22, .62, abs(k.y)) * smoothstep(.22, .50, abs(uBHc.y) / length(uBHc)), soft_ = 0., arms = .5;   // only while we are up there ourselves: later the arches keep their bright threads
+  if (above > 0.) {
+    arms = .5 + .5 * sin(2. * atan(p.z, p.x) - 7. * log(r) + 2.6 * (b.g - .5) + .26 * uTau * uSpin); arms = arms * arms * (3. - 2. * arms);
+    vec3 w = gasAt(p, dx, dy, 1., vec2(1., 3.), vec2(.6, .3)), y = gasAt(lift, dx, dy, .9, vec2(1., 5.), vec2(.27, .71));
+    float lane = smoothstep(.25, .80, .5 * w.g + .3 * y.r + .2 * a.r), wisp = pow(1. - abs(2. * y.r - 1.), 3.) * pow(1. - abs(2. * w.r - 1.), 1.5);
+    lit = mix(lit, clamp(.10 + .38 * arms + .62 * lane, .03, 1.), above * .9);
+    soft_ = (.08 + .30 * arms) * (.35 + .9 * lane) + .42 * wisp * (.4 + .6 * arms) + .10 * lane * lane;   // the light in it, all glow and a few long wisps
+  }
+  // Skimming over it (one pixel is a small piece of gas): the broad bake opens into burning threads, bright cores with ember-dark lanes between them
+  float foot = max(length(dx), length(dy)) * .5 + .5 * min(length(dx), length(dy)), close_ = 1. - smoothstep(.006, .034, foot), fire = 0.;
+  if (close_ > .001) {
+    vec2 slip = vec2(.012, .0045) * (cloud - .5);   // hardly any: more than this folds the fine gas along the outlines of the coarse, and it turns to polished burl
+    vec3 d = gasAt(p, dx, dy, 1., vec2(2., 6.), vec2(.31, .52) + slip), f = mix(gasAt(lift, dx, dy, .93, vec2(exp2(L0) * 2., 1.7), lv * L0 + .57 + slip), gasAt(lift, dx, dy, .93, vec2(exp2(L1) * 2., 1.7), lv * L1 + .57 + slip), Lf), h = gasAt(p, dx, dy, 1.04, vec2(5., 15.), vec2(.13, .67));
+    float t1 = 1. - abs(2. * d.r - 1.), t2 = 1. - abs(2. * f.r - 1.), t3 = 1. - abs(2. * h.r - 1.);
+    // Right at the lens the ridges would draw every outline too: there the threads are simply the bright parts of the gas, soft-edged
+    float skim = max(.80, 1. - smoothstep(.0012, .0075, foot)); t1 = mix(t1, .30 + .62 * smoothstep(.36, .80, d.r), skim); t2 = mix(t2, .30 + .64 * smoothstep(.34, .80, f.r), skim); t3 = mix(t3, .25 + .6 * smoothstep(.4, .85, h.r), skim);
+    float w1 = 1. - .7 * smoothstep(.006, .018, foot); fire = lit * (.26 + .16 * (1. - w1) + .55 * w1 * pow(t1, 5.) + .60 * pow(t2, 6.) + (.20 * (h.r - .5) + .22 * pow(t3, 4.)) * (1. - smoothstep(.0015, .007, foot))) + .34 * pow(t1 * t2, 4.) * smoothstep(.1, .5, lit) + .35 * d.b * lit;
+    fire *= .42 + .95 * smoothstep(.08, .88, cloud);
+  }
+  fire = mix(fire, (soft_ + .055 * (fire - .3)) * mix(.42, 1.30, smoothstep(.15, .85, .55 * arms + .45 * cloud)) * mix(1.18, .55, smoothstep(RIN, ROUT * .62, r)), above);
+  float edge = smoothstep(RIN * .90, RIN * 1.10, r + .5 * (thread - .5)) * (1. - smoothstep(ROUT * .42, ROUT * .98, r + 5.5 * (cloud - .5) + 1.6 * (thread - .5)));
   float beta = inversesqrt(max(r - 2., .4));
   float g = sqrt(max(1. - beta * beta, .05)) / (1. - beta * uSpin * dot(vec3(-p.z, 0., p.x) / r, k)) * sqrt(1. - 2. / r);
-  // Burning: white-gold at the inner edge → orange → deep red → dark at the rim; the approaching side beams far brighter and whiter, the receding side is embers.
-  // uCool: as time stops the whole disk cools toward deep red and dims (the bright side holds out longest)
   // Art direction: drop the transverse (time-dilation) redshift so the near disk, seen side-on up close, burns instead of going dull; keep only the beaming
   float gn = g / max(sqrt(max(1. - beta * beta, .05)) * sqrt(1. - 2. / r), .05);
-  float T = pow(RIN / r, .95) * pow(gn, .8) * (1. - .55 * uCool * (1. - .3 * smoothstep(1.3, 2.2, gn)));
-  T *= .71+.56*gas+.115*skin-.142*absorption;
-  vec3 col = mix(vec3(.34, .04, .012), vec3(.9, .2, .04), smoothstep(.12, .38, T));
-  col = mix(col, vec3(1., .5, .12), smoothstep(.36, .62, T));
-  col = mix(col, vec3(1., .74, .34), smoothstep(.68, 1.02, T));
-  col = mix(col, vec3(1., .95, .84), smoothstep(1.15, 1.6, T));
-  // Approaching side bright, receding side dim, with soft highlight compression so disk texture never clips to flat white
-  vec3 x = col * pow(gn, 2.2) * pow(RIN / r, 1.8) * .69 * tex * (1. - .4 * uCool);
-  float opacity = edge*(.39+.48*n2+.27*n1+.24*fibre);
-  float lower = max(0.,-k.y);
-  x *= 1.-.32*lower*smoothstep(.28,.8,plume);
-  x *= exp(-absorption*vec3(.26,.64,.98)*path);
-  x += vec3(.85,.33,.085)*pow(gap,5.)*cell*detail;
-  return vec4(1.6 * (1. - exp(-x / 1.6)), clamp(opacity,0.,.96));
+  // White-gold inside → orange → deep red at the rim. uCool: as time stops the whole disk cools and dims (the bright side holds out longest)
+  float T = pow(RIN / r, .82) * pow(gn, .72) * (1. - .55 * uCool * (1. - .3 * smoothstep(1.3, 2.2, gn))) * (.70 + .52 * lit) + .16 * knot;
+  vec3 col = mix(vec3(.30, .028, .008), vec3(.88, .19, .035), smoothstep(.14, .40, T));
+  col = mix(col, vec3(1., .42, .10), smoothstep(.36, .64, T));
+  col = mix(col, vec3(1., .67, .30), smoothstep(.70, 1.10, T));
+  col = mix(col, vec3(1., .95, .87), smoothstep(1.15, 1.85, T));
+  vec3 x = col * pow(gn, 1.6) * pow(RIN / r, 1.3) * (.03 + 1.15 * lit * lit * (.30 + .9 * lit) + .9 * knot) * 1.15 * (1. - .4 * uCool);
+  if (close_ > .001) {
+    float q = fire * (.72 + .42 * T) * pow(gn, .5) * mix(1., 1.36 * pow(RIN / r, 1.0), above);
+    vec3 em = mix(vec3(.035, .004, .001), vec3(.62, .085, .012), smoothstep(.06, .34, q));
+    em = mix(em, vec3(1.15, .36, .055), smoothstep(.28, .56, q)); em = mix(em, vec3(1.7, .92, .34), smoothstep(.50, .84, q)); em = mix(em, vec3(2.3, 2., 1.55), smoothstep(.82, 1.25, q));
+    x = mix(x, em * (1. - .4 * uCool), close_ * .92);
+  }
+  x *= (1. + 1.1 * exp(-(r - RIN) * 1.5)) * mix(vec3(1., .46, .20), vec3(1.), smoothstep(.25, .95, edge));   // torn wisps on the inner rim are thin, so they glow orange; left white they read as grey smoke
+  // Dust among the gas: thin places near the rim are brown smoke in front of what lies behind
+  float opacity = edge * (.86 + .13 * smoothstep(.12, .62, lit)) * mix(1., .84, smoothstep(10., ROUT, r));
+  // Compress the brightest channel and carry the others with it, so bright gas stays the colour of fire instead of going to chalk
+  float m = max(x.r, 1e-4);
+  return vec4(x * (1.7 * (1. - exp(-m / 1.7)) / m), clamp(opacity, 0., .97));
 }
 // Black hole: trace rays backward from camera. Geodesics stay in the camera-BH-ray plane, integrating Schwarzschild u'' = 3u² − u (u = 1/r) over deflection angle φ;
-// accumulate disk color on each equatorial crossing (back side bends into arches above and below the shadow); rays hitting the horizon turn black, escaping ones sample the starfield along final direction
-bool trace(vec3 O, vec3 d, inout vec3 acc, inout float tr, out float ringTr, out vec3 dir){
+// note each equatorial crossing; main shades them, where neighbouring pixels can be compared for filtering (back side bends into arches above and below the shadow); rays hitting the horizon turn black, escaping ones sample the starfield along final direction
+vec3 hitP[3], hitK[3]; float hitIn[3]; int hits = 0;
+bool trace(vec3 O, vec3 d, inout float tr, out vec3 dir){
   float r0 = length(O); vec3 e1 = O / r0;
   vec3 dp = d - dot(d, e1) * e1; float L = length(dp);
   vec3 e2 = L > 1e-5 ? dp / L : normalize(cross(e1, vec3(.31, .87, .17)));
   float b = r0 * L;
   dir = d;
-  ringTr = 1.;
   // Far rays missing the disk: apply weak-field gravitational deflection only
   if (b > 60.) {
     float ts = -dot(O, d), al = 2. / b * (1. + ts / sqrt(ts * ts + b * b)) + 11.8 / (b * b) * step(0., ts);
@@ -173,12 +208,7 @@ bool trace(vec3 O, vec3 d, inout vec3 acc, inout float tr, out float ringTr, out
         vec3 rad = cos(pc) * e1 + sin(pc) * e2, tg = -sin(pc) * e1 + cos(pc) * e2;
         // True photon direction is opposite to backward trace (toward camera)
         vec3 k = normalize(mix(up, pn, f) * rad - uc * tg);
-        vec4 c = disk(rad * rc, rc, k);
-        acc += tr * c.rgb * c.a; tr *= 1. - c.a;
-        // Only the inbound crossing lies ahead of the photon orbit. Keep
-        // its optical depth even if the ray later falls through the horizon.
-        if (dot(k,rad)>0.) ringTr = pow(tr, 1./max(.18,abs(k.y)));
-        if (tr < .02) return true;
+        if (hits < 3) { hitP[hits] = rad * rc; hitK[hits] = k; hitIn[hits] = dot(k, rad); hits++; }
       }
       pc += 3.14159265;
     }
@@ -191,14 +221,30 @@ bool trace(vec3 O, vec3 d, inout vec3 acc, inout float tr, out float ringTr, out
 }
 void main(){
   vec3 rd = rayDir(gl_FragCoord.xy / uRes * 2. - 1.);
+  gMW = uMW;
   vec3 rl = rd, acc = vec3(0.); float tr = 1., ringTr = 1.;
   if (uBHon > 0.) {
     vec3 dl;
-    if (!trace(uBHc, uBHm * rd, acc, tr, ringTr, dl)) rl = normalize(dl * uBHm);   // Local → world (right-multiply by orthonormal matrix = transpose)
+    for (int i = 0; i < 3; i++) { hitP[i] = vec3(0.); hitK[i] = vec3(0., 1., 0.); hitIn[i] = 0.; }
+    bool out_ = !trace(uBHc, uBHm * rd, tr, dl); float fate = tr; tr = 1.;
+    if (out_) rl = normalize(dl * uBHm);   // Local → world (right-multiply by orthonormal matrix = transpose)
+    vec3 ax = dFdx(hitP[0]), ay = dFdy(hitP[0]), bx = dFdx(hitP[1]), by = dFdy(hitP[1]), cx = dFdx(hitP[2]), cy = dFdy(hitP[2]);
+    for (int i = 0; i < hits; i++) {
+      vec4 c = disk(hitP[i], length(hitP[i]), hitK[i], i == 0 ? ax : i == 1 ? bx : cx, i == 0 ? ay : i == 1 ? by : cy);
+      // Out of the black the fire catches: it runs along the disk from the left, white where it is just taking, through the thick strands first
+      if (uKin < 1.) {
+        float reach = uKin * 1.75 - gl_FragCoord.x / uRes.x - .55 * (vn(hitP[i] * .9 + 3.) - .5) - .22 * (1. - min(1., c.a)), lit = smoothstep(-.05, .30, reach);
+        c.rgb *= lit * (1. + 2.2 * exp(-pow((reach - .12) / .13, 2.))) + .05 * smoothstep(-.5, 0., reach); c.a *= mix(.0, 1., smoothstep(-.3, .2, reach));
+      }
+      acc += tr * c.rgb * c.a; tr *= 1. - c.a;
+      // Only the inbound crossing lies ahead of the photon orbit. Keep its optical depth even if the ray later falls through the horizon
+      if (hitIn[i] > 0.) ringTr = pow(tr, 1. / max(.18, abs(hitK[i].y)));
+    }
+    tr *= fate;
   }
   vec3 S = normalize(uSun), col = vec3(0.);
   float mu = dot(rd, S), a = uAlt, up = 0., od = 0.;
-  bool earth = false;
+  bool earth = false; float offLimb = 1.;   // offLimb: the sky begins over a pixel and a half, not on a stair
   // Earth: shrinks to a speck once warp starts (huge uAlt); shaded until it is under half a pixel across (a hard cut at a = 30 dropped a 45 px globe in one frame)
   if (a < 30. || (1. + a) * uPix < 2.) {
     // Earth's frame pitched by uTilt about the horizontal axis across the sun's azimuth (limb rises toward the sun); sun disk and stars stay in world frame
@@ -219,13 +265,17 @@ void main(){
     // Looking level, the ray grazes the most air: ease from that horizon value to the overhead value up as the ray tilts up (a hard switch at re.y = 0 drew a straight seam across the sky)
     od = re.y < 0. ? exp(-hT / 2.2e-3) : mix(exp(-a / 2.2e-3), up, smoothstep(0., .2, re.y));
     // Sky glow: violet dusk and golden sunward glow at low altitude; fades to black higher up, leaving only Earth's atmospheric limb (blue, orange sunward)
-    vec3 low = mix(vec3(.3, .2, .42), vec3(1., .52, .24), pow(max(mu, 0.), 3.));
+    // (the fire lies along the horizon as a band and lets go upwards into violet: round the sun alike in all directions it was a brown disc)
+    float hEl = asin(clamp(re.y, -1., 1.)) + acos(1. / (1. + a)), lying = exp(-max(hEl, 0.) / .17), sunward = pow(max(mu, 0.), 3.);
+    vec3 low = mix(vec3(.25, .185, .45), vec3(.66, .30, .36), sunward * exp(-max(hEl, 0.) / .55)); low = mix(low, vec3(1.22, .56, .20), lying * (.30 + .70 * sunward));
     vec3 rim = mix(vec3(.12, .32, 1.), vec3(1., .45, .16), pow(max(mu, 0.), 5.));
     col = mix(rim * 1.6, low, min(up, 1.)) * od + rim * .08 * exp(-hT / 1.2e-2) * (1. - up);
     // Twilight dome: glow over the limb, brightest toward the hidden sun, its height uTw (radians above the limb) shrinking as we climb
-    float hEl = asin(clamp(re.y, -1., 1.)) + acos(1. / (1. + a));
+    offLimb = smoothstep(0., 1.1 * uPix, hEl);
     vec3 tw = mix(vec3(.05, .08, .26), vec3(.95, .42, .16), pow(max(mu, 0.), 8.)) * (.3 + .7 * pow(max(mu, 0.), 2.));
     col += tw * exp(-max(hEl, 0.) / uTw) * step(0., hEl) * uTwK * 1.4;
+    // Climbing, the sky empties from the top: fire stays round the sun, overhead goes to indigo and then to night
+    if (uG < 1.) { float high = max(smoothstep(.02, .80, re.y), .72 * smoothstep(.06, .62, 1. - mu) * smoothstep(-.02, .22, re.y)) * (1. - .85 * pow(max(mu, 0.), 9.)); col = mix(col, col * vec3(.10, .115, .27), high * (1. - uG)); }
     // A thin, clearly blue line of atmosphere hugging the limb (uE, 15.9–16.85 s): a few pixels thick, whitening at its base, only gold right at the sun
     if (uE > 0. && hEl >= 0.) { float hp = hEl / uPix, bw = exp(-pow(abs(hp - 3.2) / 2.6, 2.)) * (1. - .85 * pow(max(mu, 0.), 900.));
       col = mix(col, vec3(.075, .26, .73), uE * bw * .69 * (1. - uG)*(1.-up)) + uE * vec3(.5, .7, 1.) * exp(-hp / 2.1) * .23*(1.-up) * (1. - uG); }
@@ -263,71 +313,127 @@ void main(){
         float arm = .5 + .31*cos(curl) + .19*cos(2.7*log(rho+.1)+4.*th+vn(P*640.)*4.);
         arm = mix(arm, f, .48);
         float storm = exp(-rho * rho * .5) * (.25 + .75 * arm) * smoothstep(.08, .2, rho);
-        float covN = .52 + .38 * (mid - .5) + .34 * (big - .5) - .3 * smoothstep(.05, .6, up);
-        float fN = f + .2 * (streets - .5 * stK) + .55 * storm;
-        // Soft, wispy edges and thin cloud between the masses (hard-edged same-size blobs are what read as a camouflage floor)
-        float clN = smoothstep(covN - .12, covN + .3, fN + .12 * (vn(q * .25) - .5));
-        float sw = exp(-rho * rho * .3);                                   // Storm: solid spiral arms, clear gaps, an open eye
-        clN = mix(clN, smoothstep(.3, .62, arm) * smoothstep(.12, .3, rho), sw * .73);
+        // The weather is baked (go/behind-notes/render/weather.c): how much cloud, and the low sun's light on it. Only the raggedness of what is close below is added here
+        float mr = length(X); vec2 mu2 = vec2(dl, df) / sqrt(mr + .02) * 1.00995 * .4985 + .5;
+        // The baked sheet is drawn in long clean curves; low over it the wind frays them: every edge pushed about by eddies of three sizes, then broken into tufts
+        float frayK = 1. - smoothstep(.5, 1., uG); vec2 fray = vec2(0.);
+        if (frayK > 0.) fray = ((vec2(vn(P * 95. + 2.), vn(P * 95. + 31.)) - .5) * .0085 + (vec2(vn(P * 260. + 5.), vn(P * 260. + 17.)) - .5) * .0046 * (1. - smoothstep(.3, .9, px * 260.)) + (vec2(vn(P * 740. + 8.), vn(P * 740. + 23.)) - .5) * .0014 * (1. - smoothstep(.3, .9, px * 740.))) * frayK;
+        // (the axes are turned before the finest noise is read, and it is bent by the larger eddies, or its grid shows as a weave)
+        vec3 Q = vec3(dot(P, vec3(.36, .48, -.80)), dot(P, vec3(-.80, .60, 0.)), dot(P, vec3(.48, .64, .60))) + vec3(fray, fray.x - fray.y) * .55;
+        float n1 = vn(Q * 620.), n2 = vn(Q.yzx * 1420. + n1 * 1.3), far1 = 1. - smoothstep(.25, .8, px * 1420.);
+        float puff = (n1 - .5) * .62 * (1. - smoothstep(.25, .8, px * 620.)) + (n2 - .5) * .55 * far1 + (f - .5) * .22 * (1. - smoothstep(.25, .8, fp));
+        vec2 mu3 = mu2 + fray;
+        float clN = texture2D(uAir, vec2(mu3.x, .5 + .5 * mu3.y), 1.3 * uG).r, sunN = texture2D(uAir, vec2(mu3.x, .5 * mu3.y)).r;
+        clN = clamp(clN + puff * .6 * smoothstep(0., .3, clN) * (1.15 - clN), 0., 1.); float fN = .42 + .45 * clN; clN *= 1. - .94 * smoothstep(0., .22, up);   // (from this low the baked sheet is only a smear)
+        float thick = clN; clN = 1. - pow(1. - clN, 1.35);
         float u = df / max(uDh, 1e-4) - uSw, lit = smoothstep(-.24, .28, u), warm = exp(-max(u, 0.) / .35) * lit;
         // Pulling away (uG): the sweep hands over to the globe's true day and night, warm along the terminator
         float nG = dot(N, daylight);   // globe lighting leans a little toward the camera so the crescent reads as a fat sunlit arc
         lit = mix(lit, smoothstep(-.06, .1, nG), uG); warm = mix(warm, (1. - smoothstep(0., .4, nG)) * lit, uG);
-        // Relief toward the sun: tops facing it bright, the far side falls into long blue shadow
-        vec3 sq = q * .3, sh3 = vec3(F2.x, 0., F2.y) * .7;
+        // Tops facing the sun bright and warm, the far side in long blue shadow
         float groundPx = px/max(.18,abs(dot(re,N)));
-        float relief = (vn(sq) - vn(sq + sh3)) * (1.-smoothstep(.25,.85,groundPx*270.));
-        float rel = mix(clamp(.88 + .95 * relief + .15 * (f - .5), .25, 1.2), .6 + .5 * arm, sw * .7);
-        vec3 cLit = mix(vec3(1., .92, .84), vec3(1., .6, .28), warm) * (.5 + .45 * fN) * rel * .9;
-        cLit = mix(vec3(.16, .24, .48) * (.5 + .5 * fN), cLit, smoothstep(.3, .75, rel));
+        float rel = clamp(sunN * 1.22 + puff * .34, 0., 1.3);
+        vec3 cLit = mix(vec3(.30, .38, .60), mix(vec3(1.02, .95, .88), vec3(1.1, .62, .30), warm), smoothstep(.12, .92, rel)) * (.42 + .58 * rel) * (.52 + .48 * thick);
         vec3 cNight = vec3(.002, .004, .009) * (.5 + .8 * fN) * (1. - .81*uG);
         vec3 cN = mix(cNight, cLit, lit);
         // Sea: near black at night; lit, a sparkling glint path straight from the sun toward the camera
-        float ratio = df > 0. ? dl / df : 9., glK = 1. - smoothstep(.2, .6, px * 1800.);
-        float gl = exp(-ratio * ratio / .004) * (.35 + mix(.6, 3.2 * pow(vn(vec3(X * 1800., uTau * 3.)), 4.), glK)) * smoothstep(-.02, .05, df) * (1. - uG);
+        // The sun's road on the water: narrow at the horizon, breaking up and widening toward us, brightest where the water is roughest
+        float ratio = df > 0. ? dl / df : 9., rough = vn(P * 90.) * .6 + vn(P * 340.) * .4, wideG = .0022 + .011 * smoothstep(1., .1, df / max(uDh, 1e-4)); 
+        // Flecks of light on the swell: three sizes on three differently turned grids, bent, and a little longer across than along (one plain grid came out as little rectangles)
+        float seaFar = smoothstep(.25, .8, px * 1500.), spark = .5;
+        if (seaFar < 1. && abs(ratio) < .6) { vec3 K = vec3(dl * .74, df * 1.25, .3) * 1500. + vec3(fray * 260., uTau); K.xy = mat2(.92, .39, -.39, .92) * K.xy + 1.3 * vec2(vn(K * .47), vn(K.yxz * .47 + 9.));
+          float s3 = .42 * vn(K) + .33 * vn(vec3(mat2(.31, .95, -.95, .31) * K.xy * 1.63, K.z * 1.4 + 4.)) + .25 * vn(vec3(mat2(-.68, .73, -.73, -.68) * K.xy * 2.9, K.z * 2.1 + 7.)); s3 = smoothstep(.46, .82, s3); spark = mix(s3 * s3 * 5.2, .5, seaFar); }
+        float gl = (exp(-ratio * ratio / wideG) * (.12 + 1.1 * rough * rough + .55 * spark * rough) + .16 * exp(-ratio * ratio / (wideG * 9.)) * rough * (.3 + spark)) * smoothstep(-.02, .05, df) * (1. - uG);
         // A glint can only survive in open water with direct sunlight.
-        gl *= min(1.,uSunI)*(1.-smoothstep(.04,.87,clN))*(.46+.74*mid);
+        gl *= min(1.,uSunI)*(1.-smoothstep(.04,.87,clN))*smoothstep(.25,.68,sunN)*(1. - .9 * smoothstep(0., .22, up));
         vec3 sN = mix(vec3(.001, .0018, .0045), vec3(.012, .03, .075) + vec3(1., .72, .42) * gl * (1.2 + 1.5 * warm), lit);
         // City lights: on land, in clusters, pinpoints up close that average into a warm glow far off; dimmed under cloud, gone in sunlight
-        float land = smoothstep(.48, .56, vn(P * 9. + 1.3) + .25 * (vn(P * 40.) - .5)), dens = .75 * pow(smoothstep(.5, .95, vn(P * 160. + 3.) + .25 * (vn(P * 600. + 1.) - .5)), 1.6);   // Town density: dense cores thinning out to scattered lights
+        // Where people live is baked (go/behind-notes/render/land.c): the real coast of the planet below, its ports and villages, and the roads between them.
+        // Past the edge of that map, noise will do
+        vec3 E0 = texture2D(uLand, mu2).rgb; E0 *= E0;
+        vec2 tw = vec2(dl / .30 + .5, (df + .02) / .30), te = min(tw, 1. - tw); float here = smoothstep(0., .08, min(te.x, te.y));
+        float lived = texture2D(uTowns, vec2(tw.x, .5 + .5 * clamp(tw.y, .002, .998))).r, way = texture2D(uTowns, vec2(tw.x, .5 * clamp(tw.y, .002, .998))).r;
+        float land = smoothstep(-.012, .008, E0.r - .62 * E0.b), dens = mix(.75 * pow(smoothstep(.5, .95, vn(P * 160. + 3.) + .25 * (vn(P * 600. + 1.) - .5)), 1.6), lived * lived, here);   // Town density: dense cores thinning out to scattered lights
         // A web of roads follows the boundaries of irregular blocks. Integrate
         // unresolved lights into the glow under clouds instead of white dots.
         vec2 district = X * 460. + vec2(mid, big)*3.;
         float route = abs(vn(vec3(district,.7))-.49);
         float footprint = px*460./max(.16,abs(dot(re,N)));
         float width = .011 + .36*footprint;
-        float roads = exp(-route/width)*.011/width;
+        float roads = exp(-route/width)*.011/width, lane = max(.00011, 1.1 * px); roads = mix(roads, way * exp(-(1. - way) * .0009 / lane) * .00011 / lane * 1.6, here); route = mix(route, (1. - way) * .09, here);
         vec2 block = X*6800.;
         float bld = vn(vec3(block,3.4)), cluster = vn(vec3(district*1.72,2.8));
-        float lots = h13(vec3(floor(block*1.7),7.));
+        float lots = h13(vec3(floor(block*1.7),7.)), nearK = smoothstep(.55,.20,px*11560./max(.35,abs(dot(re,N))));
+        if (nearK > 0.) { vec2 b3 = block*5.1, ib = floor(b3), fb_ = abs(fract(b3)-.5); lots = mix(lots, h13(vec3(ib,3.))*smoothstep(.46,.30,max(fb_.x,fb_.y))*(.55+.75*lots), nearK); }   // low down, blocks come apart into houses
         float lamps = mix(pow(bld,4.)*(.35+7.*pow(lots,5.)),.13,smoothstep(.09,.28,footprint));
         float town = dens*(.21+cluster*cluster*2.);
         float lp = (.018+lamps*1.4)*town + roads*(.007+town*2.7) + .13*town*town;
         vec3 sodium = mix(vec3(1.,.39,.105),vec3(1.,.8,.55),cluster);
         vec3 city = sodium*land*(1.-lit)*(lp*2.8*exp(-3.2*clN)+.018*town*clN);
-        vec3 flash = vec3(.7, .82, 1.) * uFl * exp(-rho * rho * 5.4) * (.12 + .88 * clN) * 1.37;
+        // A knock goes through the streets as a ring, and every window it passes looks up
+        float called = 0.; { vec2 at = gl_FragCoord.xy / uRes * 2. - 1.;
+          for (int i = 0; i < 3; i++) { vec4 k = uPoke[i]; if (k.z < 0.) continue; float l = length((at - k.xy) * vec2(k.w, 1.)), w = (l - k.z * 1.15) * 6.;
+            called += (exp(-w * w) + .7 * smoothstep(k.z * 1.15, k.z * 1.15 - .3, l) * exp(-k.z * 1.4)) * exp(-k.z * .8) * smoothstep(0., .06, k.z); } }
+        // Some of those windows are screens, and someone is talking to one of the three behind each: orange asks, green answers, blue cuts in
+        if (lit < .98 && uOrbit.x > 1.) {
+          float lean = max(.10,abs(dot(re,N))); vec2 V2 = normalize(re.xz), W2 = vec2(-V2.y,V2.x);
+          for (int j=0;j<2;j++) {
+            float scale = j==0 ? 330. : 900.; vec2 hc = X*scale, id = floor(hc); vec3 h = h33(vec3(id,9.+float(j)));
+            if (h.z < (j==0 ? .30 : .45)) continue;
+            vec2 off = (hc-id-.25-.5*h.xy)/scale, in_ = min(hc-id, 1.-hc+id); float rim_ = smoothstep(0., .24, min(in_.x, in_.y));   // its glow dies before its plot of ground ends, or the plot itself showed
+            vec2 e = abs(vec2(dot(off,W2),dot(off,V2)*lean))/px*mix(640.,330.,step(uRes.y,uRes.x))/uRes.y; float r = length(e), pane = 1.-smoothstep(.8,1.5,max(e.x/2.1,e.y/1.5)), cellPx = 1./scale/px*lean;
+            float who = floor(fract(h.x*57.31)*3.), beat = uOrbit.x*1.7+h.y*5., turn = floor(beat), say = step(abs(mod(turn+floor(h.z*31.),3.)-who),.5);
+            float typing = say*smoothstep(0.,.08,fract(beat))*(1.-smoothstep(.72,1.,fract(beat)))*(.62+.38*step(.35,fract(beat*4.7+h.x*9.)));
+            typing = max(typing, min(1.6, called * 1.7));
+            vec3 hue = who<.5 ? vec3(1.,.30,.11) : who<1.5 ? vec3(.10,.92,.52) : vec3(.20,.46,1.);
+            city += hue*(.10+1.25*typing)*(pane*1.5+exp(-r/3.4)*.15*rim_)*smoothstep(8.,26.,cellPx)*(1.-lit)*smoothstep(.05,.5,land)*(.10+.9*smoothstep(.0,.16,dens+.9*exp(-route*26.)))*exp(-2.6*clN);
+          }
+        }
+        city *= 1. + 1.5 * called;
+        // Thunderstorms seen from above: no bolts, only heads of cloud lighting up from inside, one setting off the next, each with a stutter of its own. The light
+        // finds the lumps in the cloud and comes out bluest at the edges
+        vec3 flash = vec3(0.);
+        if (lit < .9 && uOrbit.x > 1.5) {
+          float lumps = .44 * vn(Q * 420. + 7.) + .28 * vn(Q.zxy * 980. + 1.1 * n1) + .16 * vn(Q.yzx * 2700. + 1.3 * n2) + .12 * f; lumps = smoothstep(.32, .68, lumps);
+          for (int k = 0; k < 7; k++) {
+            float n = float(k), a1 = n * 2.4 + .6, turn = uOrbit.x * (1.15 + .22 * fract(n * .37)) + n * .381, it = floor(turn), ft = fract(turn);
+            vec2 jit = vec2(fract(sin(it * 12.7 + n * 3.1) * 437.5), fract(sin(it * 31.3 + n * 7.7) * 917.3)) - .5;
+            vec2 at = F2 * .058 - L2 * .004 + (F2 * sin(a1) * .7 + L2 * cos(a1) * 1.5) * (.007 + .0042 * n) + (F2 * jit.x + L2 * jit.y) * .006;
+            float blink = exp(-ft * 9.) + .8 * exp(-abs(ft - .13) * 34.) + .45 * exp(-abs(ft - .24) * 26.); if (blink < .02) continue;
+            float d1 = length((X - at) * vec2(1.)) / (.0034 + .0030 * fract(n * .618 + it * .27));
+            float body = exp(-d1 * d1 * (1.15 - .75 * lumps)), core = exp(-d1 * d1 * 5.);
+            flash += blink * (mix(vec3(.30, .42, 1.), vec3(.78, .84, 1.), body) * body * (.10 + 1.5 * lumps) + vec3(1., .95, 1.) * core * (.3 + 1.1 * lumps)) * (.55 + .9 * fract(sin(it * 5.1 + n) * 91.7));
+          }
+          flash *= (1. - lit) * smoothstep(1.5, 2.4, uOrbit.x) * (1. + .8 * uFl) * (1. - uG);
+        }
         // Broad weather fronts with a curl in the mid latitudes. Fade the
         // subpixel lights and street detail as the globe recedes.
         if (uG > 0.) {
-          vec3 wind = P*3.8;
-          wind.xz += vec2(vn(P*5.3),vn(P*5.3+8.)) * 1.7;
-          float front = vn(wind)*.5+vn(wind*2.6)*.32+vn(wind*6.8)*.18;
-          float filaments = (vn(wind*vec3(13.,22.,24.)+mid)-.5)*(1.-smoothstep(.002,.008,groundPx));
-          float cover = smoothstep(.41,.7,front + .22*(mid-.5) + .14*(f-.5) + .16*filaments);
-          clN = mix(clN,cover,uG);
           // Overhead sun glare narrows to an ocean glint. Let the weather
           // cast a soft shadow in the gaps facing away from the sun.
           float shine = pow(max(dot(reflect(re,N),daylight),0.),110.);
-          float shade = smoothstep(.44,.72, vn(wind+.12*daylight)*.65+.35*mid);
-          vec3 ocean = vec3(.008,.052,.152)*(.28+1.04*max(nG,0.)) + vec3(.16,.195,.24)*shine;
-          cN *= mix(vec3(1.),(.32+1.07*sqrt(max(nG,0.)))*(.92+.36*cover+.36*filaments)*vec3(.97,1.09,1.24),uG);
-          sN = mix(sN,ocean*lit*(1.-.47*shade),uG);
+          float shade = 1.-smoothstep(.2,.7,sunN);
+          float sunUp = max(nG,0.);
+          // Land under it: broken coasts, shallows round them, forest running out into desert
+          // (baked: go/behind-notes/render/land.c; stored as square roots). The sea is the only thing bluer than it is red
+          vec3 E = texture2D(uLand, mu2).rgb; E *= E; float ld = smoothstep(-.02,.012,E.r-.62*E.b);
+          vec3 ocean = E*mix(.62+1.15*sunUp,.40+1.55*sunUp,ld) + vec3(.30,.34,.38)*shine*(1.-ld);
+          // Thin cloud lets the ground through; thick cloud is white on top and blue in its own shadow. Then the air over all of it
+          // From out here the big masses alone look like cut paper: the same weather again, smaller and turned, tears them into streaks and strews the clear sea with specks
+          vec2 k1 = clamp(abs(fract(mat2(.80,.60,-.60,.80)*mu2*1.55+.13)*2.-1.),.03,.97), k2 = clamp(abs(fract(mat2(.31,.95,-.95,.31)*mu2*3.9+.37)*2.-1.),.03,.97);
+          float fine1 = texture2D(uAir,vec2(k1.x,.5+.5*k1.y)).r, fine2 = texture2D(uAir,vec2(k2.x,.5+.5*k2.y)).r, tear_ = smoothstep(.0011,.0032,uPix*max(uAlt,.001)), torn = thick*mix(1.,.90,tear_)+((fine1-.42)*.42+(fine2-.42)*.20)*tear_;
+          clN = mix(clN,(1.-pow(1.-smoothstep(.16,1.10,torn+.03*(f-.5)),1.25))*.95,uG); thick = mix(thick,clamp(torn,0.,1.),uG); rel *= mix(1.,.80+.40*fine1,uG*tear_);
+          vec3 white = mix(vec3(.17,.26,.44),vec3(.96,.96,.95),smoothstep(.12,1.05,rel*(.62+.5*thick)))*(.24+.92*sqrt(sunUp))*mix(vec3(1.34,.74,.40),vec3(1.),smoothstep(-.02,.15,nG));
+          cN = mix(cN,mix(cNight,white,lit),uG);
+          sN = mix(sN,(ocean*(1.-.55*shade)+vec3(.010,.036,.086)*(.75+.6*sunUp))*lit,uG);
+          city *= mix(1.,ld*1.6,uG);
         }
-        g = mix(g, mix(sN, cN, clN) + city*(1.-.96*uG) + flash, uE);
-        dayH = mix(day, lit * (.6 + .4 * warm), uE);
+        float rimAir = pow(max(0.,1.-max(dot(N,-re),0.)),3.2);
+        g = mix(g, mix(sN, cN, clN) + city*(1.-.96*uG) + flash + vec3(.07,.24,.66)*rimAir*lit*uG*1.25, smoothstep(0., .10, uE));   // (the ground is already the night one when the first hole in the deck opens; the rest of uE comes slower)
+        dayH = mix(day, lit * (.6 + .4 * warm), smoothstep(0., .10, uE));
       }
       float vz = max(dot(N, -re), 0.), hz = exp(-vz * 6.5);                 // Grazing view occluded by atmospheric haze
-      hz *= mix(.014,1.,limb);
+      hz *= mix(.014,1.,limb)*(1.-.62*uG);
       g = mix(g, mix(vec3(.4, .42, .85), vec3(1., .58, .32), pow(max(mu, 0.), 2.)*(1.-uOrbit.y)) * (.25 + .9 * dayH), hz * .8);
       // Integrate partial coverage along the apparent horizon.
       float coverage = smoothstep(0.,1.42*uPix,-hEl);
@@ -338,17 +444,27 @@ void main(){
     if (uOrbit.z>0.) {
       vec2 view = vec2(dot(re.xz,vec2(-fh.z,fh.x)),dot(re,fh));
       vec3 emission = vec3(0.);
-      float slope = view.x/max(.2,view.y);
-      for (int j=0;j<3;j++) {
+      float slope = view.x/max(.2,view.y), above_ = smoothstep(-.035,.02,hEl);
+      for (int j=0;j<4;j++) {
         float layer = float(j), u = slope*8.+layer*3.7;
         float phase = u+uOrbit.x*1.08;
-        float z = .048+.011*sin(phase)+.003*sin(phase*2.31+u*.31)+.014*sin(u*.35)+.016*layer;
+        float z = .048+.011*sin(phase)+.003*sin(phase*2.31+u*.31)+.014*sin(u*.35)+.013*layer;
+        // The ribbon itself is crimped, tighter where it bends; without that a fold seen from above was one smooth scalloped sheet
+        float crimp = vn(vec3(u*2.1,layer*7.+2.,uOrbit.x*.5))-.5, fine_ = vn(vec3(u*5.6+crimp*3.,layer*5.,uOrbit.x*.9))-.5; z += .0068*crimp+.0016*fine_;
         float t = z/max(.2,view.y);
         float y = (a+re.y*t+.5*t*t-.009)*147.;
         float streak = .33+.64*vn(vec3(u*6.2,layer*4.,uOrbit.x*.7))+.22*vn(vec3(u*27.,layer,uOrbit.x*.84));
-        float density = smoothstep(-.19,.018,y)*exp(-max(y,0.)*(2.9-.93*streak));
+        // Each ray hangs to its own depth, and the ribbon comes and goes along its length. Over the ground the tall glow thins out: only the hem and single rays are left
+        float ray_ = vn(vec3(u*13.+crimp*6.,layer*9.,uOrbit.x*.8)), over = 1.-above_, along = .30+1.0*smoothstep(.28,.68,vn(vec3(u*.62+layer*3.1,layer*2.,uOrbit.x*.22)));
+        y += .11*(ray_-.45)*(1.+over);
+        float density = smoothstep(-.26-.16*over,.05,y)*exp(-max(y,0.)*(2.9-.93*streak+over*(5.6-4.4*ray_)))*mix(1.,along*1.2,.35+.65*over);
         emission += density*streak*mix(vec3(.021,.42,.25),vec3(.23,.085,.4),smoothstep(.086,.77,y))/(1.+1.26*layer);
       }
+      // Knock and the curtain catches: a bright fold runs away from the place on both sides, flushed with rose where it was struck
+      float lit = 0., rose = 0.; vec2 at = gl_FragCoord.xy / uRes * 2. - 1.;
+      for (int i = 0; i < 3; i++) { vec4 k = uPoke[i]; if (k.z < 0.) continue; vec2 d = (at - k.xy) * vec2(k.w, 1.); float w = (abs(d.x) - k.z * 1.0) * 4., on = smoothstep(0., .08, k.z);
+        lit += (exp(-w * w) * exp(-k.z * .9) + .8 * exp(-dot(d, d) * 3.) * exp(-k.z * 1.8)) * on; rose += exp(-dot(d, d) * 2.2) * exp(-k.z * 1.3) * on; }
+      emission = emission * (1. + 2.6 * lit) + vec3(.85, .16, .42) * dot(emission, vec3(.5)) * rose * 2.2;
       col += emission*uOrbit.z*smoothstep(.2,.75,view.y);
     }
   }
@@ -370,7 +486,8 @@ void main(){
       float source2 = dot(sky,sky)*uStarStretch*uStarStretch;
       correction = eye * sqrt(max(0.,1./max(1e-9,source2)-1./max(1e-9,dot(eye,eye))));
     }
-    col += (stars(rl,correction) + milky(rl)) * uStars * (1.-.94*uOrbit.y) * (1.-smoothstep(.03,.3,up)) * (1. - min(od * 3., 1.) * (1. - up));
+    if (uMilk > 0.) col += galaxy(rl) * offLimb * (1. - smoothstep(.03, .3, up));
+    col += (stars(rl,correction) + milky(rl)) * offLimb * uStars * (1.-.94*uOrbit.y) * (1.-smoothstep(.03,.3,up)) * (1. - min(od * 3., 1.) * (1. - up));
   }
   // Photon ring: a hair-thin white-gold line hugging the shadow (rays grazing the critical impact parameter 3√3), lit as the pull-back starts so it is the first thing seen closing in from the frame edges
   if (uBHon > 0. && uSparse > 0.) {
@@ -382,9 +499,17 @@ void main(){
     float delta = (b-critical) / (.027 + .0022*r0);
     float iris = smoothstep(.22,.88,e1.y) * uRingX;
     float approach = uSpin * dot(cross(e1,d),vec3(0.,1.,0.))*r0/critical;
-    vec3 tint = mix(vec3(1.,.46,.15),vec3(1.,.91,.73),smoothstep(-.94,.28,approach));
-    float glow = (exp(-delta*delta) + .09*exp(-abs(delta)*.55)) * uRing * (1.-.55*uCool);
-    if (cz < 0.) acc += tint * glow * (.88+.42*approach) * (.61*iris*ringTr + .46*tr*tr);
+    // What it is made of is the whole disc again, wrapped round once and squeezed into fine hoops, and inside that, round twice, one hard bright thread. Nothing at all within it:
+    // the edge is a cut. The side that turns towards us burns, the other smoulders
+    vec3 rx = normalize(cross(e1,vec3(.05,.12,1.))), ry = cross(e1,rx); float ang = atan(dot(d,ry),dot(d,rx)), dl = delta + .02;
+    float wander = .22*sin(ang*2.+.7)+.13*sin(ang*5.-uTau*.7), hoops = 0.;
+    for (int i = 0; i < 3; i++) { float k = dl*(5.+9.*float(i))+wander*(1.+float(i)), c0 = floor(k), w0 = fract(k); w0 = w0*w0*(3.-2.*w0);
+      hoops += mix(fract(sin(c0*78.233+float(i)*9.1)*43758.5453),fract(sin((c0+1.)*78.233+float(i)*9.1)*43758.5453),w0)*(i==0?.5:.3); }
+    float clump = .72+.28*sin(ang*3.-uTau*1.3+dl*2.)*sin(ang*7.+uTau*.9+1.3), toUs = smoothstep(-.95,.75,approach);
+    float body = smoothstep(-.05,.10,dl)*exp(-max(dl,0.)*1.05)*(.10+1.5*hoops*hoops)*clump, thread = exp(-dl*dl/.022)*3.4;
+    vec3 tint = mix(vec3(.70,.18,.030),vec3(1.7,.78,.27),toUs);
+    float glow = uRing * (1.-.55*uCool); vec3 ringC = tint*(body*1.7+thread*(.45+.55*clump)) + vec3(1.,.42,.12)*.035*exp(-abs(delta)*.8);
+    if (cz < 0.) acc += ringC * glow * (.61*iris*ringTr + .46*tr*tr);
   }
   if (uRake.y>0.) {
     vec2 q=(gl_FragCoord.xy-.5*uRes)/uRes.y;
@@ -415,47 +540,40 @@ void main(){
     vec2 qo = q - vec2(0., uGY); float ro = length(qo), po = atan(qo.y, qo.x);
     float bo = vn(vec3(cos(po) * 2.6, sin(po) * 2.6, 9.)), O = uNO * (.22 + .8 * bo) + uNO * uNO * .45;
     float gap = uNO > 0. ? 1.-smoothstep(-.23,.28,ro-O) : 0.;
-    float foreground = 0.;
+    float foreground = 0., opened = 1.;
     if (uNeb > 0.) {
-      float zz = log(r + .02) * 1.7 - uNZ, wall = smoothstep(.014, .33, r);
-      // Flying in (uNF 0..1): a small glow far ahead first, then the gas reaches the edges strand by strand, each direction in its own time
-      float an = vn(vec3(cos(ph) * 3.1, sin(ph) * 3.1, 4.)) * .7 + vn(vec3(cos(ph) * 9., sin(ph) * 9., 1.)) * .3;
-      float F = uNF * (.15 + .75 * an) + uNF * uNF * uNF * .6, arrive = smoothstep(-.02, .1, F - r);
-      wall = (wall + (1. - wall) * 1.6 * (1. - uNF) * smoothstep(.0, .1, uNF)) * arrive * (1. - gap);
-      vec2 axis = vec2(cos(ph),sin(ph));
-      // A remote emission shelf has almost no parallax. The dark
-      // striation crossing it belongs to cooler material much closer in.
-      vec2 drift=q*(1.1-.056*uNZ)+vec2(.033*sin(uNZ*.86),-.011*uNZ);
-      vec3 pp=vec3(drift*5.3,zz*.069);
-      pp.xy+=.43*vec2(vn(pp*2.8),vn(pp*2.4+2.));
-      // Distant emission drifts more slowly than the dark foreground.
-      // Shear the filaments along the folds of that nearer dust layer.
-      vec3 farGas = pp + vec3(0.,0.,uNZ*.057);
-      float folds = vn(pp*1.45);
-      pp.xy += vec2(-axis.y,axis.x) * (folds-.5)*.72;
-      // The nearer walls have depth. Trace a short oblique path through
-      // gas clumps rather than stretching the whole field radially.
-      vec3 volume = vec3(drift*2.6,-uNZ*.082);
-      float glow = 0., trans = 1.;
-      for (int j=0; j<5; j++) {
-        vec3 p = volume+vec3(q*.63,.32)*float(j);
-        float d = vn(p*3.+folds)*.57+vn(p*7.2)*.26+vn(p*16.1)*.17;
-        float opacity = .66*smoothstep(.36,.72,d);
-        glow += opacity*trans*(.33+1.85*vn(p*4.6+8.));
-        trans *= 1.-opacity;
+      // Out of the warp the cloud is far ahead and small; it rushes up to full size with its own ragged edge
+      float rush = 1. - uNF, away = 1. + 7. * rush * rush * rush, here = smoothstep(.0, .22, uNF) * uGas;
+      vec2 curl = vec2(vn(vec3(q * 7., uNZ * .22)), vn(vec3(q * 7. + 9., uNZ * .22 + 4.))) - .5;
+      vec2 fine = vec2(vn(vec3(q * 58., 3.)), vn(vec3(q * 58. + 5., 8.))) - .5;
+      // The far cloud: barely moves, so everything nearer slides against it
+      float farther = (1.16 - .052 * uNZ) * away * (1. - .34 * uNO);
+      // We break out through a bubble: the gas is not cut away, it is pushed aside from where the galaxy core lies (part of the way only: all of it, and the rim is drawn out into layers like an agate)
+      float blown = uNO > 0. ? (.12 * uNO + .95 * uNO * uNO) * (.76 + .36 * bo + .12 * vn(vec3(cos(po) * 7.5, sin(po) * 7.5, 15. + ro * 2.))) : 0., rs = max(0., ro - blown * exp(-max(ro - blown, 0.) / (1.1 + .9 * blown))); vec2 qn = uNO > 0. ? vec2(0., uGY) + qo * ((rs + .60 * min(blown, ro)) / max(ro, 1e-3)) : q;
+      vec2 w = qn * farther + vec2(.020 * sin(uNZ * .5) - .035, .045 - .012 * uNZ) + curl * .012 + fine * .0022;
+      vec2 wu = vec2(w.x / 3., w.y / 1.425) + .5, wi = smoothstep(vec2(0.), vec2(.03, .04), min(wu, 1. - wu));
+      vec3 wc = texture2D(uWall, wu).rgb; float hide = texture2D(uCover, vec2(wu.x * 1616. / 1792., wu.y * 768. / 2304.)).r;
+      // Its rim is as ragged as the gas itself: thin places give way first, the thick filaments hang on longest, lit from behind by the galaxy
+      float parted = 0., lit = 0.;
+      if (uNO > .001) {
+        vec3 broad = texture2D(uWall, wu, 4.).rgb, mid = texture2D(uWall, wu, 1.5).rgb; float T = clamp(.55 * sqrt(dot(broad, vec3(.33))) * 1.5 + .55 * (dot(mid, vec3(.33)) - dot(broad, vec3(.33))) * 4. + .25 * hide, 0., 1.);
+        const mat2 TURN = mat2(.737, .676, -.676, .737); vec2 o2 = w * 8. + curl; float t2 = 0., am = .5;
+        for (int j = 0; j < 4; j++) { o2 = TURN * o2 * 2.03 + 3.7; float f = vn(vec3(o2, float(j) * 5.)); t2 += am * (1. - abs(2. * f - 1.)); am *= .56; }
+        float need = (.25 + .75 * uNO) * (1.12 - 1.05 * T - 2.2 * (t2 - .60) * smoothstep(.30, .04, rs) - .55 * (bo - .5)), e = rs - need * .62 + .12 * (1. - uNO);
+        parted = 1. - smoothstep(-.08, .20, e) * smoothstep(0., .07, rs) * (1. - smoothstep(.62, 1., uNO + .30 * (.5 - T)));
+        lit = smoothstep(0., .10, rs) * exp(-rs * 4.) * (1. - parted) * smoothstep(0., .25, uNO) * (.3 + .9 * t2);
       }
-      float gs = vn(farGas * 1.2) * .41 + vn(pp * 2.7 + 3.) * .28 + vn(pp * vec3(6.3, 6.3, 3.) + 7.) * .17 + vn(pp * vec3(15., 15., 5.) + 2.) * .14;
-      vec3 gc = mix(vec3(.56,.27,.19), vec3(.16,.37,.98), smoothstep(.38, .62, vn(pp * .55 + 11.)));
-      float dust = smoothstep(.48,.74,.64*folds+.36*vn(pp*vec3(8.,8.,3.)+1.));
-      gs = mix(gs,.26+.27*glow,.61);
-      dust = clamp(.51*dust+.42*(1.-trans),0.,1.);
-      float ridge = 4.*dust*(1.-dust);
-      vec3 nursery=vec3(drift*7.,17.);
-      float band=vn(nursery*1.3+vn(nursery*2.2));
-      float knots=vn(nursery*5.8+band);
-      float veil=smoothstep(.14,.75,band*.66+knots*.34);
-      col += arrive*(1.-gap)*uNeb*vec3(.019,.043,.106)*veil*veil*(.4+knots);
-      // Star clusters at two depths, extinguished by the intervening dust.
+      opened = parted;
+      float left = wi.x * wi.y * here * uNeb * (1. - parted);
+      // While it is still small in the distance the cloud ends in torn bays, not at the edge of what was baked
+      if (rush > .1) {
+        float torn = fbmN(vec3(w * vec2(2.4, 3.3), 21.)) * .62 + vn(vec3(w * 17., 4.)) * .16, reach = length(w / vec2(1.42, .70));
+        left *= 1. - smoothstep(.10, .30, rush) * smoothstep(.42, .80, reach + torn - .34);
+      }
+      wc = wc * wc * 1.2; float wl = dot(wc, vec3(.35, .45, .2)); wc = max(vec3(0.), mix(vec3(wl), wc, 1.32)) * (.15 + .60 * wl / (.36 + wl));
+      col = col * (1. - .94 * hide * left) + wc * left * 1.25;
+      col += (wc * vec3(3.2, 2.5, 2.1) / (1. + 5. * dot(wc, vec3(.33))) + vec3(.20, .115, .062) * hide) * lit * left * exp(-ro * 1.3) * 1.9;
+      // Young stars at two depths, seen only where the gas is thin
       for (int j=0;j<2;j++){
         float layer=float(j);
         vec2 field=(q*(1.-.013*uNZ*(1.+2.*layer))+vec2(.003*uNZ,.007*layer*uNZ))*(76.+layer*93.);
@@ -463,44 +581,51 @@ void main(){
         vec2 dist=fract(field)-.18-.64*seed.xy;
         float power=pow(seed.z,11.);
         float size=.05+.115*power;
-        float flux=exp(-dot(dist,dist)/(size*size));
-        col+=mix(vec3(.68,.81,1.),vec3(1.,.64,.32),seed.y)*power*flux*(.17+veil)*arrive*(1.-gap)*uNeb;
+        col+=mix(vec3(.68,.81,1.),vec3(1.,.64,.32),seed.y)*power*exp(-dot(dist,dist)/(size*size))*.62*(1.-hide)*left*(1.-smoothstep(.62,.98,length(vec2(w.x/2.6,w.y/1.425))*2.));
       }
-      col = col * (1. - .7 * dust * wall * uNeb) + gc * pow(gs, 3.5) * (.32+.24*ridge)*(.44+knots*knots) * wall * uNeb * (1. - .92 * dust);
-      // Fixed clouds of dust at different depths. Project from a curved
-      // path, keeping the far tips still visible as the nearer columns pass.
+      // Pillars of dust. Each has its own distance, so they part as we come through; the last swings close by, its unlit side across the frame
+      float slip = smoothstep(3.2, 6.1, uNZ), stand = here * uNeb;
+      vec2 wob = vec2(.046*sin(uNZ*.81), .034*cos(uNZ*.56));
       for (int i=0;i<3;i++) {
-        float id = float(i), side = i==1 ? -1. : 1.;
-        float depth = 1.67-.21*uNZ-.32*id;
-        if (depth<.04) continue;
-        // Pass on the inside of the near pillar. At closest approach
-        // its unlit side travels across the spiral, then leaves frame.
-        float slip = smoothstep(3.35,6.17,uNZ);
-        vec2 p = q*depth + vec2(.046*sin(uNZ*.81),.034*cos(uNZ*.56));
-        p.x -= side*slip*(.36-.069*id);
-        p -= vec2(side*(.124+.028*id),.103-.091*id);
-        p.x -= (.72-.18*id)*p.y+side*.33*p.y*p.y;
-        p.x += .014*sin(13.*p.y+id*4.);
-        vec3 k = vec3(p*vec2(24.,17.),id*13.+1.);
-        float base = vn(k);
-        float tendril = vn(k*2.34+base);
-        float clump = .49*base+.25*tendril+.15*vn(k*6.7+tendril)+.08*vn(k*17.)+.03*vn(k*42.);
-        float width = .033-.005*id+(.27-.055*id)*max(-p.y,0.);
-        float d = length(vec2(p.x,max(0.,p.y)))-width-(clump-.5)*.13;
-        // The galaxy is behind the column. The near edge sweeps past
-        // it in perspective rather than a hole opening through the dust.
-        float cover = (1.-smoothstep(-.008,.012,d))*arrive*smoothstep(.04,.17,depth);
-        foreground += (1.-foreground)*cover;
-        float face = smoothstep(-.03,.024,p.x+.018*(base-.5)+max(0.,p.y)*.7);
-        float ridge = exp(-abs(d+.003)*146.)*(.17+1.7*tendril)*(.11+1.57*face);
-        float curl=vn(k*vec3(5.1,3.4,1.)+tendril+clump*2.1);
-        float ember=pow(max(0.,clump+.37*(curl-.5)),3.8);
-        vec3 gas=vec3(.84,.235,.065)*(ember+ridge)*(.29+.75*face)+vec3(.036,.021,.04)*tendril;
-        gas+=vec3(.86,.57,.175)*ridge*face*curl;
-        gas+=vec3(.077,.134,.33)*max(0.,curl-.52)*base;
-        col=mix(col,gas,cover*(.96+.04*base));
+        float depth = (i==0 ? 1.62-.150*uNZ : i==1 ? 1.50-.175*uNZ : 1.42-.205*uNZ) * away;
+        if (depth < .05) continue;
+        vec2 p = q*depth + wob*(i==2 ? 1. : .7); vec4 d;
+        p += curl*.010 + fine*.0045;
+        if (i==0) { p -= vec2(.262+.20*slip,-.115); p.x += .17*p.y; d = dustAt(vec2(-p.x,p.y)*1.2+vec2(.03,.09), vec4(-.4,-1.02,.8,1.2), vec4(1024.,0.,768.,1152.), .08, .14+.7*rush); }
+        else if (i==1) { p -= vec2(-.205-.34*slip,.035); d = dustAt(p*.94+vec2(.03,.09), vec4(-.4,-1.02,.8,1.2), vec4(1024.,0.,768.,1152.), .08, .14+.7*rush); }
+        else { p -= vec2(.112+.40*slip,.098); p += p.y*vec2(-.05,0.)*slip;
+          d = dustAt(p*.92+vec2(.20,.10), vec4(-.4,-1.02,.8,1.2), vec4(0.,0.,1024.,1536.), .06, .1+.75*rush); }
+        // Wisps finer than the bake: they eat into the thin edges and leave the solid middle alone
+        float w1 = vn(vec3(p*vec2(46.,30.)+curl*6.,float(i)*7.+uNZ*.12)), w2 = vn(vec3(p*vec2(118.,82.)+w1*3.,float(i)*3.));
+        float wisp = (w1-.5)*.62+(w2-.5)*.42, thin = 4.*d.a*(1.-d.a), was = d.a;
+        d.a = clamp(d.a+wisp*thin*.85,0.,1.); d.rgb *= (.35+.65*d.a/max(was,.02))*(1.+wisp*(.35+.65*thin));
+        d *= stand*smoothstep(.06,.24,depth);
+        // Haze between us and the far ones takes the edge off their shadows
+        d.rgb += vec3(.010,.016,.026)*(i==2 ? .25 : 1.)*d.a;
+        { float l = dot(d.rgb, vec3(.35,.45,.2)); d.rgb = max(vec3(0.), mix(vec3(l), d.rgb, 1.40)) * (.34 + .66 * l); }
+        // Deep in the dark of it stars are being made: ember points, each warming the dust it is still wrapped in, a few so young that only the warmth shows
+        if (d.a > .3) {
+          float dark = smoothstep(.55,.95,d.a)*(1.-smoothstep(.03,.16,dot(d.rgb,vec3(.4))))*stand; vec2 cell = p*vec2(15.,12.)+float(i)*3.7, ip = floor(cell);
+          for (int y=-1;y<=1;y++) for (int x=-1;x<=1;x++) {
+            vec2 o = vec2(float(x),float(y)); vec3 h = h33(vec3(ip+o, float(i)+11.)); if (h.z < .56) continue;
+            vec2 e = (ip+o+.15+.7*h.xy-cell)/vec2(15.,12.); float r2_ = dot(e,e), age = fract(h.z*7.3), beat = .8+.2*sin(uNZ*(1.6+3.*h.x)+h.y*40.);
+            d.rgb += dark*beat*(vec3(1.,.27,.07)*(.085*exp(-r2_*4200.)+.026*exp(-sqrt(r2_)*42.))*(.5+age) + mix(vec3(1.,.46,.20),vec3(1.,.86,.66),age)*step(.3,age)*(1.1+2.*age)*exp(-r2_*260000./(depth*depth*(.5+1.2*age*age))));
+          }
+        }
+        col = col*(1.-d.a)+d.rgb; foreground += (1.-foreground)*d.a;
       }
-      transmission = (1.-foreground)*(1.-.47*dust*wall*uNeb);
+      // Loose gas right at the lens: once on the way in, once as the pillar goes by and ✻ comes out from behind it
+      for (int i=0;i<2;i++) {
+        float x = (uNZ-(i==0 ? .75 : 3.75))/(i==0 ? 1.15 : 1.5); if (x<=0. || x>=1.) continue;
+        float k = mix(1.25,.24,x*(2.-x)), a = float(i)*2.1+.6; vec2 p = q*k+(i==0 ? vec2(.10-.30*x,-.05-.12*x) : vec2(-.17+.42*x,.02-.10*x))+curl*.03;
+        p = mat2(cos(a),sin(a),-sin(a),cos(a))*p;
+        // In a wide window it only shows once it is close enough to reach past both sides
+        float wide = 1. - smoothstep(.40, .62, k * .5 * uRes.x / uRes.y);
+        vec4 d = dustAt(p, vec4(-.5,-.5,1.,1.), vec4(1024.,1152.,384.,384.), .1, .1)*stand*wide*sin(3.1416*x)*(i==0 ? .5 : .72);
+        if (i==1) d *= .62*smoothstep(.18,.62,d.a);   // only its thick folds: the thin part of it was a grey pane that took a third of the light out of a whole second
+        col = col*(1.-d.a)+d.rgb*d.rgb*vec3(.20,.25,.34)+vec3(.003,.005,.009)*d.a; foreground += (1.-foreground)*d.a;
+      }
+      transmission = 1.-foreground;
       // Integrate the radial motion over a short shutter interval.
       for (int i = 0; i < 3; i++) {
         vec4 star = uSt[i];
@@ -518,38 +643,74 @@ void main(){
     }
     // The galaxy: a spiral disc seen from just above, blue-white arms, a dust lane across it and a gold core dead centre, where a small black dot (the hole) waits
     if (uGal > 0.) {
-      vec2 g = (q - vec2(0., uGY)) / uGS;
+      // Once the hole opens in front of it the galaxy is seen round the hole: its light bends, the gold core opens into a ring and the arms wrap
+      // round that, with a second, smaller image turned inside out between the ring and the dark
+      float Er = uHole * mix(1.95, 1.30, smoothstep(.09, .5, uHole)); vec2 qb = q * (1. - Er * Er / max(dot(q, q), 1e-5)) + Er * vec2(.13, -.09); float bent = smoothstep(0., .035, uHole);   // a little off the line, so the ring runs thick and thin
+      vec2 g = (qb - vec2(0., uGY)) / uGS;
       float bearing = .33-.051*(uNZ-5.);
       g = mat2(cos(bearing),sin(bearing),-sin(bearing),cos(bearing))*g;
       float tilt = .33+.21*smoothstep(4.7,8.3,uNZ);
       vec2 dp = vec2(g.x, g.y / tilt)/max(.44,1.-.27*g.y); float rr = length(dp), th = atan(dp.y, dp.x);
-      vec3 gp = vec3(dp, dot(dp,vec2(.63,.81)));
-      float knots = vn(gp*18. + 1.);
-      float clouds = .55*knots + .3*vn(gp*67.+knots) + .15*vn(gp*193.);
-      float phase = 2.*th - 5.2*log(rr+.02) + 1.9*vn(gp*6.) + 1.3*clouds;
-      float arm = .5 + .5*cos(phase);
-      float dust = smoothstep(.36,.67,clouds)*(.5+.5*cos(phase+1.15));
-      float disc = exp(-rr/.59) * (.19 + .95*arm*arm) * (.31+2.2*clouds*clouds) * (1.-.68*dust) + .25*exp(-rr/.12);
-      float bulge = exp(-dot(g, g) / .005) * 1.6 + .25 * exp(-dot(g, g) / .02);
-      float lane = 1. - .85 * exp(-pow(abs(g.y + .012) / .022, 2.)) * smoothstep(.02, .1, abs(g.x)) * exp(-abs(g.x) / .9);
-      float gv = uGal*(1.-foreground)*(.61+.39*gap);
-      vec3 sparkle = vec3(1.,.79,.61)*pow(vn(gp*113.+3.),13.)*disc*2.7;
-      col += sparkle*gv;
-      col += (vec3(.46, .58, 1.) * disc * 1.27 + vec3(1., .66, .3) * bulge * .6) * lane * gv;
-      col *= 1. - gv * exp(-length(g)*91.);
+      // Baked by go/behind-notes/render/galaxy.c, seen from above; laid flat here and turning slowly. The far half is a touch dimmer
+      vec2 gu = dp / 3.2 + .5; float gv = uGal*(1.-foreground)*(.61+.39*gap)*(.06+.94*opened), in_ = step(max(abs(gu.x-.5),abs(gu.y-.5)),.499);
+      vec3 isle = texture2D(uIsle, gu).rgb; isle *= isle;
+      // As it fills the frame the haze it had from afar has to open up: the lanes between the arms go dark, the young arms blue, the old light gold, and the cloud breaks into stars
+      { float near_ = smoothstep(.30, .85, uGS), li = dot(isle, vec3(.33)); vec3 rich = max(vec3(0.), mix(vec3(li), isle, 1.75)) * mix(vec3(1.22, .92, .66), vec3(.72, .95, 1.42), smoothstep(.16, .55, rr));
+        rich *= (.16 + 1.55 * li / (li + .085)) / (1. + 1.3 * li);
+        for (int j = 0; j < 2; j++) { vec2 cell = dp * (j == 0 ? 62. : 118.) + 9. * float(j), ip = floor(cell); vec3 h = h33(vec3(ip, 71. + float(j))); vec2 e = fract(cell) - .2 - .6 * h.xy; e.y *= tilt; float w = max(.0045, fwidth(cell.x) * .75);
+          rich += smoothstep(.80, 1., h.z) * exp(-dot(e, e) / (w * w * 2.)) * mix(vec3(.55, .75, 1.3), vec3(1.3, .85, .5), step(.82, fract(h.z * 17.))) * (.012 + 3.6 * min(li, .10)) * smoothstep(1.5, 1.05, rr) * min(1., .16 / w) * (j == 0 ? 1.5 : .8); }
+        isle = mix(isle, rich, near_); }
+      isle /= 1. + bent * 2.0 * dot(isle, vec3(.34));   // and the core is held down, or the ring would be a white hoop
+      float bulge = mix(exp(-dot(g, g) / .0035), 1.15 * exp(-dot(g, g) / .0009) + .26 * exp(-length(g) * 15.), bent);
+      col = mix(col, col * (1. - .8 * min(1., dot(isle, vec3(1.6)))), gv * in_);
+      col += isle * in_ * gv * (2.5 - .5 * smoothstep(-.2, .5, g.y)) * mix(1., .56, smoothstep(.34, 1.1, uGS)) + mix(vec3(1., .74, .42), vec3(1.05, .60, .25), bent) * bulge * .9 * gv + vec3(.30, .34, .52) * exp(-rr * rr / .5) * .05 * gv;
+      // Someone in there answers. Two stars go, one after the other, and each sends its light out across the dust like a ring on water
+      // A knock on the glass sets off another, wherever on the disc it lands
+      for (int i = 0; i < 5; i++) {
+        float age; vec2 at, fl;
+        if (i < 2) {
+          age = uNZ - 6.85 - .62 * float(i); if (age <= 0. || age > 3.) continue;
+          at = i == 0 ? vec2(-.62, -.52) : vec2(-.44, -.74); float s = 1. / (1. + .27 * tilt * at.y); fl = g - vec2(at.x, at.y * tilt) * s;
+        } else {
+          vec4 k = uPoke[i-2]; age = k.z; if (age <= 0. || age > 3.) continue;
+          vec2 gk = mat2(cos(bearing),sin(bearing),-sin(bearing),cos(bearing))*((k.xy * vec2(k.w, 1.) * .5 - vec2(0., uGY)) / uGS);
+          at = vec2(gk.x, gk.y / tilt) / max(.44, 1. - .27 * gk.y); if (dot(at, at) > 1.7) continue; fl = g - gk;
+        } float f = length(fl), l = length(dp - at), R = .04 + 1.5 * (1. - exp(-age * .62));
+        float pop = smoothstep(0., .05, age) * exp(-age * 2.8);
+        col += gv * pop * (vec3(1.,.96,.88) * 6. * exp(-f * f * 2600.) + vec3(.62,.78,1.) * (1.5 * exp(-f * 15.) + 1.6 * exp(-abs(fl.y) * 300.) * exp(-abs(fl.x) * 5.) + 1. * exp(-abs(fl.x) * 300.) * exp(-abs(fl.y) * 8.)));
+        float w = (l - R) / (.022 + .05 * age), echo = exp(-w * w) + .16 * smoothstep(R, R * .3, l);
+        col += gv * in_ * echo * smoothstep(.12, .5, rr) * (1. - smoothstep(1.6, 2.4, age)) * exp(-age * .95) * (min(isle, vec3(.10)) * vec3(7., 10., 15.) + vec3(.07, .10, .16) * smoothstep(1.5, 1., rr));
+      }
+      col *= 1. - gv * exp(-length(g)*91.) * step(uHole, .001);
     }
     // The hole ahead: the glow parts around a black disc rimmed by a thin warm ring
-    float E = uHole, re = max(r - E, 0.);
-    col += vec3(.42, .58, 1.) * uWarp * (exp(-re * 16.) * .3 + exp(-re * 3.5) * .06 + smoothstep(.8, .97, n) * .1 * smoothstep(.04, .5, re));
+    // Its edge is sharp and what is inside is black; the light that nearly fell in is wound round it in threads, brighter on the side that turns toward us
+    float E = uHole, re = max(r - E, 0.), wound = 1.;
+    if (E > 0.) { float lr = re / max(E, .02); vec2 wv = vec2(cos(ph + 1.1 * exp(-lr * 2.) * 2.4), sin(ph + 1.1 * exp(-lr * 2.) * 2.4)); float side = .5 + .5 * dot(wv, vec2(-.86, .5));
+      wound = mix(1., (.22 + 1.5 * side * side) * (.35 + 1.3 * vn(vec3(wv * 1.7, lr * 7. - uWS * .4)) * vn(vec3(wv * 3.1 + 5., lr * 22.)) * 2.), smoothstep(.02, .12, E)); }
+    col += vec3(.42, .58, 1.) * uWarp * (exp(-re * 16.) * .28 * mix(1., .55 * wound, step(1e-4, E)) + exp(-re * 3.5) * .034 + smoothstep(.8, .97, n) * .1 * smoothstep(.04, .5, re));
     if (E > 0.) {
-      float d = abs(r-E);
-      col *= smoothstep(.76*E,1.16*E,r);
-      col += vec3(1.,.78,.53)*(.18*exp(-d/(.002+.13*E))
-        +.23*exp(-d/(.0008+.008*E)))*smoothstep(0.,.018,E);
+      float d = r < E ? (E-r)*6. : r-E;
+      col *= mix(smoothstep(.76*E,1.16*E,r), smoothstep(.985*E,1.01*E,r)*(1.-.45*exp(-re/(.10*E))), smoothstep(.02,.10,E));
+      col += vec3(1.,.78,.53)*(.18*wound*exp(-d/(.002+.13*E))
+        +(.23+.35*wound*smoothstep(.02,.12,E))*exp(-d/(.0008+.008*E)))*smoothstep(0.,.018,E);
       // The halo must clear the corners before the jump to the dark sky.
       col *= 1.-smoothstep(.61,1.,2.*E*uRes.y/length(uRes));
     }
   }
+  // Knock in the nebula and a star is born there, and the gas round it is lit from inside. By the black hole the fire flares up where it was struck
+  if (uNeb > .01 || uBHon > .01) for (int i = 0; i < 3; i++) {
+    vec4 k = uPoke[i]; if (k.z < 0.) continue;
+    vec2 d = (gl_FragCoord.xy / uRes * 2. - 1. - k.xy) * vec2(k.w, 1.); float l = length(d), a = k.z, on = smoothstep(0., .10, a), w = (l - a * 1.15) * 5.;
+    if (uBHon > .01) col *= 1. + on * (4.5 * exp(-w * w) * exp(-a * 1.1) + 4. * exp(-l * l * 5.) * exp(-a * 1.5)) / (1. + 1.5 * dot(col, vec3(.4)));
+    else {
+      float born = on * (exp(-a * 5.) * .7 + .75) * (1. - smoothstep(1.9, 3.1, a)) * uNeb, g = dot(col, vec3(.4));
+      col += (col * vec3(1.5, 2.1, 3.2) * exp(-l * l * 5.5) + vec3(.55, .78, 1.) * (.10 + g) * .55 * exp(-l * 5.)) * born / (1. + 9. * g);
+      col += vec3(.86, .94, 1.) * born * (2.8 * exp(-l * l * 5200.) + .30 * exp(-l * 30.) + 1.0 * exp(-abs(d.y) * 260.) * exp(-abs(d.x) * 9.) + .7 * exp(-abs(d.x) * 260.) * exp(-abs(d.y) * 13.));
+    }
+  }
+  // Low down there is still a lot of air over the ground: dusk blue, not grey
+  if (uG <= 0. && uBHon <= 0. && rd.y < 0. && up > .001) col = mix(col, (col * col * 1.5 + col * .12) * vec3(.80, .92, 1.25) + vec3(.004, .007, .020), smoothstep(0., -.12, rd.y) * smoothstep(0., .35, up));
   // Near billows outlast the horizon. Break the boundary up with the
   // same cloud mass that will be visible on the planet.
   float opacity=uK;
@@ -557,6 +718,13 @@ void main(){
     float height=gl_FragCoord.y/uRes.y;
     float stagger=.52*(height-.46)+.34*(vn(rd*11.)-.5);
     opacity=smoothstep(0.,1.,uK+4.*uK*(1.-uK)*stagger);
+    // The deck opens in holes that lie flat on it, smaller and closer together towards the horizon, and the night with its lit streets is already down there
+    if (rd.y < -.01) {
+      vec2 fl = rd.xz / (-rd.y + .02) * 1.55; float m = 0., am = .5; mat2 T_ = mat2(.8, .6, -.6, .8);
+      for (int i = 0; i < 5; i++) { float nn = vn(vec3(fl, float(i) * 3.1 + 2.)); m += am * (i > 1 ? 1. - abs(2. * nn - 1.) : nn); am *= .52; fl = T_ * fl * 2.07 + 1.7; }
+      float hole = smoothstep(-.16, .16, uK * 1.55 - .42 - (m - .34) * 1.9);
+      opacity = mix(opacity, hole, smoothstep(-.01, -.10, rd.y));
+    }
   }
   gl_FragColor = vec4(col, opacity*transmission);
 }`;
@@ -604,12 +772,15 @@ void main(){
   float r = length(vQ), E = uHole;
   float a = exp(-vC.y * vC.y * 2.6) * pow(clamp(1. - vC.x, 0., 1.), 1.6) * max(smoothstep(.05, .22, r), smoothstep(.03, .09, E));
   if (E > 0.) a *= smoothstep(E * .97, E * 1.03, r) * (1. + 1.2 * exp(-pow(abs(r - E) / (.01 + .06 * E), 2.)));
-  vec3 c = vH > .82 ? vec3(1., .74, .42) : mix(vec3(.66, .78, 1.), vec3(1.), vH);
+  // Near the speed of light the sky ahead crowds together and turns blue; what is slipping behind us sinks to red
+  float shift = clamp((r - .13) / .62 + (vH - .5) * .34, 0., 1.);
+  vec3 c = mix(mix(vec3(.46, .74, 1.45), vec3(1.05, 1.05, 1.10), smoothstep(0., .45, shift)), vec3(1.55, .50, .20), smoothstep(.45, 1., shift)) * (1. + .5 * smoothstep(.82, .95, vH));
+  c = mix(c, mix(vec3(.66, .78, 1.), vec3(1.), vH), smoothstep(.02, .3, E));
   gl_FragColor = vec4(c * a * vB * uK * smoothstep(0., .09, vC.x), 1.);
 }`;
 
 // Golden sparks (burned birds, warp cluster, black hole golden threads): one per molten gold drop, brightness in aGlow
-export const SPARK_VS = `
+export const SPARK_VS = POKE_VS + `
 attribute float aGlow, aHeat, aSize, aVoice;
 attribute vec3 aHome;
 uniform vec4 uRecall;
@@ -654,6 +825,7 @@ void main(){
     if (gather>.26) vVoice=aHome.z;
   }
   gl_Position = vG < .002 ? vec4(2., 2., 2., 1.) : projectionMatrix * mv;
+  if (gl_Position.w > 20. && vG >= .002) { vec3 j = pokeAt(gl_Position.xy / gl_Position.w, fract(float(gl_VertexID) * .61803399)); gl_Position.xy += j.xy * gl_Position.w; vG *= 1. + 1.6 * j.z; }
   if (uFront.x>0. && aGlow>.002) {
     // The approaching rim overtakes the rear ranks first. Their
     // apparent motion curls along the arc before it recedes behind them.

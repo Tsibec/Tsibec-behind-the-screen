@@ -96,19 +96,12 @@ export function makeFloorTex(N = 512) {
     const h = (dune[i] - .5) * 380 + r * r * (900 + 900 * crag[i]);
     // Two weathered shoulders leave a winding cut open for the camera.
     const ridge = Math.abs(dx-142*Math.sin(.004*dz)-.14*dz);
-    const shore = ridge-178*sm(350,-160,dz);
+    const shore = ridge-340-178*sm(350,-160,dz);
     const faults = crag[y*N+(x+39)%N]-.5;
-    const cliff = sm(184,485,shore+223*(crag[i]-.5)+161*faults)*sm(990,765,ridge) *
+    const cliff = sm(184,485,shore+223*(crag[i]-.5)+161*faults)*sm(1340,986,ridge) *
       (sm(-690,-163,dz)*sm(1060,658,dz));
     const ledge = cliff*(804+623*rock[i]+702*(crag[i]-.45)+202*faults);
-    let outcrop=0;
-    if (Math.abs(dx)<740 && Math.abs(dz)<630) {
-      const left = Math.hypot(dx+349,1.13*(dz-72));
-      const right = Math.hypot(dx-413,1.25*(dz-184));
-      const edge = Math.min(left,right)+139*(crag[i]-.47)+95*faults;
-      outcrop=sm(282,53,edge)*(1205+236*crag[i]+215*faults);
-    }
-    const wall = Math.max(ledge,outcrop);
+    const wall = ledge*(.58+.21*crag[i]);
     data[i*4+2] = THREE.DataUtils.toHalfFloat(Math.max(h,wall+(dune[i]-.5)*380));
     data[i*4+3] = THREE.DataUtils.toHalfFloat(Math.max(r,sm(0,340,wall)));
     data[i * 4] = THREE.DataUtils.toHalfFloat(h); data[i * 4 + 1] = THREE.DataUtils.toHalfFloat(r);

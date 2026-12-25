@@ -7,12 +7,13 @@ import path from 'node:path';
 const root = path.resolve(import.meta.dirname, '..');
 const htmlPath = path.join(root, 'site/index.html');
 const src = fs.readFileSync(path.join(root, 'site/content.js'), 'utf8');
-// Evaluate just the TILES table (and the GH prefix it uses): the rest of content.js needs a browser
+// Evaluate just the TILES table (and the GH prefix it uses) and the grid order: the rest of content.js needs a browser
 const gh = src.match(/^const GH = .*$/m)[0];
 const tiles = src.match(/^const TILES = \{[\s\S]*?^\};$/m)[0];
-const TILES = new Function(`${gh}\n${tiles}\nreturn TILES;`)();
+const grid = src.match(/^const GRID = .*$/m)[0];
+const EN = new Function(`${gh}\n${tiles}\n${grid}\nreturn GRID.map(k => TILES[k].en);`)();
 const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
-const block = TILES.en.map(([name, , url]) => `      <a href="${esc(url)}">${esc(name)}</a>`).join('\n');
+const block = EN.map(([, name, , url]) => `      <a${url ? ` href="${esc(url)}"` : ''}>${esc(name)}</a>`).join('\n');
 
 const html = fs.readFileSync(htmlPath, 'utf8');
 const re = /(<!-- links: [^\n]*-->\n)[\s\S]*?([ \t]*<!-- \/links -->)/;

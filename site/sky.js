@@ -3,10 +3,12 @@
 import * as THREE from 'three';
 import { makeRGNoise } from './sea-tex.js';
 import { elapsed } from './clock.js';
+import { pokes, lander } from './poke.js';
 import { rainSheet } from './storm.js';
+import { sprites } from './guides.js';
 import { FULL_VS } from './sea-glsl.js';
 import { CLOUD_FS } from './sky-glsl.js';
-import { T as ST, YS, SUNA, HDIR, LAT, at, look, pieceAt, headQ, seaCam } from './sea.js';
+import { T as ST, YS, SUNA, HDIR, LAT, at, look, pieceAt, headQ, qSlerp, seaCam } from './sea.js';
 
 // S0 continues from sea end; IN enters cloud base, SW swaps the single overhead cloud for an endless cloud sea while blind inside, OUT breaks through the top
 export const K = { S0: ST.END, IN: 12.72, SW: 12.92, OUT: 13.12, VISTA: 13.6, FORM0: 13.85, FORM1: 15.0, END: 15.9 };
@@ -69,14 +71,16 @@ export function starPt(k, t, C, ex, ey, ez, sc, spin, out, F) {
   // The column first recedes into the thinner air before ignition.
   const tipL = Math.pow(k.u, 1.6);
   const climb = ss((t-15.28-.14*tipL)/.91)*(1-ss((t-16.2)/.78));
-  sc *= 1.-.27*climb;
+  sc *= 1.-.27*climb-.07*ss((t-14.2)/.7)*(1-ss((t-15.4)/.5));
   const shear = ss((t-13.66)/.88)*(1-ss((t-16.24)/.56));
   const wake = shear*tipL*ss((Math.sin(2.18*k.ph)+.17)/.96);
-  const a = rotAt(t) + spin + k.k * Math.PI / 4 - wake*(.19+.135*Math.cos(t*3.5-k.u*4.+k.k)) - (F ? .3 * F.om * tipL : 0), ca = Math.cos(a), sa = Math.sin(a);
+  const a = rotAt(t) + spin + k.k * Math.PI / 4 - wake*(.07+.05*Math.cos(t*3.5-k.u*4.+k.k)) - (F ? .3 * F.om * tipL : 0), ca = Math.cos(a), sa = Math.sin(a);
   // Neighbours drift with the same gust but respond at different times.
+  // While the sun stands behind it the figure is drawn tight, eight clear arms with sky between them
+  const tight = ss((t-14.2)/.7)*(1-ss((t-15.95)/.5));
   const gust = Math.sin(2.2*t + 1.81*k.k - 5.6*k.u);
-  const r = k.u * RS * sc * (1.+.19*wake+.059*gust+.021*Math.sin(k.ph+1.72*t));
-  const w = (k.v * hw(k.u) + .045*gust*k.u + .019*Math.sin(k.ph+1.4*t)*k.u) * RS * sc;
+  const r = k.u * RS * sc * (1.+.19*wake+(.059-.035*tight)*gust+.021*Math.sin(k.ph+1.72*t));
+  const w = (k.v * hw(k.u) * (1-.36*tight) + (.045-.03*tight)*gust*k.u + .019*Math.sin(k.ph+1.4*t)*k.u) * RS * sc;
   const dx = ex[0] * ca + ey[0] * sa, dy = ex[1] * ca + ey[1] * sa, dz = ex[2] * ca + ey[2] * sa;
   const px = -ex[0] * sa + ey[0] * ca, py = -ex[1] * sa + ey[1] * ca, pz = -ex[2] * sa + ey[2] * ca;
   // Keep formation alive: each bird traces its own small figure-8 in place, at its own pace (no two in step)
@@ -96,12 +100,27 @@ const E1a = E1.toArray(), E2a = E2.toArray(), SUa = SUNA.toArray();
 function slotAt(s, t, out) {
   const k = s.sk;
   starPt(k,t,CF,E1a,E2a,SUa,1,0,out);
-  const dz = (1.-ss((t-15.52)/.87))*(k.dz*1.52+121*Math.sin(9*k.u+1.3*k.k));
+  const dz = (1.-ss((t-15.52)/.87))*(k.dz*1.1+36*Math.sin(9*k.u+1.3*k.k));
   out[0] += SUa[0]*dz; out[1] += SUa[1]*dz; out[2] += SUa[2]*dz;
   return out;
 }
 // Center and basis axes of the sky ✻ (reused by space.js)
 export const STAR = { CF, E1: E1a, E2: E2a, EZ: SUa, RS };
+
+// The three who lead, as they were at the start: red is the shape, green the same shape gone soft, blue the light let through by the eyes. One cell of margin and more on every side
+const BOLT = 12.786, V0 = new THREE.Vector3(), V1 = new THREE.Vector3(), V2 = new THREE.Vector3();
+function menShadows() {
+  const S = 8, w = 18*S, h = 13*S, a = new Float32Array(w*3*h), e = new Float32Array(w*3*h), d = new Uint8Array(w*3*h*4), eyes = [[2,3,10],[3,4,9],[3,4,9]];
+  sprites.forEach((rows,i) => rows.forEach((row,r) => [...row].forEach((c,x) => {
+    if (c !== '#') return;
+    const o = (r === eyes[i][0] || r === eyes[i][0]+1) && (x === eyes[i][1] || x === eyes[i][2]) ? e : a;
+    for (let j=0;j<S;j++) for (let k=0;k<S;k++) o[(h-1-((r+2)*S+j))*w*3 + i*w + (x+2)*S+k] = 1;
+  })));
+  const blur = (src,R) => { let b = src; for (const step of [1,w*3]) { const o = new Float32Array(b.length); for (let i=0;i<b.length;i++) { let v = 0; for (let k=-R;k<=R;k++) v += b[i+k*step]||0; o[i] = v/(2*R+1); } b = o; } return b; };
+  const hard = blur(a,2), soft = blur(blur(a,9),9), eye = blur(e,3);
+  for (let i=0;i<a.length;i++) { d[i*4] = hard[i]*255; d[i*4+1] = Math.min(1,soft[i]*1.5)*255; d[i*4+2] = eye[i]*255; d[i*4+3] = 255; }
+  const t = new THREE.DataTexture(d,w*3,h); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return t;
+}
 
 // ———————— Birds: leapers keep flying; fish left underwater are hidden ————————
 // The lead bird peels off the far right of the flock, turns back
@@ -115,7 +134,10 @@ function returnRoute(guide) {
     [12.925,348,-47,8], [12.97,516,57,138], [13.055,753,151,136],
     ],
     [
-      [12.728,1150,-462,172], [12.8,860,-361,10], [12.851,536,-184,-59],
+      // One wingman drops out of the cloud before the bolt, then
+      // banks left into the gap as the other two come through.
+      [12.538,994,352,-55], [12.616,631,181,83], [12.68,342,57,31],
+      [12.72,208,-7,-36], [12.768,292,-78,-9], [12.804,457,-145,51], [12.851,536,-184,-59],
       [12.9,398,-147,8], [12.949,372,-82,74], [13.015,485,13,136],
       [13.085,706,74,90],
     ],
@@ -184,6 +206,12 @@ export function planSky(birds, rng, off) {
       k.ms.splice(1,2,...route.map(()=>null));
     }
     for (let j = 1; j < k.ts.length-1; j++) k.ms[j] = [0, 1, 2].map(c => (k.ps[j + 1][c] - k.ps[j - 1][c]) / (k.ts[j + 1] - k.ts[j - 1]));
+    if (s.guide===2) {
+      // Store the approach and exit while the route is known. The
+      // torso rolls through the arc even when relative velocity stalls.
+      k.entry=skyBirdAt(s,12.655,{}).q;
+      k.exit=skyBirdAt(s,12.756,{}).q;
+    }
   });
 }
 function pathAt(k, t, out) {
@@ -208,9 +236,9 @@ function posAt(s, t, out) {
     const rise = ss((t-14.08)/.54)*(1-ss((t-15.41-.38*lag)/.63));
     const pulse = 4.31*(t-14.3)-3.76*k.u+1.79*k.k;
     const weight = rise*k.u*(.52+.48*lag);
-    const theta = weight*(.65*Math.sin(pulse)-.48*lag);
+    const theta = weight*(.17*Math.sin(pulse)-.10*lag);   // kept small: past a quarter of this turn the arms run into each other and the figure is lost
     const a = rotAt(t)+k.k*Math.PI/4;
-    const span = RS*k.u, r=span*(1+weight*(.39*Math.sin(pulse+.96)+.27*(lag-.4)));
+    const span = RS*k.u, r=span*(1+weight*(.12*Math.sin(pulse+.96)+.10*(lag-.4)));
     const x = r*Math.cos(a+theta)-span*Math.cos(a);
     const y = r*Math.sin(a+theta)-span*Math.sin(a);
     const z = .53*span*weight*Math.sin(pulse-.72);
@@ -252,7 +280,18 @@ export function skyBirdAt(s, t, o) {
   const k = s.sk;
   posAt(s, t, A); posAt(s, t + (s.guide ? .004 : .02), B);
   o.x = A[0]; o.y = A[1]; o.z = A[2];
-  const vx = B[0] - A[0], vy = B[1] - A[1], vz = B[2] - A[2], vl = Math.hypot(vx, vy, vz) || 1;
+  let vx = B[0] - A[0], vy = B[1] - A[1], vz = B[2] - A[2];
+  // The torso carries momentum through the tightest part of the dive.
+  // Average its heading over the bank, not just the current wingtips.
+  const dive=s.guide===2 ? ss((t-12.6)/.062)*(1-ss((t-12.78)/.068)) : 0;
+  if (dive) {
+    posAt(s,t-.023,A); posAt(s,t+.027,B);
+    vx+=dive*((B[0]-A[0])*.08-vx);
+    vy+=dive*((B[1]-A[1])*.08-vy);
+    vz+=dive*((B[2]-A[2])*.08-vz);
+    posAt(s,t,A);
+  }
+  const vl=Math.hypot(vx,vy,vz)||1;
   const hk = ss((t - k.t4 + .45) / .55);
   const sweep = ss((t-14.08)/.56)*(1-ss((t-15.74)/.66));
   const wind = Math.sin(2.6 * (K.S0+wingTime(t)) + k.ph - 4 * k.u), lift = ss((t - K.S0) / .36);
@@ -278,6 +317,11 @@ export function skyBirdAt(s, t, o) {
   const dz = pitch*SUNA.z + vz / vl * (1 - heading) + (B[5] + yaw * E1a[2] * B[4]) * heading;
   const ux = -SUNA.x * hk - HDIR.x*returning, uy = 1 - hk - SUNA.y * hk, uz = -SUNA.z * hk - HDIR.z*returning;
   o.q = headQ([dx, dy, dz], [ux + bank * (dy * uz - dz * uy), uy + bank * (dz * ux - dx * uz), uz + bank * (dx * uy - dy * ux)], 1);
+  if (s.guide===2 && t>12.655 && t<12.756) {
+    const u=(t-12.655)/.101;
+    const arc=qSlerp(k.entry,k.exit,ss(u));
+    o.q=qSlerp(o.q,arc,ss(u/.23)*ss((1-u)/.22));
+  }
   // Finish fish→bird morph for late leapers
   const ta = s.lv / 1300, tau = t - s.tr - s.dr;
   o.bird = ss((tau - ta * .45) / (ta * .7)); o.swim = .5 * (1 - o.bird);
@@ -287,9 +331,14 @@ export function skyBirdAt(s, t, o) {
   o.flap *= (1-.46*lift*ss((wind+.1)/1.1))*(1-.49*flare);
   o.flap += returning*(.39+.29*Math.cos(wingTime(t)*2.2+k.ph));
   o.ph = wingPhase(s, t);
+  if (dive) {
+    o.swim=dive*.63*Math.sin((t-12.665)*27);
+    o.flap+=dive*(.22*Math.sin((t-12.659)*42)-.14);
+  }
   // Breathing: hold-breath glide between the two waves; each wave forces one big synced downstroke and a slight outward swell
   const pass = s.lead ? 12.896 : s.guide===2 ? 12.94 : 12.962;
   o.glow = returning * (.049+.175*Math.exp(-Math.pow((t-pass)/.042,2)));
+  if (s.guide===2) o.glow+=.185*Math.exp(-(((t-12.723)/.055)**2));
   if (t > BREATH[0].t0 - .29 && t < BREATH[1].t0 + BREATH[1].d + .29) {
     const e = breathAt(s, t, o), w = Math.min(1, e);
     o.flap = o.flap * (1 - .85 * glideK(t)) * (1 - w) + 1.15 * e * o.bird;
@@ -304,10 +353,15 @@ export function skyBirdAt(s, t, o) {
 
 // ———————— GL: half-res volumetric clouds ————————
 export function createSky(renderer, U, W, H, DPR, world) {
+  const land = lander();
   const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
+  const [stormT, stormC] = [new URL('./storm.webp', import.meta.url).href, new URL('./storm-cover.webp', import.meta.url).href].map(u => new THREE.TextureLoader().load(u)); stormC.format = THREE.RedFormat;
+  const ceilT = new THREE.TextureLoader().load(new URL('./ceiling.webp', import.meta.url).href); ceilT.anisotropy = 4;
+  for (const x of [stormT, stormC]) { x.generateMipmaps = false; x.minFilter = THREE.LinearFilter; }
   Object.assign(U, {
+    uPoke: pokes, uHit: { value: new THREE.Vector4(0, 0, 0, 0) },
     uFlockDepth: { value: new THREE.Vector2(new THREE.Vector3(...CF).dot(SUNA),0) },
-    uStorm: { value: new THREE.Vector4(0,0,0,0) }, uRain: { value: 0 }, uAfter: { value: 0 },
+    uStorm: { value: new THREE.Vector4(0,0,0,0) }, uBurst: { value: new THREE.Vector2() }, uMenT: { value: menShadows() }, uStormT: { value: stormT }, uCeilT: { value: ceilT }, uStormC: { value: stormC }, uMenB: { value: new THREE.Matrix3() }, uMen: { value: new THREE.Vector4() }, uMenL: { value: new THREE.Vector2() }, uMenP: { value: [0,1,2].map(() => new THREE.Vector2()) }, uRain: { value: 0 }, uAfter: { value: 0 },
     uNoiseRG: { value: makeRGNoise() }, uCloudK: { value: 0 }, uCloudT: { value: 0 }, uAsc: { value: new THREE.Vector2(ASC[0], ASC[1]) }, uIn: { value: 0 },
     uCloud: { value: rt.texture }, uCloudOn: { value: 0 },
     uRush: { value: 0 }, uSunIn: { value: 0 }, uTear: { value: 0 }, uTearE: { value: 0 }, uTearK: { value: 0 },
@@ -331,7 +385,7 @@ export function createSky(renderer, U, W, H, DPR, world) {
       const cw = Math.max(1, Math.round(w * dpr / div)), ch = Math.max(1, Math.round(h * dpr / div));
       rt.setSize(cw, ch); cu.uCRes.value.set(cw, ch);
     },
-    warm(camera) { return [() => { renderer.setRenderTarget(rt); return renderer.compile(mesh, camera, scene); }, () => renderer.compile(rain,camera,world)]; },
+    warm(camera) { return [...[stormT, stormC, ceilT].map(x => () => { if (x.image) renderer.initTexture(x); }), () => { renderer.setRenderTarget(rt); return renderer.compile(mesh, camera, scene); }, () => renderer.compile(rain,camera,world)]; },
     // Fade clouds in slowly while the camera tilts up after the birds (full by 12.35 as before, no pop at the sea's end); swap to endless cloud sea inside the cloud
     frame(camera, t) {
       const time = elapsed(t)-51;
@@ -341,7 +395,21 @@ export function createSky(renderer, U, W, H, DPR, world) {
         + 1.18*ss((time-5.27)/.12)*(1-ss((time-5.39)/.78));
       U.uFlockDepth.value.y = ss((t-13.98)/.7)*(1-ss((t-15.52)/.74));
       U.uStorm.value.set(time,wall,mist,flash);
-      U.uAfter.value = ss((time-12.25)/.34)*(1-ss((time-12.59)/.65));
+      U.uBurst.value.set(time < 10.3 ? ss(time/2.55) : 0, Math.min(1, Math.max(0, (time-7.84)/2.4)));
+      // One light opens behind the three, and crawls from left to right while it burns, so their shadows swing through the cloud
+      const men = ss((time-5.21)/.06)*(1-ss((time-5.66)/.36));
+      U.uMen.value.z = men;
+      if (wall > 0 || U.uBurst.value.x > 0) {
+        const [p,q] = seaCam(BOLT), f = V0.set(...q).sub(V1.set(...p)).normalize(), right = V1.crossVectors(f,V2.set(0,1,0)).normalize(), up = V2.crossVectors(right,f), tan = Math.tan(camera.fov*Math.PI/360), wide = camera.aspect, tall = wide < 1;
+        U.uMenB.value.set(right.x,up.x,f.x, right.y,up.y,f.y, right.z,up.z,f.z);
+        if (men > 0) {
+        const cell = tan*(tall ? wide*.068 : Math.min(.068,wide*.042)), x = cell*(tall ? 7.4 : 15.5), y = cell*(tall ? 11 : 1.6);
+        U.uMen.value.set(cell,cell*(tall ? 17 : 15),men,1.02+.85*ss((time-5.25)/.08)*(1-ss((time-5.36)/.5)));
+        U.uMenP.value[0].set(0,tall ? -.35*y : -y); U.uMenP.value[1].set(x,tall ? .75*y : y); U.uMenP.value[2].set(-x,tall ? .62*y : .7*y);
+        U.uMenL.value.set(cell*(-6+13*ss((time-5.22)/.62)),cell*(tall ? 3.2 : 1.5));
+        }
+      }
+      U.uAfter.value = ss((time-12.25)/.10)*Math.exp(-Math.max(0,time-12.35)*5.5) + .8*ss((time-12.62)/.08)*Math.exp(-Math.max(0,time-12.70)*3.2)*(1-ss((time-13.2)/.5));
       U.uRain.value = ss((time-1.1)/1.75)*(1-ss((time-7.7)/2.39));
       rain.visible = U.uRain.value>0;
       U.uCloudK.value = ss((t - 11.45) / .85);
@@ -357,6 +425,8 @@ export function createSky(renderer, U, W, H, DPR, world) {
       U.uTearK.value = 1 - ss((t - 13.09) / .09);
       U.uTearE.value = live && t > TEAR[0] ? ss((t - TEAR[0]) / .03) * (1 - ss((t - 12.98) / .06)) : 0;
       const on = U.uCloudK.value > 0;
+      // The youngest knock that landed on the open cloud sea: carried along the line of sight to the tops
+      if (U.uCloudT.value < 1) U.uHit.value.z = 0; else land(camera, YS + 3650, 16000, U.uHit.value);
       U.uCloudOn.value = on ? 1 : 0;
       if (on) { renderer.setRenderTarget(rt); renderer.render(scene, camera); renderer.setRenderTarget(null); }
     },

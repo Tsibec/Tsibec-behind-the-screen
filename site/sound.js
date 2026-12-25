@@ -1,13 +1,15 @@
-import { elapsed, storyAt } from './clock.js';
+import { ASK } from './ask.js';
+import { elapsed, storyAt, INSIDE } from './clock.js';
 // Full procedural WebAudio, zero samples: muffled splash & bubbles, breaching wingbeats, cloud wind, warm sunrise chord, warp shriek building to peak →
 // hard cut to near-silence with a sub drone and faint ringing → drone swells with the black hole → pitches down to nothing as time freezes → chord returns bright on burst
 // Set continuous targets from time each frame (handles seeking and freeze-frame); one-shots trigger as time crosses their cue
+import { createScore } from './score.js';
 import { T as ST, LEAD_TV } from './sea.js';
 import { K as SK, BREATH, GLIDE, TEAR } from './sky.js';
 import { U as SPU, starFlashes } from './space.js';
 
 const ss = x => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
-const T_RES = SPU.BANG;
+const T_RES = SPU.BANG, OVERTONE = .95;
 // Fade in a→b, fade out c→d
 const bump = (t, a, b, c, d) => ss((t - a) / (b - a)) * (1 - ss((t - c) / (d - c)));
 
@@ -20,7 +22,14 @@ export function createSound(ac, out, real = (a, d) => d) {
   const noise = () => { const s = ac.createBufferSource(); s.buffer = nb; s.loop = true; s.loopStart = Math.random(); s.start(); return s; };
   const osc = (type, f) => { const o = ac.createOscillator(); o.type = type; o.frequency.value = f; o.start(); return o; };
   const comp = ac.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 3.5;
-  const master = gain(.85); comp.connect(master).connect(out);
+  const master = gain(.85); const held = filt('lowpass', 20000, .5); comp.connect(held).connect(master).connect(out);
+  // Time held under a finger: the world goes deep and far away, over one low note
+  const heO = osc('sine', 55), heG = gain(0); heO.connect(heG); osc('sine', 82.4).connect(gain(.4)).connect(heG); heG.connect(master); let heldK = 0;
+  // A phone's speaker has nothing below a couple of hundred hertz, and the black hole, the climb out of the air and the thunder live down there. Their
+  // overtones are made here and laid softly over them: the ear puts the deep note back by itself, and on headphones it only sounds a little nearer
+  { const c = new Float32Array(1025); for (let i = 0; i < 1025; i++) { const x = i / 512 - 1; c[i] = Math.tanh(3.4 * x) + .55 * x * x - .3 * Math.tanh(9 * x) * Math.abs(x); }
+    const ws = ac.createWaveShaper(); ws.curve = c; ws.oversample = '2x';
+    comp.connect(filt('lowpass', 125, .6)).connect(ws).connect(filt('highpass', 190, .7)).connect(filt('highpass', 190, .7)).connect(filt('lowpass', 850, .5)).connect(gain(OVERTONE)).connect(held); }
   // One-shots go through their own bus so a hard stop (skip) can cut ones already scheduled ahead: the old bus fades out and is unplugged
   let osb = gain(1); osb.connect(comp);
   // Bus hard-cut on warp stop
@@ -58,10 +67,10 @@ export function createSound(ac, out, real = (a, d) => d) {
   const thin = osc('sine', 1760), thin2 = osc('sine', 2640), thG = gain(0); thin.connect(thG); thin2.connect(gain(.35)).connect(thG); thG.connect(bed);
 
   // One-shots: filtered/panned noise burst, upward sine blip (bubble), low thump
-  const burst = (t0, dur, type, f, q, v, pan = 0) => {
+  const burst = (t0, dur, type, f, q, v, pan = 0, attack = .012) => {
     const s = ac.createBufferSource(); s.buffer = nb; s.loop = true; s.loopStart = Math.random();
     const b = filt(type, f, q), g = gain(0), p = ac.createStereoPanner(); p.pan.value = pan;
-    g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(v, t0 + Math.min(.012, dur * .2)); g.gain.exponentialRampToValueAtTime(.0001, t0 + dur);
+    g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(v, t0 + Math.min(attack, dur * .42)); g.gain.exponentialRampToValueAtTime(.0001, t0 + dur);
     s.connect(b).connect(g).connect(p).connect(osb); s.start(t0, Math.random() * 1.5); s.stop(t0 + dur + .05);
   };
   // Dense flurries (dozens of wingbeats) are queued and only built ~.12 s before each sounds, a few per frame,
@@ -86,27 +95,106 @@ export function createSound(ac, out, real = (a, d) => d) {
     g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(v, t0 + .01); g.gain.exponentialRampToValueAtTime(.0001, t0 + dur);
     o.connect(g).connect(osb); o.start(t0); o.stop(t0 + dur + .05);
   };
-  // Three close glass harmonics return in reverse order at the rim.
-  const voices=[523.25,659.25,783.99];
+  // A dead screen coming back on under water: a tick, then a soft lit tone that wavers as the picture settles
+  const lamp = (t0, f, v, pan) => {
+    burst(t0, .035, 'bandpass', 2600, 2.2, v * 1.5, pan, .002);
+    const o = ac.createOscillator(), o2 = ac.createOscillator(), b = filt('lowpass', f * 3.2, .6), g = gain(0), p = ac.createStereoPanner(); p.pan.value = pan;
+    o.type = 'triangle'; o.frequency.value = f; o2.type = 'square'; o2.frequency.value = f * 1.004; o.connect(b); o2.connect(gain(.12)).connect(b);
+    g.gain.setValueAtTime(0, t0); [[.03, 1], [.09, .25], [.15, .9], [.22, .45], [.34, .8]].forEach(([d, k]) => g.gain.linearRampToValueAtTime(v * k, t0 + d)); g.gain.exponentialRampToValueAtTime(.0001, t0 + 1.5);
+    b.connect(g).connect(p).connect(osb); [o, o2].forEach(x => { x.start(t0); x.stop(t0 + 1.55); });
+  };
+  // A satellite talking: a handful of clipped pips through a thin radio, always two and a rest
+  const radio = (t0, v, pan) => [0, .085, .17, .52, .605, .69].forEach((d, i) => at(t0 + d, () => {
+    const t = t0 + d, o = ac.createOscillator(), b = filt('bandpass', 1900, 3), g = gain(0), p = ac.createStereoPanner(); o.type = 'square'; o.frequency.value = [1479.98, 1864.66, 1479.98, 1479.98, 2217.46, 1864.66][i]; p.pan.value = pan;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + .004); g.gain.setValueAtTime(v, t + .048); g.gain.linearRampToValueAtTime(0, t + .06); o.connect(b).connect(g).connect(p).connect(osb); o.start(t); o.stop(t + .08);
+    if (i % 3 === 0) burst(t - .02, .32, 'bandpass', 3400, .8, v * .5, pan, .01);
+  }));
+  // A knock on a very long wire: the high part gets there first, so it arrives as a falling chirp, twice, going by from left to right
+  const wire = (t0, v, from = -.7, to = .8) => [0, .15].forEach(d => at(t0 + d, () => {
+    const t = t0 + d, o = ac.createOscillator(), b = filt('lowpass', 2400, .8), g = gain(0), p = ac.createStereoPanner(); o.type = 'sine'; o.frequency.setValueAtTime(3100, t); o.frequency.exponentialRampToValueAtTime(420, t + .09); o.frequency.exponentialRampToValueAtTime(185, t + .42);
+    p.pan.setValueAtTime(from, t); p.pan.linearRampToValueAtTime(to, t + .4); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + .006); g.gain.exponentialRampToValueAtTime(.0001, t + .5); o.connect(b).connect(g).connect(p).connect(osb); o.start(t); o.stop(t + .52);
+  }));
+  const score = createScore(ac, comp, at);
+  // Three close glass harmonics return in reverse order at the rim: an A chord, so they lean the same way the music does
+  const voices=[554.37,659.25,880];
   const ONE = [
+    ...score.CUES.map(([sec, f]) => [storyAt(sec), f]),
     ...voices.map((f,i)=>[storyAt(4.05+i*.64),n=>ping(n,f*2,.046,(i-1)*.55)]),
+    // Night water: each time the double knock runs through the school and the plankton flares, a soft pair of beats and a handful of tiny lights
+    ...[10.95, 12.65, 14.35, 16.05].flatMap((sec, j) => [0, .27].map((d, k) => [storyAt(sec + d), n => {
+      thump(n, 62 - 6 * k, .13 - .015 * j, .42); [1108.73, 1318.51, 1661.22, 1975.53, 2217.46].forEach((f, i) => ping(n + .03 + .045 * i + .02 * ((i * 7 + j) % 3), f, (.017 - .002 * i) * (k ? .8 : 1), Math.sin(i * 2.4 + j * 1.7 + k) * .8));
+    }])),
     [storyAt(15.7),n=>{
       thump(n,42,.23,3.4);
-      // The low sweep crosses behind the listener before the flukes pass.
-      const voice=osc('sine',88), g=gain(0), pan=ac.createStereoPanner();
-      voice.frequency.setValueAtTime(88,n); g.gain.setValueAtTime(0,n);
-      voice.frequency.exponentialRampToValueAtTime(129,n+2.45);
-      voice.frequency.exponentialRampToValueAtTime(67,n+6.55);
-      pan.pan.setValueAtTime(-.56,n); pan.pan.linearRampToValueAtTime(.56,n+6.55);
-      g.gain.linearRampToValueAtTime(.042,n+2.6);
-      g.gain.exponentialRampToValueAtTime(.0001,n+6.55);
-      voice.connect(g).connect(pan).connect(osb); voice.stop(n+6.6);
-      for(let i=0;i<9;i++) {
-        const t=n+i*.73;
-        at(t,()=>burst(t,2.6,'lowpass',87+31*Math.sin(i*.55),.9,.32,-.7+i*.17));
+      // Small fronts of fins pass on opposite sides of the listener.
+      for(let i=0;i<11;i++) {
+        const t=n+i*.55+.13*Math.sin(i*1.75);
+        const side=Math.sin(i*.81);
+        at(t,()=>burst(t,1.58,'bandpass',203+79*side,.68,.135,side*.84,.29));
       }
     }],
-    [storyAt(22.1),n=>{burst(n,2.25,'lowpass',235,.7,.64,.44); thump(n,49,.21,1.95);}],
+    // The hand of fish: fins stream in from both sides, a palm lands on the skin of the sea (the film's own knock, an octave under), and everyone bolts
+    [storyAt(25.1),n=>{ for(let i=0;i<9;i++) at(n+i*.2,()=>burst(n+i*.2,.62,'bandpass',300+46*i,.7,.05+.011*i,(i%2?1:-1)*(.85-.08*i),.2)); }],
+    [storyAt(27.6),n=>{
+      thump(n,41,.42,2.3); thump(n+.005,82,.2,.7); thump(n+.27,46,.36,1.9); thump(n+.275,92,.18,.6); burst(n+.27,.4,'lowpass',240,.7,.24,0,.008); burst(n,.5,'lowpass',210,.7,.34,0,.008); burst(n+.05,2.2,'lowpass',520,.6,.10,0,.5);
+      [277.18,329.63,440,554.37].forEach((f,i)=>ping(n+.05+.07*i,f,.034-.004*i,(i-1.5)*.4));
+    }],
+    [storyAt(28),n=>{ [-.8,.8,-.35,.35].forEach((p,i)=>burst(n+.05*i,1.15-.1*i,'bandpass',420+170*i,.55,.20-.02*i,p,.05)); for(let i=0;i<10;i++) at(n+.12+i*.06,()=>blip(n+.12+i*.06,700+130*((i*7)%9),.03)); }],
+    // Pieces of the screen shorting out in the water: a crackle, then a small tone falling away as each goes dark
+    ...[2.02,2.31,2.55,2.86,3.12].map((sec,i)=>[storyAt(sec),n=>{ const p=[-.6,.5,-.2,.75,.1][i]; for(let j=0;j<4;j++) burst(n+.028*j+.012*Math.sin(j*5+i),.018,'bandpass',2400+700*((i+j)%3),1.4,.07,p,.002);
+      const o=ac.createOscillator(),g=gain(0),q=ac.createStereoPanner(); q.pan.value=p; o.frequency.setValueAtTime(1480-150*i,n+.1); o.frequency.exponentialRampToValueAtTime(150,n+.42); g.gain.setValueAtTime(0,n+.1); g.gain.linearRampToValueAtTime(.026,n+.115); g.gain.exponentialRampToValueAtTime(.0001,n+.46); o.connect(g).connect(q).connect(osb); o.start(n+.1); o.stop(n+.5); }]),
+    // The first fish goes for the light: strokes that come faster and higher, air tearing off its tail, and the surface rushing down to meet it
+    [storyAt(31.05),n=>{
+      [0,.52,.96,1.33,1.64,1.89,2.08].forEach((d,i)=>at(n+d,()=>{ burst(n+d,.34-.02*i,'bandpass',260+70*i,.8,.10+.018*i,(i%2?.35:-.35),.09); thump(n+d,64+7*i,.06+.012*i,.2); }));
+      for(let i=0;i<30;i++) { const t=n+.2+2.0*Math.pow(i/30,.75); at(t,()=>blip(t,620+34*i+240*Math.abs(Math.sin(i*2.3)),.012+.0006*i)); }
+      burst(n+.9,1.42,'lowpass',900,.6,.15,0,1.2);
+    }],
+    // Scales coming away as the wings open: a handful of tiny glass chips let fall
+    [storyAt(33.85),n=>{ for(let i=0;i<20;i++) { const u=i/20, t=n+1.5*Math.pow(u,.8)+.03*Math.sin(i*5.3); at(t,()=>ping(t,2093*Math.pow(2,[0,3,5,7,10][(i*7)%5]/12+(i%3?0:1)),.011*(1-.5*u),.7*Math.sin(i*2.7))); } }],
+    // The sun gets into the storm: the air is drawn in, then it goes, and what is left of the cloud rains light
+    [storyAt(58.15),n=>{
+      burst(n,.98,'lowpass',340,.7,.30,0,.85);
+      at(n+.78,()=>{ const t=n+.78; thump(t,46,.40,1.9); burst(t,1.7,'lowpass',1500,.5,.30,-.2,.02); burst(t+.03,2.3,'highpass',3200,.5,.05,.3,.1); });
+      [554.37,739.99,880,1108.73,1479.98,1760].forEach((f,i)=>at(n+.95+.085*i,()=>ping(n+.95+.085*i,f,.030-.003*i,.7*Math.sin(i*2.1))));
+    }],
+    // A ring of ice light opens round the sun: a wet finger on the rim of a glass, from the top down both sides at once
+    [storyAt(66.9),n=>{
+      [[880,0],[1318.51,.35],[1760,.7],[2217.46,1.05]].forEach(([f,d],i)=>[-1,1].forEach(s=>at(n+d,()=>{ const t=n+d,o=ac.createOscillator(),g=gain(0),p=ac.createStereoPanner(); o.frequency.value=f*(1+s*.0012); p.pan.setValueAtTime(0,t); p.pan.linearRampToValueAtTime(s*.8,t+2.4);
+        g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(.030/(1+.45*i),t+1.1); g.gain.exponentialRampToValueAtTime(.0001,t+4.6); o.connect(g).connect(p).connect(osb); o.start(t); o.stop(t+4.7); })));
+    }],
+    // The cable: traffic now and then before the school comes, then one pair with every double knock
+    ...[[7.6, .022, .7, -.5], [8.9, .028, -.8, .6], [10.1, .020, .6, -.7], [10.80, .040], [12.50, .036], [14.20, .028], [15.9, .018]].map(([sec, v, a, b]) => [storyAt(sec), n => wire(n, v, a, b)]),
+    // The school types: a rush of small bodies falling into rank, a soft wet key for every character, and the question left hanging a fifth up
+    [storyAt(ASK.IN+.3),n=>{ burst(n,1.5,'bandpass',1900,.6,.050,.5,.5); burst(n+.35,1.1,'highpass',3600,.5,.022,-.1,.4); }],
+    ...Array.from({length:ASK.N},(_,i)=>[storyAt(ASK.TYPE+i*ASK.STEP),n=>{ const p=-.55+1.1*i/Math.max(1,ASK.N-1); thump(n,150+14*(i%3),.085,.10); burst(n,.045,'bandpass',2300+260*(i%2),1.6,.075,p,.002); ping(n+.015,[554.37,659.25,739.99,880,739.99,880][i%6],.020,p); }]),
+    [storyAt(ASK.TYPE+1.5),n=>{ at(n,()=>ping(n,987.77,.030,-.2)); at(n+.17,()=>ping(n+.17,1479.98,.026,.3)); }],
+    [storyAt(ASK.GO),n=>{ burst(n,.9,'bandpass',1500,.6,.075,0,.05); burst(n+.04,.6,'highpass',3800,.5,.030,.2,.04); }],
+    // The little screen on the Moon types the same words: hardly there, there is no air
+    ...Array.from({length:ASK.N},(_,i)=>[storyAt(80.35+(i+1)*1.2/ASK.N),n=>{ burst(n,.03,'bandpass',1250+120*(i%2),2.4,.060,.25,.002); ping(n+.01,[554.37,659.25,739.99,880,739.99,880][i%6]/2,.026,.25); }]),
+    // The satellite: its voice as it slides by on the right, then the sun running over its cells
+    [storyAt(75.5),n=>radio(n,.034,.6)],
+    [storyAt(76.12),n=>{ for(let i=0;i<14;i++) { const t=n+.045*i+.02*Math.sin(i*4.1); at(t,()=>ping(t,[1760,2217.46,2637.02,3322.44][(i*3)%4]*(i%5===4?1.5:1),.013*(1-Math.abs(i-7)/11),.75-.4*i/14)); } burst(n+.1,1.1,'highpass',4200,.5,.030,.5,.35); }],
+    // Setting off: the sky is wound up, and let go
+    [storyAt(86.45),n=>{
+      burst(n,1.15,'bandpass',360,.6,.22,-.3,1.0); burst(n+.25,.92,'bandpass',900,.7,.12,.35,.85);
+      at(n+1.02,()=>{ const t=n+1.02; thump(t,36,.42,2.2); burst(t,2.4,'lowpass',620,.6,.26,0,.03); burst(t+.02,1.5,'highpass',2600,.5,.045,.2,.05); });
+    }],
+    // The galaxy answers: two stars, a long way off
+    ...[94.85,95.47].map((sec,i)=>[storyAt(sec),n=>{ thump(n,50-5*i,.30,1.5); burst(n,1.9,'lowpass',300,.7,.12,-.25,.02); [1108.73,1661.22,2217.46].forEach((f,j)=>ping(n+.01+.06*j,f*(i?.75:1),.022-.005*j,-.3+.3*j)); }]),
+    // The fire takes hold round the hole: a long soft rush from left to right, with the first strands crackling
+    [storyAt(101.02),n=>{
+      burst(n+.12,1.7,'lowpass',420,.6,.20,-.55,.6); burst(n+.45,1.5,'bandpass',760,.6,.10,.35,.6); thump(n+.2,44,.20,1.5);
+      for(let i=0;i<22;i++) { const u=i/22, t=n+.16+1.1*Math.pow(u,.9)+.04*Math.sin(i*5.1); at(t,()=>burst(t,.03+.03*Math.abs(Math.sin(i*2.9)),'bandpass',1400+1900*Math.abs(Math.sin(i*4.7)),1.3,.045*(1-.6*u),-.7+1.3*u,.002)); }
+    }],
+    // Everybody's screens, everybody typing: a soft patter of keys from all round, thinning out as we come up to yours
+    [storyAt(108.05),n=>{ for(let i=0;i<46;i++) { const u=i/46, w=n+1.35*Math.pow(u,.8)+.03*Math.sin(i*7.3), v=.030*Math.sin(Math.PI*Math.min(1,.12+u))*(.5+.5*Math.abs(Math.sin(i*3.1)));
+      at(w,()=>{ burst(w,.028,'bandpass',1700+1500*Math.abs(Math.sin(i*2.7)),1.6,v*2.2,.95*Math.sin(i*2.4),.002); burst(w+.004,.04,'lowpass',420,.8,v*1.5,.95*Math.sin(i*2.4),.003); }); } }],
+    ...[20.74,22.38,23.91].map((time,i)=>[storyAt(time),n=>{
+      const side=i===1?-1:1;
+      burst(n,1.03,'bandpass',254+42*i,.58,.23,-.67*side,.24);
+      burst(n+.24,.86,'lowpass',482-68*i,.69,.21,.57*side,.18);
+      if(!i)thump(n,53,.13,1.18);
+    }]),
     ...[40.95,41.53,42.7,43.38,44.21,43.69,46.28].map((sec,i)=>[storyAt(sec),n=>{
       const pan=.58*Math.sin(i*2.4);
       burst(n,.46,'bandpass',1350+170*i,1,.22,pan);
@@ -139,7 +227,16 @@ export function createSound(ac, out, real = (a, d) => d) {
       ping(n,f,.013,(i-1)*.43);
       burst(n,.36,'bandpass',1.8*f,1.8,.055,(i-1)*.48);
     }]),
-    [storyAt(107.67),n=>{
+    // Falling toward the lit pane: air closing in from both sides, cut off by the glass; then gold running into the cracks
+    [storyAt(INSIDE.DIVE),n=>{
+      const L=INSIDE.FILL-INSIDE.DIVE;
+      burst(n,L*1.05,'lowpass',210,.7,.42,-.4); burst(n+.35,L*.8,'bandpass',420,.6,.2,.4); burst(n+L*.55,L*.5,'bandpass',900,.8,.12);
+      thump(n+L-.1,46,.34,.9); thump(n+L-.1,92,.1,1.6);
+    }],
+    [storyAt(INSIDE.GOLD),n=>{
+      [784,988,1175,1568,1976,2349].forEach((f,i)=>ping(n+.05+.13*i+.03*Math.sin(5*i),f,.011-.0011*i,.7*Math.sin(2.1*i)));
+    }],
+    [storyAt(INSIDE.KNOCK),n=>{
       // The first knock heard through the other side of intact glass.
       // Same resonances, less treble, no running cracks.
       thump(n,101,.52,.167);
@@ -158,6 +255,26 @@ export function createSound(ac, out, real = (a, d) => d) {
         g.gain.exponentialRampToValueAtTime(.0001,n+tail);
         o.connect(g).connect(osb); o.start(n); o.stop(n+tail);
       }
+    }],
+    [1.38,n=>{
+      burst(n,1.21,'lowpass',278,.68,.23,-.35);
+      burst(n+.34,1.18,'bandpass',472,.72,.13,.55);
+    }],
+    // Second knock: the screen gives way and the sea is behind it. The weight of it first, then the light
+    [.41, n => {
+      thump(n, 38, .85, 1.5); burst(n, 1.5, 'lowpass', 260, .7, .95); burst(n + .03, 1.1, 'lowpass', 900, .6, .34, -.3); burst(n + .1, 1.6, 'bandpass', 430, .6, .30, .4, .3);
+      [440, 659.25, 880].forEach((f, i) => { const o = ac.createOscillator(), g = gain(0); o.frequency.value = f; g.gain.setValueAtTime(0, n + .08); g.gain.linearRampToValueAtTime(.05 - .012 * i, n + .45); g.gain.exponentialRampToValueAtTime(.0001, n + 2.6); o.connect(g).connect(osb); o.start(n + .08); o.stop(n + 2.7); });
+    }],
+    // The three light up one after another, then the pieces round them, here and there, some a long way off. Notes of the score's opening chord
+    ...[3.25, 3.7, 4.15].map((sec, i) => [storyAt(sec), n => lamp(n, voices[i] / 2, .060, (i - 1) * .4)]),
+    ...[3.5, 3.95, 4.4, 4.68, 4.95, 5.2, 5.42, 5.7, 5.88, 6.1, 6.32, 6.6].map((sec, i) => [storyAt(sec), n => lamp(n, [220, 329.63, 246.94, 440, 185, 369.99][i % 6] * (i % 5 === 3 ? 2 : 1), (.046 - .0022 * i), .85 * Math.sin(i * 2.7))]),
+    // Their faces stay lit under the scales and beat, one after the other, a third of a turn apart (flock.js, uPass * 3.1): a small muffled heart each, with the
+    // note that is theirs, going down into the sound of the school
+    ...Array.from({ length: 11 }, (_, k) => { const i = (2 - k % 3 + 3) % 3, sec = 8.61 + .675 * k, v = 1 - .06 * k; return [storyAt(sec), n => { thump(n - .02, 58, .11 * v, .22); thump(n + .17, 50, .07 * v, .2); lamp(n, voices[i] / 2, .017 * v, (i - 1) * .35); }]; }),
+    // The bolt that throws the three shadows: right overhead, dry and close, before the thunder rolls
+    [storyAt(56.27), n => {
+      burst(n, .05, 'highpass', 2600, .7, .85, -.1, .001); burst(n + .035, .10, 'bandpass', 1500, .8, .6, .25, .001); burst(n + .11, .22, 'bandpass', 700, .7, .55, -.3, .004);
+      thump(n + .04, 46, .55, 1.1); burst(n + .16, 1.6, 'lowpass', 190, .8, .8, 0, .05);
     }],
     // Dive into the sea: deep thump + splash
     [ST.SPLASH, n => { thump(n, 55, .55, .7); burst(n, .9, 'lowpass', 1400, .7, .5); }],
@@ -244,6 +361,13 @@ export function createSound(ac, out, real = (a, d) => d) {
   let last = -1;
   const set = (p, v, n, k) => p.setTargetAtTime(v, n, k);
   return {
+    grip(k) { if (k === heldK || (k && Math.abs(k - heldK) < .002)) return; heldK = k; const n = ac.currentTime; held.frequency.setTargetAtTime(20000 * Math.pow(.017, k), n, .04); heG.gain.setTargetAtTime(.17 * k, n, .06); },
+    // Knock from the grid and everybody answers: small voices from close by, then further and further off, all round
+    crowd(x) { const n = ac.currentTime, F = [554.37, 659.25, 739.99, 880, 1108.73, 1318.51]; for (let i = 0; i < 30; i++) { const u = i / 30, d = .12 + 1.9 * Math.pow(u, 1.15) + .05 * Math.sin(i * 7.3), f = F[(i * 5) % 6] * (i % 4 === 3 ? .5 : 1), p = Math.max(-.95, Math.min(.95, x * (1 - u) + (i % 2 ? 1 : -1) * u * .9)), v = .030 * (1 - .72 * u);
+      ping(n + d, f, v, p); ping(n + d + .07, f * 1.335, v * .6, p); } },
+    // One of the three, out and about while everything else is stopped: the only clear sound there is
+    hello() { const n = ac.currentTime; [[0, 587.33], [.13, 880], [.26, 739.99], [1.6, 1174.66], [1.72, 1479.98]].forEach(([d, f], i) => { const o = ac.createOscillator(), g = gain(0); o.type = 'triangle'; o.frequency.value = f; o.connect(g).connect(master);
+      g.gain.setValueAtTime(0, n + d); g.gain.linearRampToValueAtTime(i < 3 ? .10 : .075, n + d + .008); g.gain.exponentialRampToValueAtTime(.0001, n + d + .26); o.start(n + d); o.stop(n + d + .3); }); },
     update(t, dt) {
       const n = ac.currentTime;
       if (last < 0 || t < last - .3) last = t;
@@ -257,7 +381,9 @@ export function createSound(ac, out, real = (a, d) => d) {
         (1-.79*bump(sec,89.3,91.58,92.94,95.83));
       // Time all but stops under water: the sea sinks to a low murmur under a sub hum
       const hang = bump(t, ST.HANG0 - .15, ST.HANG0 + .05, ST.HANG1, ST.HANG1 + .2);
-      set(wG.gain, .38*bump(sec,38.8,40.2,45.7,47.3) + .5 * bump(t, ST.SPLASH - .05, ST.SPLASH + .25, ST.BREACH - .15, ST.BREACH + .1) * (1 - .6 * hang) * (1 - .75 * bump(t, 6.95, 7.03, 7.3, 7.42)) * (1 + .45 * bump(t, 7.42, 8.1, 8.8, 9.4)), n, .05);
+      // Water and wind step back where the music carries the picture
+      const under = 1 - .62 * bump(sec, 14, 21, 32.4, 33.4) - .5 * bump(sec, 33.4, 34.6, 45, 48.5) - .5 * bump(sec, 61.5, 63.2, 72, 74);
+      set(wG.gain, .38*bump(sec,38.8,40.2,45.7,47.3) + .5 * bump(t, ST.SPLASH - .05, ST.SPLASH + .25, ST.BREACH - .15, ST.BREACH + .1) * (1 - .6 * hang) * (1 - .75 * bump(t, 6.95, 7.03, 7.3, 7.42)) * (1 + .45 * bump(t, 7.42, 8.1, 8.8, 9.4)) * under, n, .05);
       set(wF.frequency, (300 + 90 * Math.sin(sec * 1.3)) * (1 - .45 * hang), n, .1);
       // The last surface wash ebbs before the flock enters the cloud.
       // Carry its low wind through the climb to the first rain.
@@ -268,7 +394,7 @@ export function createSound(ac, out, real = (a, d) => d) {
       // The flock glides for a beat before the ✻ grows: the wind drops away
       // ...and once more as the ✻ holds its breath between its two wingbeats
       const air = air0 * (1 - .75 * bump(t, SK.VISTA - .12, SK.VISTA + .04, SK.FORM0, SK.FORM0 + .25)) * (1 - .8 * bump(t, GLIDE[0] - .05, GLIDE[0] + .08, GLIDE[1] - .06, GLIDE[1] + .04));
-      set(aG.gain, air, n, .05); set(aF.frequency, 500 + 1500 * Math.min(air, 1), n, .08);
+      set(aG.gain, air * under, n, .05); set(aF.frequency, 500 + 1500 * Math.min(air, 1), n, .08);
       // Chord: enters at sunrise, swells on ascent, opens fully at warp
       const pad = Math.min(1, .5 * ss((t - SK.VISTA) / 1.6) + .3 * ss((t - SPU.RISE0) / 1.2) + .4 * ss((t - SPU.WARP0) / .6));
       set(pG.gain, live ? .5 * pad : 0, n, live ? .2 : .005);
@@ -277,7 +403,7 @@ export function createSound(ac, out, real = (a, d) => d) {
       set(thG.gain, live ? .045 * bump(t, SPU.LIMB0 + .05, SPU.LIMB1, SPU.SUNUP + .05, SPU.WARP0) : 0, n, .03);
       set(thin.frequency, 1760 * Math.pow(2, .5 * ss((t - SPU.SUNUP) / (SPU.WARP0 - SPU.SUNUP))), n, .03); set(thin2.frequency, 2640 * Math.pow(2, .5 * ss((t - SPU.SUNUP) / (SPU.WARP0 - SPU.SUNUP))), n, .03);
       ris.forEach((o, i) => set(o.frequency, 110 * (1 << i) * Math.pow(2, 2.6 * ss((t - SPU.IGN0) / (SPU.STOP - SPU.IGN0))), n, .03));
-      set(nG.gain, live ? .65 * ss((t - SPU.WARP0 + .1) / .55) * (1 - .4 * bump(t, SPU.GAL0, SPU.GAL0 + .15, SPU.CUT - .3, SPU.CUT - .1)) : 0, n, live ? .04 : .005);
+      set(nG.gain, live ? .65 * (1 - .5 * bump(sec, 87.5, 89.5, 97, 100.5)) * ss((t - SPU.WARP0 + .1) / .55) * (1 - .4 * bump(t, SPU.GAL0, SPU.GAL0 + .15, SPU.CUT - .3, SPU.CUT - .1)) : 0, n, live ? .04 : .005);
       set(lvG.gain, live ? .3 * bump(t, SPU.IGN1 - .1, SPU.IGN1 + .25, SPU.WARP0 - .15, SPU.WARP0 + .1) : 0, n, live ? .05 : .005);
       set(nwG.gain, live ? .4 * bump(t, SPU.NEB0 - .1, SPU.NEB0 + .45, SPU.NEB1 - .2, SPU.NEB1 + .3) : 0, n, live ? .05 : .005);
       set(nwF.frequency, 420 + 380 * Math.sin((t - SPU.NEB0) * 2.6), n, .08);
@@ -289,6 +415,7 @@ export function createSound(ac, out, real = (a, d) => d) {
       set(prO.frequency, 48 + 50 * ss((t - SPU.WAIT) / .3), n, .03); set(prF.frequency, 220 + 500 * ss((t - SPU.WAIT) / .3), n, .03);
       // Hard cut
       set(bed.gain, live ? hush : 0, n, live ? .02 : .004);
+      const cut = !live && sec < 104.5; set(score.out.gain, cut ? 0 : .82, n, cut ? .004 : .05);
       // Sub drone: enters after hard stop, swells with the black hole, pitches down to silence as time freezes
       // True silence through the hush after the cut, then creeps up from below as the camera pulls back (much quieter than warp, audible on headphones)
       const sv = live ? .13 * bump(t, ST.HANG0 - .15, ST.HANG0 + .1, ST.FISH1 - .2, ST.FISH1 + .4) + .1 * bump(t, ST.SLOW0 - .04, ST.SLOW0 + .08, ST.SLOW1, ST.SNAP) : t >= T_RES ? 0 : .34 * ss((t - SPU.APP0 + .05) / 1.1) * (1 - ss((t - SPU.FALL0 - .2) / (SPU.FREEZE - SPU.FALL0 - .1)));
@@ -299,12 +426,41 @@ export function createSound(ac, out, real = (a, d) => d) {
       const irf = 73 + 25 * ss((t - SPU.APP0 - .1) / .5); set(irO.frequency, irf, n, .05); set(irO2.frequency, irf * 1.5, n, .05);
       set(rgG.gain, !live && t < SPU.FREEZE ? .018 * Math.exp(-(t - SPU.STOP) / .9) : 0, n, .02);
     },
+    warm: b => score.warm(b),
+    // A knock during the film: glass, plus one clear note of the home chord, higher the higher you touch
+    poke(x, y, sec = 0) { const n = ac.currentTime, f = [554.37, 659.25, 739.99, 880, 987.77, 1108.73, 1318.51][Math.min(6, Math.max(0, Math.floor(y * 7)))]; thump(n, 118, .16, .16); ping(n + .01, f, .05, x * .7); ping(n + .09, f * 1.5, .022, -x * .5); if (sec > 75.1 && sec < 78.6) radio(n + .26, .05, .5); if (sec > ASK.TYPE && sec < ASK.GO) [659.25, 880, 1318.51].forEach((v, i) => { const w = n + .28 + .11 * i + Math.max(0, ASK.TYPE + 1.5 - sec); ping(w, v, .042, .35 * (i - 1)); burst(w, .05, 'bandpass', 2400, 1.4, .05, .35 * (i - 1), .002); }); if (sec > 7 && sec < 16) wire(n + .14, .05, x * .5, x < 0 ? .9 : -.9); 
+      // and whatever is out there, in its own voice: plankton, thunder, a far star
+      if (sec > 9 && sec < 17) [1108.73, 1661.22, 2217.46, 1318.51, 1975.53].forEach((f, i) => ping(n + .06 + .05 * i, f, .016 - .002 * i, x * .6 + .4 * Math.sin(i * 2.4)));
+      if (sec > 33 && sec < 50) { burst(n + .02, .3, 'lowpass', 700, .8, .22, x * .6, .006); blip(n + .05, 420, .07); blip(n + .16, 610, .035); burst(n + .1, .9, 'bandpass', 1500, .6, .05, x * .5, .08); }
+      if (sec > 52.5 && sec < 59.5) { burst(n + .02, .16, 'bandpass', 2100, .6, .16, x * .7, .003); burst(n + .06, 1.9, 'lowpass', 260, .7, .55, x * .6, .03); thump(n + .05, 41, .30, 1.4); burst(n + .5, 1.6, 'lowpass', 150, .8, .4, -x * .4, .2); }
+      if (sec > 60 && sec < 71.5) { burst(n + .02, 1.5, 'lowpass', 420, .6, .26, x * .5, .16); burst(n + .5, 1.8, 'lowpass', 240, .7, .18, -x * .5, .4); }
+      if (sec > 72 && sec < 75.4) [880, 1108.73, 1318.51, 1760].forEach((f, i) => { ping(n + .05 + .11 * i, f, .02 - .003 * i, x + .25 * i); ping(n + .05 + .11 * i, f * 1.004, .014, x - .25 * i); });
+      if (sec > 88.5 && sec <= 93) { ping(n + .03, 1318.51, .03, x * .5); ping(n + .12, 1975.53, .02, x * .5); ping(n + .3, 2637.02, .012, -x * .4); burst(n + .04, 2.0, 'bandpass', 700, .5, .06, x * .4, .3); }
+      if (sec > 101.5 && sec < 107.5) { thump(n + .02, 38, .34, 1.8); burst(n + .02, 1.4, 'lowpass', 240, .7, .30, x * .4, .05); }
+      if (sec > 93 && sec < 99) { thump(n + .02, 48, .24, 1.4); ping(n + .05, 1661.22, .024, x * .5); }
+    },
+    // Knock back from behind the glass, `wait` seconds from now: who 0-2 is one of the three, 3 is all of them
+    answer(who, wait) {
+      const n = ac.currentTime + wait; score.out.gain.cancelScheduledValues(ac.currentTime); score.out.gain.setTargetAtTime(.82, ac.currentTime, .02);
+      (who < 3 ? [who] : [0, 1, 2]).forEach((i, k) => {
+        const t = n + .16 * k; for (const d of [0, .36]) { thump(t + d, 101 + 14 * i, .34, .16); burst(t + d + .004, .06, 'bandpass', 1700 + 240 * i, .9, .30, (i - 1) * .4); burst(t + d + .01, .16, 'lowpass', 800, .8, .28, (i - 1) * .4); }
+        score.answer(t, i);
+      });
+    },
+    // The rhythm they were given, played back on the other side of the glass, a note of the home chord to each knock
+    echo(who, wait, beats) {
+      const n = ac.currentTime + wait; score.out.gain.cancelScheduledValues(ac.currentTime); score.out.gain.setTargetAtTime(.82, ac.currentTime, .02);
+      (who < 3 ? [who] : [0, 1, 2]).forEach(i => beats.forEach((d, k) => {
+        const t = n + d; thump(t, 101 + 14 * i, .34, .16); burst(t + .004, .06, 'bandpass', 1700 + 240 * i, .9, .30, (i - 1) * .4); burst(t + .01, .16, 'lowpass', 800, .8, .28, (i - 1) * .4);
+          ping(t + .006, [587.33, 739.99, 880][i] * (k % 2 ? 1.5 : 1), .05, (i - 1) * .4);
+      }));
+    },
     // Burst: chord returns bright and slowly decays over nine tile chimes
     bang() {
       const n = ac.currentTime;
       pF.frequency.cancelScheduledValues(n); pF.frequency.setValueAtTime(5200, n); pF.frequency.exponentialRampToValueAtTime(900, n + 4);
       res.gain.cancelScheduledValues(n); res.gain.setValueAtTime(0, n); res.gain.linearRampToValueAtTime(.42, n + .06); res.gain.exponentialRampToValueAtTime(.0001, n + 4.5);
-      thump(n, 42, .7, 1.4);
+      thump(n, 42, .7, 1.4); score.home();
     },
     // Every bed the intro drives, so skipping mid-way leaves nothing droning (res is the burst's own tail and dies away by itself).
     // hard (intro skipped): the burst's tail and one-shots already scheduled stop too, at once
@@ -313,7 +469,7 @@ export function createSound(ac, out, real = (a, d) => d) {
       queue.length = 0;
       if (hard) gs.push(res);
       gs.forEach(g => { g.gain.cancelScheduledValues(n); g.gain.setTargetAtTime(0, n, hard ? .015 : .06); });
-      if (hard) { const o = osb; o.gain.setTargetAtTime(0, n, .015); setTimeout(() => o.disconnect(), 200); osb = gain(1); osb.connect(comp); }
+      if (hard) { score.out.gain.cancelScheduledValues(n); score.out.gain.setTargetAtTime(0, n, .015); const o = osb; o.gain.setTargetAtTime(0, n, .015); setTimeout(() => o.disconnect(), 200); osb = gain(1); osb.connect(comp); }
       last = -1;
     },
   };
@@ -399,6 +555,11 @@ export function makeSfx(ac) {
         sine(Math.max(0, t), rr(3000, 9000), a * .14, rr(.008, .022), p);
       }
     }, .7, 0x1c4ac),
+    // A bead of water letting go of the crack: a small round note bending up, and the wet tick before it
+    drip: make(.34, ({ sine, noise, exd }) => {
+      noise(0, .02, exd(.0006, .004), [['bp', 2600, 1.2]], .15);
+      sine(.006, t => 640 + 900 * Math.min(1, t / .055) ** 1.6, .5, .034, .15, .004); sine(.05, t => 1240 - 260 * Math.min(1, t / .1), .16, .05, -.25, .006);
+    }, .5, 0xd417),
     // Glass bursting into pieces: a hard bright hit with some body, then a shower of tinkling shards thinning out, panned wide
     shatter: make(1.5, ({ sine, noise, exd }) => {
       noise(0, .4, exd(.0006, .06), [['hp', 1500, .7]]);

@@ -1,7 +1,14 @@
 // Sea: dive through the breach → shards sink through god rays → morph into glass fish and school → spiral up and breach the surface, leaping into birds flying toward the sunrise ✻
 // All positions are pure functions of time (t = seconds since first knock, simT = bullet time clock), so freeze-frame and seeking need no per-frame integration
+import { elapsed, storyAt } from './clock.js';
+import { createCable } from './cable.js';
+import { plankton } from './plankton.js';
 import * as THREE from 'three';
+import { makeWindTex } from './sea-wind.js';
 import { makeSeaTex, makeFloorTex, FLOOR_D } from './sea-tex.js';
+import { createSpray, createBeads } from './spray.js';
+import { createWake, createScales } from './wake.js';
+import { lander } from './poke.js';
 import { SEA_BG_FS, SHAFT_FS, FULL_VS, BUBBLE_VS, BUBBLE_FS, SNOW_VS, SNOW_FS, FOAM_VS, FOAM_FS, CROWN_VS, CROWN_FS } from './sea-glsl.js';
 
 export const YS = 1100;   // Sea surface height (screen center is 1100 units underwater)
@@ -93,7 +100,11 @@ const KEYS = [
   // Vortex: drop under the school and look up at the bright surface, hold in the middle of the ring while it closes round the lens,
   // then rise up the eye of the funnel. The 6.0 key keeps the old heading out of 5.5 (same tangent), so nothing before 5.5 moves
   [6.0, [212.8, -786, -937.4], [0, -924, -1606], 51],
-  [6.7, [60, -1380, -1520], [-60, -700, -1760], 72],
+  // Skim the lower edge of the school, then climb into its opening.
+  [6.22, [126,-958,-1120], [-120,-793,-1780], 58],
+  [6.45, [-123,-1102,-1260], [-135,-722,-1740], 63],
+  [6.68, [-221,-1246,-1410], [-12,-647,-1765], 68],
+  [6.99, [-30,-1340,-1570], [40,-519,-1840], 74],
   [7.4, [30, -1330, -1640], [-80, -560, -1900], 76],
   [8.2, [10, -1000, -1700], [-110, -150, -1980], 78],
   [8.9, [220, -520, -1420], [-30, 800, -1720], 84],
@@ -123,8 +134,23 @@ function tanAt(j, c) {
   if (K[j][4]) m[1] = 0;
   return m;
 }
-// Returns [pos, lookAt, fov]; from = side-orbit pose at end of bullet time, blended into the dive
-export function seaCam(t, from) {
+// Out of the split shot the lens leaves the water with the last leapers and becomes one of the flock: low and fast, leaning right, then left,
+// wings going by on both sides, before it climbs after them. Birds plan their lanes against the path without this run (ref), so it really passes through them
+const RUN = [11.497, 11.575, 11.735, 11.90, 12.35];
+function run(t, eye, target) {
+  if (t <= RUN[0] || t >= RUN[4]) return [0, 0];
+  const k = c01((t - RUN[0]) / (RUN[3] - RUN[0])), back = 1 - ss((t - RUN[3]) / (RUN[4] - RUN[3])), go = 660 * k * k * (3 - 2 * k) * back;
+  const w = ss((t - RUN[0]) / (RUN[1] - RUN[0])) * (1 - ss((t - RUN[2]) / (RUN[3] - RUN[2])));
+  // One long S: lean in, swing across, lean the other way
+  const s = Math.sin((t - 11.515) / .30 * Math.PI * 2) * w, turn = Math.cos((t - 11.515) / .30 * Math.PI * 2) * w;
+  const side = -95 * turn, up = 132 * w + 26 * w * Math.sin((t - RUN[0]) * 27);
+  for (const p of [eye, target]) { p[0] += HDIR.x * go + LAT[0] * side; p[1] += up; p[2] += HDIR.z * go + LAT[2] * side; }
+  const yaw = .27 * s, dx = target[0] - eye[0], dz = target[2] - eye[2], c = Math.cos(yaw), n = Math.sin(yaw);
+  target[0] = eye[0] + dx * c + LAT[0] * n * 1000; target[2] = eye[2] + dz * c + LAT[2] * n * 1000; target[1] -= 85 * w;
+  return [w, -.42 * s];
+}
+// Returns [pos, lookAt, fov, roll]; from = side-orbit pose at end of bullet time, blended into the dive
+export function seaCam(t, from, ref) {
   const K = camKeys, n = K.length;
   if (t < T.SPLASH) {
     const u = eio(c01((t - T.DIVE) / (T.SPLASH - T.DIVE)));
@@ -142,7 +168,8 @@ export function seaCam(t, from) {
     const lift = .68*(YS-eye[1])*ss((t-9.67)/.33);
     eye[1] += lift; target[1] += lift;
   }
-  return [eye, target, a[3] + (b[3] - a[3]) * ss(u)];
+  const [w, roll] = ref ? [0, 0] : run(t, eye, target);
+  return [eye, target, a[3] + (b[3] - a[3]) * ss(u) + 13 * w, roll];
 }
 
 // ———————— Sinking shards, fish morph, schooling, breach, bird morph ————————
@@ -242,8 +269,7 @@ function vortex(s, t, out) {
   // Break the circular rim into crossing ribbons as the wake decays.
   const eddy=ss((t-7.32)/.65)*(1-ss((t-8.57)/.61));
   const braid=.31*Math.sin(2*a+5*hf-t)+.24*Math.sin(3*a-7*hf+1.6*t);
-  // The first fish cut behind the retreating fluke, while a second
-  // shoal rides the outer return current. A gap opens on the lee side.
+  // The inner stream doubles back through the outer current.
   const lag=.17*hf+.06*q;
   const crossFlow = bmp(t-lag,7.16,7.68,8.31,8.97);
   const inside = ss((stream-.36)/.49);
@@ -258,6 +284,58 @@ function vortex(s, t, out) {
   dy+=sweep*(172*Math.sin(5*hf-2*t)+68*Math.sin(s.bth+1.8*t));
   Z+=eddy*89*Math.sin(3*hf-1.25*t);
   dy+=eddy*107*Math.cos(2*a+hf*3);
+  // A fold travels through the school. Compress neighbours along
+  // the current, keeping a ragged leading edge and a thin trailing fan.
+  const tide=bmp(t,5.76,6.36,7.12,7.68);
+  if (tide>0) {
+    const wave=a-3.82*(t-6.21)+.29*hf;
+    const theta=a-.79*Math.sin(wave)+.09*Math.cos(2*wave+hf);
+    const curl=theta+1.24*(t-6.58);
+    const radius=182+229*q+87*Math.cos(2*curl+hf)+61*Math.sin(theta*3-t);
+    X+=tide*(CB[0]+radius*Math.cos(theta)+67*Math.sin(curl)-X);
+    Z+=tide*(CB[2]+radius*Math.sin(theta)-Z);
+    const height=88+184*Math.sin(curl)+98*Math.cos(curl*2.0+hf)
+      + (hf-.5)*(122+103*q)+33*Math.sin(s.bs+t*4);
+    dy+=tide*(height-dy);
+  }
+  // A school passes over the camera in a breaking wave. The rear
+  // ranks fork behind the guides, leaving two trails at different depths.
+  if (!s.guide && s.sw > 1.98 && t > 6.53 && t < 7.57) {
+    const row = (s.sw - 1.98) / (TAU - 1.98);
+    const front = s.bth / TAU - .5;
+    const reach = bmp(t - .07 * row,6.53,6.91,7.21,7.5);
+    const phase = t - 7.04 + .62 * front;
+    const lateral = 1070 * phase + 66 * Math.cos(7 * row + 3 * phase);
+    const opening = ss((t - 6.99 - .19 * front) / .33);
+    const fork = Math.tanh(9 * (row - .53 + .12 * Math.sin(7 * front)));
+    const depth = 168 * row + 52 * Math.sin(phase * 8 + row * 4) + 32 * Math.cos(s.bs);
+    const ridge = .39 * lateral + 101 * Math.sin(phase * 6 - row * 3)
+      + (hf - .5) * 156 + 151 * fork * opening;
+    X += reach * (lateral - X);
+    Z += reach * (-1680 + ridge - Z);
+    dy += reach * (-1075 + depth + 136 * opening * row - y0 - dy);
+  }
+  // Three groups peel away at different depths. The first returns
+  // through the clear water ahead of the lens, the next climbs out.
+  if (t>6.41 && t<7.95 && (s.guide || (s.school && s.sw<.37))) {
+    const pilot=!!s.guide;
+    const group=pilot ? s.guide-1 : Math.floor(s.bs*3/TAU);
+    const offset=pilot ? 0 : .028+.093*q;
+    const tick=t-(6.83+.216*group+offset);
+    const cross=bmp(tick,-.36,-.14,.14,.45);
+    if (cross>0) {
+      const [eye,aim]=seaCam(t), f=nrm(aim.map((v,i)=>v-eye[i]));
+      const r=nrm([-f[2],0,f[0]]), up=[-r[2]*f[1],r[2]*f[0]-r[0]*f[2],r[0]*f[1]];
+      const dir=group===1 ? -1 : 1;
+      // Orange and green pass at the same moment going opposite ways: green keeps a body's depth behind
+      const d=(pilot ? [195,276,237][group] : 258+216*hf)+986*tick*tick;
+      const span=dir*d*(tick*2.66+(pilot?0:.11*Math.cos(s.bs)));
+      const lift=d*(.23*Math.sin(7.8*tick+group*2)-.084+(pilot?0:.34*(q-.5)));
+      X+=cross*(eye[0]+d*f[0]+r[0]*span+up[0]*lift-X);
+      dy+=cross*(eye[1]+d*f[1]+up[1]*lift-y0-dy);
+      Z+=cross*(eye[2]+d*f[2]+r[2]*span+up[2]*lift-Z);
+    }
+  }
   const tl = k * Math.max(0, dy);
   X += TILT[0] * tl; Z += TILT[1] * tl;
   // Dip below the axis before pulling up, carrying a little momentum past it.
@@ -422,6 +500,11 @@ function leadAt(s, t, o) {
   // tipping flat only once it flies off. Both bases match at the morph, so the shape changes without the body turning
   const k = ss((tf - 8.5) / .4), fl = ss((tf - LEAD_F) / .4);
   let qf = headQ(dir, [LAT[0] * k, 1 - k, LAT[2] * k], 0);
+  o.bow = 0;
+  if (tf>6.34 && tf<7.29) {
+    const pass=guidePass(s,tf,qf,t=>{ leadPos(s,t,LA); leadPos(s,t+.02,LB); return headQ(LB.map((v,i)=>v-LA[i]),[0,1,0],0); });
+    qf=pass.q; o.bow=pass.bow;
+  }
   if (tf > 7.55 && tf < 8.99) qf = turnPose(s,tf,qf);
   const qb = headQ(dir, [HDIR.x * (1 - fl), fl, HDIR.z * (1 - fl)], 1);
   o.q = qSlerp(qf, qb, bird);
@@ -431,7 +514,8 @@ function leadAt(s, t, o) {
   o.q = [x*c+w*h, y*c+z*h, z*c-y*h, w*c-x*h];
   o.bird = bird;
   const kick=bmp(t,9.72,9.91,9.94,10.16);
-  o.swim = .5 * (1 - ss((tf - LEAD_T + .1) / .15))+.92*kick;
+  const sec = elapsed(t), climb = ss((sec-30.3)/.9)*(1-ss((sec-32.7)/.6));
+  o.swim = .5 * (1 - ss((tf - LEAD_T + .1) / .15))+.92*kick+.55*climb;
   // The wrist is already on its upstroke when the tips separate.
   o.flap = bird * (.48 + .45 * ss((t-10.21)/.15));
   // Before the wings open, the flap channel carries signed tail deflection.
@@ -440,16 +524,96 @@ function leadAt(s, t, o) {
     o.swim += .66*stroke;
     o.flap = s.turn.side * (.12*bmp(tf,8.27,8.4,8.4,8.53)-.38*stroke);
   }
-  o.ph = t < 10.04 ? 13*tf+s.sw+kick*4.1*(t-9.72) : Math.PI/2 - .82*(1-bird) + 3.54*ss((t-10.196)/.232)
+  o.ph = t < 10.04 ? 13*tf+5*TAU*ss((sec-30.2)/3.1)+s.sw+kick*4.1*(t-9.72) : Math.PI/2 - .82*(1-bird) + 3.54*ss((t-10.196)/.232)
     + 11*Math.max(0,t-T.SLOW1-.02)*ss((t-T.SLOW1)/.06);
   return o;
 }
+// ———— Each guide's pass across the lens ————
+// The pass is choreographed relative to the moving housing, so the nose follows the path the viewer sees, not the sum of that path
+// and the housing's own speed. Those two headings can point opposite ways: blending the quaternions once swapped the shorter arc between two
+// frames and the fish flipped over. Here yaw, pitch and roll are blended as angles, unwound from fixed instants, and the path's heading is
+// averaged over fixed neighbouring instants. A reversal becomes a turn the fish has time to make, whatever the seed
+const passMid = g => 6.83+.216*(g-1);
+const PASS = [-.48,-.4,.32,.45], PASS_D = .01, PASS_H = .042;
+const near = (x,ref) => x-TAU*Math.round((x-ref)/TAU);
+const lens = t => { const [eye,aim]=seaCam(t), f=nrm(aim.map((v,i)=>v-eye[i])), r=nrm([-f[2],0,f[0]]); return [eye,f,r,cross(r,f)]; };
+// Where the hand of fish stands: square to the lens at 7.95, a thousand units off, the sun burning through its palm
+const HM = new THREE.Matrix4(); let hmA = 0;
+export function handFrame(asp) {
+  if (hmA === asp) return HM;
+  hmA = asp; const [E, f, r, u] = lens(7.95), S = asp < 1 ? 1000 : 1180, side = asp < 1 ? .10 : 0, D = 1000, w = [SUNW.x, SUNW.y, SUNW.z], k = D / (w[0] * f[0] + w[1] * f[1] + w[2] * f[2]);
+  const o = E.map((e, i) => e + w[i] * k - u[i] * .30 * S - r[i] * side * S);
+  // The eye's line through the palm, carried on to the surface
+  const c = o.map((e, i) => e + u[i] * .3 * S - E[i]), m = (YS - E[1]) / c[1]; HM.touch = [E[0] + c[0] * m, E[2] + c[2] * m];
+  HM.mid = o.map((e, i) => e + u[i] * .42 * S); HM.axis = f.map(v => -v); HM.R = .58 * S; HM.D = D;
+  return HM.set(-r[0] * S, u[0] * S, -f[0] * S, o[0], -r[1] * S, u[1] * S, -f[1] * S, o[1], -r[2] * S, u[2] * S, -f[2] * S, o[2], 0, 0, 0, 1);
+}
+const GP = [0,0,0];
+const seen = (s,t,out) => {
+  if (s.lead) leadPos(s,t,GP); else schoolV(s,t,GP);
+  const [eye,f,r,u]=lens(t), d=[GP[0]-eye[0],GP[1]-eye[1],GP[2]-eye[2]];
+  out[0]=dot(d,r); out[1]=dot(d,u); out[2]=dot(d,f); return out;
+};
+// yaw 0 = nose to the lens, positive to the right of the picture
+const aimOf = v => [Math.atan2(v[0],-v[2]), Math.asin(Math.max(-1,Math.min(1,v[1]/(Math.hypot(v[0],v[1],v[2])||1))))];
+const course = (s,t) => { const a=seen(s,t+.008,[0,0,0]), b=seen(s,t-.008,[0,0,0]); return aimOf([a[0]-b[0],a[1]-b[1],a[2]-b[2]]); };
+// Yaw, pitch and roll of a pose, in the lens's own axes
+function poseAngles(q,t) {
+  const [,f,r,u]=lens(t), [x,y,z,w]=q;
+  const X=[1-2*(y*y+z*z),2*(x*y+w*z),2*(x*z-w*y)], Y=[2*(x*y-w*z),1-2*(x*x+z*z),2*(y*z+w*x)];
+  const [yaw,pitch]=aimOf([dot(X,r),dot(X,u),dot(X,f)]);
+  const Y0=nrm(u.map((v,i)=>v-X[i]*dot(X,u))), Z0=cross(X,Y0);
+  return [yaw,pitch,Math.atan2(dot(Y,Z0),dot(Y,Y0))];
+}
+function guidePass(s,t,pose,base) {
+  const mid=passMid(s.guide), tick=t-mid;
+  if (tick<=PASS[0] || tick>=PASS[3]) return { q:pose, bow:0 };
+  const w=ss((tick-PASS[0])/(PASS[1]-PASS[0]))*(1-ss((tick-PASS[2])/(PASS[3]-PASS[2])));
+  let k0=Math.ceil((t-PASS_H)/PASS_D)-1, sum=0, yaw=0, pitch=0, rate=0, last=null;
+  const run=[];
+  for (let k=k0; (k-1)*PASS_D < t+PASS_H; k++) {
+    const a=course(s,k*PASS_D); if (last!==null) a[0]=near(a[0],last); last=a[0]; run.push(a);
+  }
+  for (let j=1; j<run.length-1; j++) {
+    const x=((k0+j)*PASS_D-t)/PASS_H; if (Math.abs(x)>=1) continue;
+    const c=(1-x*x)**2; sum+=c; yaw+=c*run[j][0]; pitch+=c*run[j][1]; rate+=c*(run[j+1][0]-run[j-1][0])/(2*PASS_D);
+  }
+  yaw/=sum; pitch/=sum; rate/=sum;
+  // Lean into the turn, and rock a little on the way through so the flank catches the skylight
+  let roll=-.62*Math.tanh(rate/26)+.2*Math.sin(29*tick+.46*s.guide);
+  if (w<1) {
+    // Ease from and to the free-swimming pose. Its angles are unwound from the middle of the ease, so the way round never changes
+    const tr=mid+(tick<0 ? (PASS[0]+PASS[1])/2 : (PASS[2]+PASS[3])/2);
+    const ref=poseAngles(base(tr),tr), own=course(s,tr), yr=near(ref[0],own[0]);
+    const now=poseAngles(pose,t);
+    yaw=near(yaw,own[0]); const y1=near(now[0],yr), r1=near(now[2],ref[2]);
+    yaw=y1+(yaw-y1)*w; pitch=now[1]+(pitch-now[1])*w; roll=r1+(roll-r1)*w;
+  }
+  const [,f,r,u]=lens(t), cp=Math.cos(pitch), sp=Math.sin(pitch), sy=Math.sin(yaw), cy=Math.cos(yaw);
+  const X=r.map((v,i)=>cp*(sy*v-cy*f[i])+sp*u[i]);
+  const Y0=nrm(u.map((v,i)=>v-X[i]*dot(X,u))), Z0=cross(X,Y0), cr=Math.cos(roll), sr=Math.sin(roll);
+  return { q:headQ(X,Y0.map((v,i)=>v*cr+Z0[i]*sr),0), bow:-w*.52*Math.tanh(rate/22) };
+}
+
+// The free-swimming pose alone, as pieceAt builds it for a fish well inside the school
+function poolPose(s,t) {
+  schoolV(s,t,LA); schoolV(s,t+.02,LB);
+  const dir=[LB[0]-LA[0],LB[1]-LA[1],LB[2]-LA[2]];
+  const dl = t > 6.9 && t < 7.95 ? ringLag(ringD(LA)) + .04 * ((s.sw * 3.7) % 1) : 0;
+  const hu = bmp(t, VX.TURN - .04 + dl, VX.TURN + .1 + dl, 7.28 + dl, 7.55 + dl);
+  if (hu > 0) dir[1] += Math.hypot(dir[0], dir[1], dir[2]) * 2.4 * hu;
+  const ax = nrm([CB[0] - LA[0], 0, CB[2] - LA[2]]), u0 = [ax[0] * .5, 1, ax[2] * .5];
+  const lat = nrm(cross(nrm(dir), u0)), rl = .5 * Math.sin(2.3 * t + s.sw * 3);
+  return headQ(dir, u0.map((v,i) => v + lat[i] * rl), 0);
+}
+
 // Single fish state at time t: position, orientation, fish→bird morph, wag/flap. Distant school fish swim in from the dark first
 export function pieceAt(s, tr, o) {
   if (s.lead) return leadAt(s, tr, o);
   const t = fishW(tr);
   const leapT = s.stay ? 1e9 : s.tr + s.dr;
   let dir, bird = 0, swim = .45;
+  o.bow = 0;
   if (t < leapT) {
     schoolV(s, t, P0); schoolV(s, t + .02, P1);
     dir = [P1[0] - P0[0], P1[1] - P0[1], P1[2] - P0[2]];
@@ -482,6 +646,9 @@ export function pieceAt(s, tr, o) {
       }
     }
     o.q = headQ(dir, up, 0);
+    if (s.guide && t>6.55 && t<7.72) {
+      const pass=guidePass(s,t,o.q,t=>poolPose(s,t)); o.q=pass.q; o.bow=pass.bow;
+    }
   } else {
     // Breach arc: parabolic leap, morphing into a bird near the apex, then accelerating toward ✻
     const tau = t - leapT, ta = s.lv / 1300, [hx, hz] = leapV(s, leapT);
@@ -646,24 +813,49 @@ export function buildBubbles(shards, P, simAt, rng, fish, trail = []) {
     F.push(P0[0], P0[2], st, s.hl * (.8 + .4 * rng()));
     if (big && F.length%12===0) exits.push(P0[0], P0[2], st, Math.min(40,s.hl));
   });
+  // The lead fish climbs hard for the light: every stroke of its tail tears a sleeve of air loose (wake.js)
+  const lead = fish.find(s => s.lead), W = [], SC = [];
+  if (lead) {
+    let sd = 7129; const r2 = () => (sd = sd * 16807 % 2147483647) / 2147483647, p = [0, 0, 0], p1 = [0, 0, 0];
+    for (let k = 0; k < 5200; k++) {
+      const u = (k + r2()) / 5200, sec = 30.6 + 2.85 * u, tf = leadTau(fishW(storyAt(sec))), ta = leadTau(fishW(storyAt(sec - .03)));
+      leadPos(lead, tf, p); leadPos(lead, ta, p1);
+      const v = [0, 1, 2].map(c => (p[c] - p1[c]) / .03), d = nrm(v), a = sec * 8.5 + (k % 2) * Math.PI + (r2() + r2() - 1) * .8, c = Math.cos(a), e = Math.sin(a);
+      const w = lead.hl * (.05 + .17 * r2()), back = lead.hl * (.25 + .6 * r2()), out = 34 + 26 * r2(), keep = .55 + .3 * r2();
+      W.push(p[0] - d[0] * back + (LAT[0] * c + HDIR.x * e) * w, p[1] - d[1] * back, p[2] - d[2] * back + (LAT[2] * c + HDIR.z * e) * w, sec,
+        (LAT[0] * c + HDIR.x * e) * out + v[0] * keep, v[1] * keep, (LAT[2] * c + HDIR.z * e) * out + v[2] * keep, .32 + .5 * r2() + 1.7 * r2() ** 14, r2(), r2());
+    }
+  }
+  // ...and once in the air it sheds its scales for feathers, the front of the body first
+  if (lead) {
+    let sd = 4177; const r2 = () => (sd = sd * 16807 % 2147483647) / 2147483647, o = {}, o1 = {};
+    for (let k = 0; k < 580; k++) {
+      const u = (k + r2()) / 580, sec = 33.72 + 1.15 * u ** .8; leadAt(lead, storyAt(sec), o); const at = [o.x, o.y, o.z], [qx, qy, qz, qw] = o.q; leadAt(lead, storyAt(sec - .03), o1);
+      const turn = v => { const c = [qy * v[2] - qz * v[1], qz * v[0] - qx * v[2], qx * v[1] - qy * v[0]].map(x => x * 2); return [v[0] + qw * c[0] + qy * c[2] - qz * c[1], v[1] + qw * c[1] + qz * c[0] - qx * c[2], v[2] + qw * c[2] + qx * c[1] - qy * c[0]]; };
+      const a = r2() * 6.283, x = (.75 - 1.5 * u + .5 * (r2() - .5)) * lead.hl, w = lead.hl * .26 * Math.sqrt(Math.max(0, 1 - (x / lead.hl) ** 2)), P = turn([x, w * Math.cos(a), w * .7 * Math.sin(a)]), N = turn([-.35, Math.cos(a), Math.sin(a)]), out = 24 + 120 * r2() ** 3;
+      SC.push(at[0] + P[0], at[1] + P[1], at[2] + P[2], sec, N[0] * out + (at[0] - o1.x) / .03 * .55, N[1] * out + 16 + (at[1] - o1.y) / .03 * .55, N[2] * out + (at[2] - o1.z) / .03 * .55, lead.hl * (.015 + .021 * r2() ** 1.5), r2(), r2(), r2(), r2());
+    }
+  }
   const n = B.length, A = new Float32Array(n * 4), Bv = new Float32Array(n * 4), C = new Float32Array(n * 4);
   B.forEach((b, i) => {
     A.set([b[0], b[1], b[2], b[3]], i * 4); Bv.set([b[4], b[5], b[6], b[7]], i * 4); C.set([b[8], b[9], b[10], b[11]], i * 4);
   });
-  return { n, A, B: Bv, C, foam: new Float32Array(F), exits: new Float32Array(exits) };
+  return { n, A, B: Bv, C, foam: new Float32Array(F), exits: new Float32Array(exits), wake: W, scales: SC };
 }
 
 // ———————— GL: sea backdrop, light shafts, marine snow, bubbles ————————
 export function createSea(renderer, scene, W, H, DPR) {
+  const glowT = new THREE.TextureLoader().load(new URL('./glow.webp', import.meta.url).href);
   const shaftRT = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
   const U = {
+    uPass:{value:0}, uStrike:{value:new THREE.Vector2()}, uPilot:{value:new THREE.Vector3()},
     uYs: { value: YS }, uWall: { value: 1 }, uSunW: { value: SUNW }, uSunA: { value: SUNA }, uSeaT: { value: 0 }, uGlow: { value: 1 },
-    uNoise: { value: null }, uFloor: { value: null }, uFloorD: { value: FLOOR_D }, uShaft: { value: shaftRT.texture }, uRes: { value: new THREE.Vector2() },
+    uGlowT: { value: glowT }, uNoise: { value: null }, uWind: { value: null }, uFloor: { value: null }, uFloorD: { value: FLOOR_D }, uShaft: { value: shaftRT.texture }, uRes: { value: new THREE.Vector2() },
     uInvProj: { value: new THREE.Matrix4() }, uCamMat: { value: new THREE.Matrix4() }, uLens: { value: new THREE.Vector2(30, 30) },
     uSunK: { value: 1 }, uHaze: { value: 9000 },
     // One hard shaft of light through the hovering shards (3.4–4.6): axis point + strength, axis direction + radius, falloff below the point
     uBeamP: { value: new THREE.Vector4(0, 0, 0, 0) }, uBeamD: { value: new THREE.Vector4(0, 1, 0, 50) }, uBeamF: { value: 700 },
-    uBreak: { value: new THREE.Vector3(CB[0],CB[2],0) },
+    uBreak: { value: new THREE.Vector3(CB[0],CB[2],0) }, uTouch: { value: new THREE.Vector4() }, uTap: { value: new THREE.Vector4() },
     uDome: { value: new THREE.Vector4(0, 0, 0, 60) }, uWake:{ value:new THREE.Vector4() }, uWet: { value: 0 }, uLensAge: { value: 0 },
   };
   // Project panes onto a narrow slice containing the beam. Each column
@@ -717,6 +909,8 @@ export function createSea(renderer, scene, W, H, DPR) {
   const sg = new THREE.BufferGeometry();
   sg.setAttribute('position', new THREE.BufferAttribute(sp, 3)); sg.setAttribute('aRnd', new THREE.BufferAttribute(sr, 4));
   const snowU = { ...U, uCen: { value: new THREE.Vector3() }, uPx: { value: 1 } };
+  const cells=plankton(snowU); scene.add(cells);
+  const cable=createCable(scene);
   // Motes add light only. Preserve the underlying lens data even
   // where an out-of-focus particle covers a large square sprite.
   const snow = new THREE.Points(sg, new THREE.ShaderMaterial({ uniforms: snowU, vertexShader: SNOW_VS, fragmentShader: SNOW_FS,
@@ -735,6 +929,10 @@ export function createSea(renderer, scene, W, H, DPR) {
   const foamU = { ...U, uElapsed:bubU.uElapsed, uSprayLead, uSimT: bubU.uSimT, uPx: bubU.uPx };
   const foam = new THREE.Points(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ uniforms: foamU, vertexShader: FOAM_VS, fragmentShader: FOAM_FS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
   foam.frustumCulled = false; foam.renderOrder = 5; scene.add(foam);
+  const spray = createSpray(foamU); scene.add(spray);
+  const beads = createBeads(foamU, [LEAD_Q[0], YS, LEAD_Q[2]], lv3(LEAD_V[0], LEAD_V[1] * 1.28, LEAD_V[2]), [LAT[0], LAT[2]]); scene.add(beads);
+  const wake = createWake(bubU); scene.add(wake);
+  const scales = createScales({ ...U, uElapsed: bubU.uElapsed }); scene.add(scales);
 
   // The suspended sheet shares its impact point and clock with the drops.
   const sheets = new THREE.InstancedBufferGeometry().copy(new THREE.PlaneGeometry(1,1,52,8));
@@ -743,17 +941,19 @@ export function createSea(renderer, scene, W, H, DPR) {
     side: THREE.DoubleSide, transparent: true, depthWrite: false
   }));
   crown.frustumCulled = false; crown.visible = false; crown.renderOrder = 5; scene.add(crown);
+  const land = lander();
   const sea = {
     setBreach(t,sec) {
-      bubU.uElapsed.value=sec;
+      U.uPass.value=bubU.uElapsed.value=sec;
       const tf = fishW(t);
       uSprayLead.value = .42*(t-tf);
       U.uLensAge.value = tf-LEAD_TV+uSprayLead.value;
       crown.visible = tf>LEAD_TV-.053 && tf<11.16 || (sec>40 && sec<47);
       U.uBreak.value.z = Math.max(0,tf-10.14);
+      beads.visible = bg.visible && tf > LEAD_TV - .02 && U.uLensAge.value < 1.7;
     },
     U, bg, snow, bubbles, foam, castShadows,
-    set on(v) { if (!v) crown.visible = false; bg.visible = snow.visible = bubbles.visible = foam.visible = v; },
+    set on(v) { cells.visible=v && U.uPass.value>.38 && U.uPass.value<12.45; if (!v) crown.visible = beads.visible = false; bg.visible = snow.visible = bubbles.visible = foam.visible = v; spray.visible = v && U.uPass.value > 33 && U.uPass.value < 49; wake.visible = v && U.uPass.value > 30.5 && U.uPass.value < 36; scales.visible = v && U.uPass.value > 33.6 && U.uPass.value < 38.8; },
     resize(w, h, dpr) {
       U.uRes.value.set(Math.round(w * dpr), Math.round(h * dpr));
       const sw = Math.max(1, Math.round(w * dpr / 4)), sh = Math.max(1, Math.round(h * dpr / 4));
@@ -770,7 +970,7 @@ export function createSea(renderer, scene, W, H, DPR) {
       const n = b.foam.length / 4, f = new THREE.BufferGeometry();
       f.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
       f.setAttribute('aF', new THREE.BufferAttribute(b.foam, 4));
-      foam.geometry.dispose(); foam.geometry = f;
+      foam.geometry.dispose(); foam.geometry = f; spray.setExits(b.foam); wake.setRows(b.wake); scales.setRows(b.scales);
       // Give the strongest impacts individual water sheets. The smaller
       // splashes use the same point foam and ballistic drops as before.
       sheets.dispose();
@@ -778,16 +978,16 @@ export function createSea(renderer, scene, W, H, DPR) {
       sheets.instanceCount = b.exits.length/4;
     },
     // The water and seabed noise textures are built on the CPU (a tenth of a second or more): made while the prompt types, or at the latest on the first knock, never for the grid alone
-    bake() { bakeTex(U.uNoise, makeSeaTex); bakeTex(U.uFloor, makeFloorTex); },
+    bake() { bakeTex(U.uNoise, makeSeaTex); bakeTex(U.uWind, makeWindTex); bakeTex(U.uFloor, makeFloorTex); },
     // Work to spread over the typing, one piece per frame: the two textures, then each shader built for the target it draws into (rt: like the composer's)
     warm(camera, rt) {
       const c = (o, sc, t) => () => { renderer.setRenderTarget(t); return renderer.compile(o, camera, sc); };
-      return [() => bakeTex(U.uNoise, makeSeaTex), () => bakeTex(U.uFloor, makeFloorTex),
-        c(bg, scene, rt), c(snow, scene, rt), c(bubbles, scene, rt), c(foam, scene, rt), c(crown, scene, rt), c(shaftMesh, shaftScene, shaftRT)];
+      return [() => { if (glowT.image) renderer.initTexture(glowT); }, () => bakeTex(U.uNoise, makeSeaTex), () => bakeTex(U.uWind, makeWindTex), () => bakeTex(U.uFloor, makeFloorTex),
+        c(bg, scene, rt), c(cells, scene, rt), ...cable.meshes.map(m => c(m, scene, rt)), c(snow, scene, rt), c(bubbles, scene, rt), c(foam, scene, rt), c(spray, scene, rt), c(beads, scene, rt), c(wake, scene, rt), c(crown, scene, rt), c(shaftMesh, shaftScene, shaftRT)];
     },
     // Per frame: update camera matrices and clocks; render low-res light shafts first
-    frame(camera, time, simT, h, dpr) {
-      camera.updateMatrixWorld();
+    frame(camera, time, simT, h, dpr, sec = -1) {
+      camera.updateMatrixWorld(); land(camera, YS, 9000, U.uTap.value); cable.frame(sec);
       U.uInvProj.value.copy(camera.projectionMatrixInverse); U.uCamMat.value.copy(camera.matrixWorld);
       U.uSeaT.value = time; bubU.uSimT.value = simT;
       const px = h * dpr / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));

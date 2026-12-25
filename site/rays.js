@@ -1,5 +1,5 @@
 // God rays: stretch the sun's bright core radially toward the sun, leaving dark shafts behind occluding birds
-// Quarter-res: threshold bright pixels, then two radial blur passes toward the sun (long + short for smooth shafts)
+// Quarter-res: threshold bright pixels, then two radial blur passes toward the sun (a long one, then one over two of its steps)
 import * as THREE from 'three';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 
@@ -16,15 +16,16 @@ void main(){
   gl_FragColor = vec4(c * smoothstep(.5, 1.6, l) * exp(-dot(d, d) * 2.5), 1.);
 }`;
 const BLUR_FS = `
-uniform sampler2D tSrc; uniform vec2 uSun; uniform float uLen;
+uniform sampler2D tSrc; uniform vec2 uSun; uniform float uLen; uniform float uSide;
 varying vec2 vUv;
 void main(){
   vec2 dv = (uSun - vUv) * uLen / 32.;
-  float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
-  vec2 uv = vUv + dv * j;
+  vec2 uv = vUv + dv * .5;   // no dither: on a clean dark sky it showed as a weave. The second pass is exactly long enough to close the gaps between the first one's steps
+  // The second pass also wanders sideways: far from the sun the steps of the first would show as fine combing on a clean sky
+  vec2 px = 1. / vec2(textureSize(tSrc, 0)), sd = normalize(vec2(-dv.y / px.y, dv.x / px.x) + 1e-6) * px * uSide;
   vec3 acc = vec3(0.);
   float w = 1., ws = 0.;
-  for (int i = 0; i < 32; i++) { acc += texture2D(tSrc, uv).rgb * w; ws += w; w *= .975; uv += dv; }
+  for (int i = 0; i < 32; i++) { acc += texture2D(tSrc, uv + sd * (mod(float(i) * 1.618, 2.) - 1.)).rgb * w; ws += w; w *= .975; uv += dv; }
   gl_FragColor = vec4(acc / ws, 1.);
 }`;
 
@@ -42,7 +43,7 @@ export class RaysPass extends Pass {
       vertexShader: VS, fragmentShader: PREP_FS, depthTest: false, depthWrite: false,
     });
     this.blur = new THREE.ShaderMaterial({
-      uniforms: { tSrc: { value: null }, uSun: { value: this.sun }, uLen: { value: 1 } },
+      uniforms: { tSrc: { value: null }, uSun: { value: this.sun }, uLen: { value: 1 }, uSide: { value: 0 } },
       vertexShader: VS, fragmentShader: BLUR_FS, depthTest: false, depthWrite: false,
     });
     this.quad = new FullScreenQuad();
@@ -57,9 +58,9 @@ export class RaysPass extends Pass {
   render(renderer, writeBuffer, readBuffer) {
     this.prep.uniforms.tDiffuse.value = readBuffer.texture;
     this.quad.material = this.prep; renderer.setRenderTarget(this.rtA); this.quad.render(renderer);
-    this.blur.uniforms.tSrc.value = this.rtA.texture; this.blur.uniforms.uLen.value = 1;
+    this.blur.uniforms.tSrc.value = this.rtA.texture; this.blur.uniforms.uLen.value = 1; this.blur.uniforms.uSide.value = 0;
     this.quad.material = this.blur; renderer.setRenderTarget(this.rtB); this.quad.render(renderer);
-    this.blur.uniforms.tSrc.value = this.rtB.texture; this.blur.uniforms.uLen.value = .22;
+    this.blur.uniforms.tSrc.value = this.rtB.texture; this.blur.uniforms.uLen.value = .0625; this.blur.uniforms.uSide.value = 3;
     renderer.setRenderTarget(this.rtA); this.quad.render(renderer);
   }
 }
