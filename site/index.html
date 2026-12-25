@@ -25,6 +25,8 @@
 <meta name="twitter:description" content="Knock on a terminal until it breaks: a three.js trip through sea, sky and a black hole that ends in a grid of nine links.">
 <meta name="twitter:image" content="https://tsibec.com/og.jpg">
 <meta name="twitter:image:alt" content="Birds forming an eight-petal asterisk inside a rainbow-edged halo round the sun, above a sea of clouds, next to the title Behind the Screen">
+<!-- Keep the import map above every modulepreload: a preloaded module that imports "three" before the map is read fails for good -->
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/addons/"}}</script>
 <link rel="stylesheet" href="style.css">
 <link rel="modulepreload" href="vendor/three.module.min.js">
 <link rel="modulepreload" href="vendor/three.core.min.js">
@@ -39,7 +41,6 @@
 document.documentElement.classList.remove('nojs');
 addEventListener('DOMContentLoaded', () => { if (!window.__btsUp) document.documentElement.classList.add('nojs'); });
 </script>
-<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/addons/"}}</script>
 </head>
 <body>
 <canvas id="gl" aria-hidden="true"></canvas>
