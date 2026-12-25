@@ -29,7 +29,8 @@ import { greeting } from './almanac.js';
 import { U as SPU, createSpace, layoutSpace, riseAt, spaceCam, starFrame, newFrame, sparkPt, igniteTime, tauAt, shadowAng, holeAt, rimPoint, BH, FALL_S } from './space.js';
 import { createSound, makeSfx } from './sound.js';
 import { RaysPass } from './rays.js';
-import { watchFilm } from './watch.js';
+import { watchFilm, filmAt } from './watch.js';
+import { createOffer } from './offer.js';
 import { LANG, TEXT, SITES, TITLES, FONTS, IMAGES, POSTERS } from './content.js';
 import { createWindows } from './windows.js';
 import { POKE_VS, pokes, poke, pokeTick, pokeClear } from './poke.js';
@@ -40,7 +41,7 @@ const qs = new URLSearchParams(location.search);
 const REDUCE = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const HOVER = matchMedia('(hover: hover)').matches;
 const DPR = Math.min(window.devicePixelRatio || 1, 2);
-// WebGL render scale (drawing-buffer pixels per CSS pixel); lowered on weak GPUs by probeTier. The 2D terminal keeps DPR
+// WebGL render scale (drawing-buffer pixels per CSS pixel): always the screen's own. Only ?tier=mid|low lowers it, for tests
 let RS = DPR;
 const TAU = Math.PI * 2;
 const MONO = '"SF Mono", ui-monospace, Menlo, Consolas, "PingFang SC", "Microsoft YaHei", monospace';
@@ -87,11 +88,12 @@ function drawTerm() {
   const colW = Math.min(650, W - 36), x0 = Math.round((W - colW) / 2);
   let y = tiny ? 9 : short ? 42 : Math.round(Math.min(110, H*.09));
   const h = wide ? 60 : tiny ? 52 : short ? 114 : 144;
-  const speaker = term.re ? 0 : term.hint || !term.rt ? -1 : term.rt<=R[0].length ? 0 : term.rt<=R[0].length+R[1].length ? 1 : 2;
+  const speaker = term.talk >= 0 ? term.talk : term.re ? 0 : term.hint || !term.rt ? -1 : term.rt<=R[0].length ? 0 : term.rt<=R[0].length+R[1].length ? 1 : 2;
   c.textBaseline = 'middle'; c.textAlign = 'left';
   term.unit=Math.max(2,Math.floor(Math.min(colW/65,(h-(tiny?28:74))/9)));
   term.centers = roster(c,x0,y,colW,h,TEXT,speaker,age,term.hit,gaze);
-  y += h + (tiny ? 9 : short ? 16 : 32);
+  y += h + (tiny ? 9 : short ? 16 : 32); term.top = y;
+  if (term.quiet) return;   // the offer has the floor (offer.js)
   c.font = fs+'px '+MONO;
   const ind = 20, at = (s,X,Y) => c.fillText(s,X,Y+lh/2);
   // The question wraps like the reply: all lines are laid out first, then revealed character by character
@@ -1163,25 +1165,31 @@ const links = [...gridEl.children];
   });
 }
 let mode = 'start';
+// Where the film was opened from, to go back to: the terminal, or the offer (offer.js) over whatever was behind it
+let filmFrom = null;
 const film=watchFilm(LANG,TEXT.ui,()=>{
+  filmFrom={mode,asked:offer.open};
+  if(offer.open) offer.hide();
+  else if(way()==='live') choose('film');
   stopTyping();
   mode='film';
   termCanvas.classList.add('gone');
   sndBtn.hidden=langBtn.hidden=true;
+  skipBtn.hidden=false;
 },(ended,skip)=>{
   sndBtn.hidden=false;
-  if(skip) { imgReady.then(()=>enterSteady(false)); return; }
-  if(ended) {
-    try { localStorage.setItem(SEEN,'1'); } catch {}
-    imgReady.then(()=>enterSteady(false));
-  } else {
-    mode='start';
-    termCanvas.classList.remove('gone');
-    langBtn.hidden=false;
-    startTyping(true);
-    film.show(true);
-    $('#watch').focus();
+  if(ended || skip) {
+    if(ended) try { localStorage.setItem(SEEN,'1'); } catch {}
+    imgReady.then(()=>{ enterSteady(false); wakeSound(); });
+    return;
   }
+  mode=filmFrom.mode;
+  if(mode==='start') termCanvas.classList.remove('gone');
+  if(mode!=='intro') langBtn.hidden=false;
+  if(filmFrom.asked) { putOffer(); return; }
+  startTyping(true);
+  film.show(true);
+  $('#watch').focus();
 });
 let tiles = [], targets = null, shards = [], N = 0, stateArr = null, stateTex = null;
 // The background school sits after the shards in the mesh; until its first fish appears only the shards' vertices are drawn
@@ -1370,22 +1378,28 @@ function fitGL() {
 }
 function setScale(s) { if (s !== RS) { RS = s; fitGL(); } }
 
-// Tier probe: cost scales with pixel count, so time the heaviest shot (black hole filling the screen) off-screen at quarter size
-// and pick the render scale that keeps it near BUDGET ms. Timed with a 1-pixel readPixels after each draw (GPU work is async);
-// uses wall-clock timers, not animation frames, so a hidden tab can't skew it. ?tier=high|mid|low|skip forces a tier for testing
-const PROBE_T = SPU.FALL0 + .5, BUDGET = 33, FLOOR = .6;
+// The intro is drawn at the screen's full clarity or not at all. Before it starts, the black hole filling the screen is timed off-screen at quarter size and
+// scaled up to a whole frame. Past SLOW the device is offered the film instead (offer.js). The line is cinema's 24 frames a second: slower than that and motion
+// falls apart into stills. Other shots cost up to twice as much, so a device just inside the line can still fall behind later; watchSpeed catches that one.
+// Timed with a 1-pixel readPixels after the draws (GPU work is async), on wall-clock timers, not animation frames, so a hidden tab can't skew it.
+// For tests: ?tier=high never offers, skip offers before the start, slow offers on the way, mid and low also draw at a lower scale
+const PROBE_T = SPU.FALL0 + .5, SLOW = 1000 / 24;
 const PROBE_K = 1.6;   // heaviest full frame (post-processing included) ÷ probe shader alone at the same pixel count (29.8 vs 18.8 ms on the reference Mac)
 let tier = null;
 function probeTier() {
   if (tier) return tier;
   const f = qs.get('tier');
-  if (f) return (window.__tier = tier = { s: f === 'low' ? .75 : f === 'mid' ? Math.min(DPR, 1) : f === 'skip' ? FLOOR : DPR, skip: f === 'skip', ms: 0, forced: true });
-  return (window.__tier = tier = pickTier(measureTier()));
+  if (f) tier = { s: f === 'low' ? .75 : f === 'mid' ? Math.min(DPR, 1) : DPR, skip: f === 'skip', slow: f === 'slow', ms: 0, forced: true };
+  else if (way() === 'live') tier = { s: DPR, skip: false, ms: 0 };   // they have been told, and want it anyway
+  else tier = judge(measureTier(false));
+  return (window.__tier = tier);
 }
-// A one-off stall (page still loading, another app busy) must not cost a capable device the intro: a skip needs a second slow probe
-function reprobeTier() { const t = pickTier(measureTier()); return (window.__tier = tier = { ...t, first: tier.ms }); }
-// Full-frame ms of the heaviest shot at scale 1
-function measureTier() {
+// A one-off stall (page still loading, another app busy, a graphics chip still asleep) must not cost a capable device the intro: it takes a second slow probe,
+// this one run on a chip that has been warmed up, and the better of the two counts
+function reprobeTier() { const first = tier.ms; return (window.__tier = tier = { ...judge(Math.min(first, measureTier(true))), first }); }
+const judge = ms => ({ s: DPR, skip: ms > SLOW, ms: +ms.toFixed(1) });
+// Full-frame ms of the heaviest shot, at full clarity
+function measureTier(warm) {
   const w = Math.max(64, Math.round(W * DPR / 2)), h = Math.max(64, Math.round(H * DPR / 2));
   const rt = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false }), px = new Uint8Array(4);
   const sc = new THREE.Scene(), bh = new THREE.Mesh(space.mesh.geometry, space.mesh.material);
@@ -1395,19 +1409,46 @@ function measureTier() {
   cam.position.copy(pose.pos); cam.quaternion.copy(pose.quat); cam.updateMatrixWorld();
   space.frame(cam, renderer, PROBE_T, true);
   space.U.uRes.value.set(w, h); space.U.uPix.value = pose.fov * Math.PI / 180 / h;
-  const draw = () => { const t0 = performance.now(); renderer.render(sc, cam); renderer.readRenderTargetPixels(rt, 0, 0, 1, 1, px); return performance.now() - t0; };
+  // Several draws to one reading: some browsers' clocks only tick once a millisecond
+  const draw = n => { const t0 = performance.now(); for (let i = 0; i < n; i++) { renderer.render(sc, cam); renderer.readRenderTargetPixels(rt, 0, 0, 1, 1, px); } return (performance.now() - t0) / n; };
   renderer.setRenderTarget(rt);
-  draw();   // compiles the black hole shader (also spares a hitch when it first appears)
-  const ms = [draw(), draw(), draw()].sort((a, b) => a - b)[1];
+  draw(1);   // compiles the black hole shader (also spares a hitch when it first appears)
+  if (warm) for (const t0 = performance.now(); performance.now() - t0 < 300;) draw(1);
+  const ms = warm ? Math.min(draw(3), draw(3), draw(3)) : Math.min(draw(2), draw(2));
   renderer.setRenderTarget(null); rt.dispose();
   space.mesh.visible = false;
-  // Full-frame estimate at scale s: ms · PROBE_K · (W·s·H·s) / (w·h)
-  return ms * PROBE_K * W * H / (w * h);
+  return ms * PROBE_K * W * DPR * H * DPR / (w * h);
 }
-function pickTier(at1) {
-  const s = Math.min(DPR, Math.sqrt(BUDGET / at1));
-  return { s: Math.max(FLOOR, Math.floor(s * 20) / 20), skip: at1 * FLOOR * FLOOR > BUDGET * 2, ms: +(at1 * DPR * DPR).toFixed(1) };
+
+// ———————————————— The offer: too slow for the live version, here is the film ————————————————
+// What they chose is kept, so the same device is not asked on every visit: 'film' and 'grid' open on the grid, 'live' plays and is never interrupted.
+// To choose again: "Knock again" brings the offer back, and whoever took the live version has the film's button on the terminal
+const WAY = 'bts-way';
+let wayNow = null;
+if (!qs.has('tier')) try { wayNow = localStorage.getItem(WAY); } catch (e) { /* storage blocked: they are asked each visit */ }
+const way = () => wayNow;
+function choose(v) { wayNow = v; if (!qs.has('tier')) try { localStorage.setItem(WAY, v); } catch (e) { /* asked again next time */ } }
+let halting = false;
+const offer = createOffer(LANG, {
+  film: () => { choose('film'); film.play(mode === 'intro' ? filmAt(elapsed(tIntro)) : 0, mode === 'intro' && !sndOn); },
+  live: () => {
+    choose('live'); tier = { ...tier, s: tier?.s ?? DPR, skip: false, slow: false }; offer.hide();
+    if (mode === 'start') openTerminal();
+    else if (mode === 'steady') replay();
+    else { introSpeed = 1; stayAwake(true); resumeTimers(); last = performance.now(); wakeSound(); }
+  },
+  grid: () => {
+    choose('grid'); offer.hide();
+    if (mode === 'steady') { ui.inert = false; skipBtn.hidden = true; $('#again').focus({ preventScroll: true }); } else imgReady.then(() => { enterSteady(false); wakeSound(); });
+  },
+}, (c, w, h, talk) => roster(c, 0, 0, w, h, TEXT, talk, performance.now(), 0, w / 2), i => { term.talk = i; if (!offer.open) term.quiet = false; });
+function putOffer() {
+  halting = false; grip.down = grip.k = 0; keep?.hide(); ui.inert = true;
+  if (mode === 'intro') { introSpeed = 0; stayAwake(false); pauseTimers(); if (ac && sndOn) ac.suspend().catch(() => {}); }
+  if (mode === 'start') { term.quiet = true; drawTerm(); }
+  offer.show(mode, film, term.top);
 }
+const wakeSound = () => { if (ac && sndOn && !document.hidden) ac.resume().catch(() => {}); };
 
 function layout() {
   W = innerWidth; H = innerHeight;
@@ -2685,7 +2726,7 @@ function backAfterDownload(u) {
 
 function enterSteady(fromIntro) {
   stayAwake(false); idler.clear(); keep?.hide(); grip.down = grip.k = 0; if (snd) snd.grip(0);
-  film.show(false);
+  film.show(false); halting = false; offer.hide();
   if (fromIntro) try { localStorage.setItem(SEEN, '1'); } catch (e) {}
   buildSteady(fromIntro); yesT = fromIntro && !REDUCE ? 0 : -1;
   mode = 'steady'; steadyT = 0; ignite = 1; castOn = liqOn = sparkOn = holding = wait3 = false;
@@ -2738,7 +2779,7 @@ function skipIntro() {
 // Screen-reader status line: the canvases are hidden from them, so the intro's beats are spoken here
 const liveEl = $('#live');
 const say = m => { if (liveEl) liveEl.textContent = m; };
-// While the weak-device second probe runs, a tap is held, not acted on: the probe decides first, then at most that one tap starts the intro
+// While the speed probe runs, a tap is held, not acted on: the probe decides first, then at most that one tap starts the intro
 let probing = false, probeTap = null, probeSkip = false;
 function heldInput() {
   const p = probeTap, k = probeSkip; probeTap = null; probeSkip = false;
@@ -2748,6 +2789,7 @@ function heldInput() {
 
 function crack(sx, sy) {
   if (mode !== 'start' || !renderer) return;
+  if (offer.open) return;
   if (probing) { probeTap = probeTap || [sx, sy]; return; }
   stopTyping();
   film.show(false);
@@ -3117,7 +3159,7 @@ sndBtn.addEventListener('click', async () => {
 // A hidden page holds still: the audio clock and the story timers pause (frames stop by themselves), and the frame clock restarts on return
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { pauseTimers(); if (ac && sndOn) { clearTimeout(sufT); ac.suspend().catch(() => {}); } }
-  else { if (mode === 'intro') stayAwake(true); resumeTimers(); last = performance.now(); if (ac && sndOn) ac.resume().catch(() => {}); }
+  else { last = performance.now(); if (offer.open && mode === 'intro') return; if (mode === 'intro') stayAwake(true); resumeTimers(); wakeSound(); }
 });
 
 // ———————————————— Interaction ————————————————
@@ -3320,6 +3362,7 @@ if (renderer) {
     // A held key repeats: only the first press knocks
     if (go && e.repeat) { if (mode !== 'steady') e.preventDefault(); return; }
     if (mode==='film') { if(e.key==='Escape') film.close(false); return; }
+    if (offer.open) return;   // it has its own keys
     if (mode === 'start') { if (e.key === 'Escape') { skipIntro(); return; } if (go) { e.preventDefault(); crack(term.cur[0], term.cur[1]); } return; }
     if (mode === 'intro') {
       if (e.key === 'Escape') skipIntro();
@@ -3336,24 +3379,14 @@ if (renderer) {
     const mv = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 3, ArrowUp: -3 }[e.key];
     if (mv !== undefined) { e.preventDefault(); const cur = links.indexOf(document.activeElement); links[cur < 0 ? 0 : (cur + mv + 9) % 9].focus(); }
   });
-  $('#again').addEventListener('click', () => {
-    if (mode !== 'steady') return;
-    uiShown(false); hover = -1;
-    mode = 'start';
-    film.show(true);
-    // The screen they broke last time has been mended with gold, and the three have something to say about it
-    if (recall() && !MAIL) { Q = TEXT.back.ask; R = TEXT.back.answer; RT = R.join(''); RE = TEXT.back.cracked; }
-    Object.assign(term, { typed: Q.length, think: -1, rt: RT.length, re: 0, hit: 0, hint: true, cursor: true });
-    sizeTerm(); drawTerm(); termCanvas.classList.remove('gone'); skipBtn.hidden = false; say(TEXT.ui.live.start);
-    warmStart();
-  });
+  $('#again').addEventListener('click', () => { if (mode !== 'steady' || offer.open) return; if (way() === 'film' || way() === 'grid') putOffer(); else replay(); });
   addEventListener('pageshow', e => { if (e.persisted && (mode === 'exit' || mode === 'leave')) backToGrid(); });
   // The tab and the console are behind the screen too (backstage.js)
   tabKnock(TEXT.tab, REDUCE, s => { if (mode === 'steady' && s > 6 && hover < 0) { cap.innerHTML = TEXT.tab.home; cameT = -1e9; stillT = 0; cames = 0; setTimeout(() => { if (mode === 'steady' && hover < 0) setCaption(-1); }, 5000); } });
   // A knock with no place on the screen: from the console, on the back of the phone, on the desk. It lands on a bare stretch of glass. own: it made its own sound
   const spot = () => { const left = Math.min(...tiles.map(T => T.x0 + W / 2)), low = Math.max(...tiles.map(T => H / 2 - T.y0)); return left > 150 ? [left / 2 + Math.random() * 20, H * (.4 + .2 * Math.random())] : [W * (.3 + .4 * Math.random()), Math.min(H - 64, (low + 96 + H) / 2)]; };
   const blind = own => {
-    if (document.documentElement.classList.contains('writing')) return false;
+    if (offer.open || document.documentElement.classList.contains('writing')) return false;
     if (mode === 'steady') { if (REDUCE || steadyT < .6) return false; const [x, y] = spot(); knockOnGlass(x, y, own); return true; }
     if (mode === 'start' && !probing) { crack(term.cur[0], term.cur[1]); return true; }
     if (mode !== 'intro' || castOn || knock3) return false;
@@ -3398,10 +3431,27 @@ if (renderer) {
         try { if (mode === 'intro') { replan(o.w, o.h); renderFrame(); } } finally { letGo(); }
       }, 180);
     }
+    offer.place(term.top);
     rW = W; rH = H;
   });
   let gi = 0;
   setInterval(() => { if (mode === 'steady') $('#spin').textContent = G[gi = (gi + 1) % G.length]; }, 120);
+}
+
+function replay() {
+  uiShown(false); hover = -1;
+  mode = 'start';
+  // The screen they broke last time has been mended with gold, and the three have something to say about it
+  if (recall() && !MAIL) { Q = TEXT.back.ask; R = TEXT.back.answer; RT = R.join(''); RE = TEXT.back.cracked; }
+  Object.assign(term, { typed: 0, think: -1, rt: 0, re: 0, hit: 0, hint: false, cursor: true });
+  termCanvas.classList.remove('gone');
+  const ready = () => {
+    Object.assign(term, { typed: Q.length, rt: RT.length, hint: true }); sizeTerm(); drawTerm();
+    film.show(true); skipBtn.hidden = false; say(TEXT.ui.live.start); warmStart();
+  };
+  if (tier) { ready(); return; }
+  // They came straight to the grid, so this device has not been timed yet
+  sizeTerm(); drawTerm(); probing = true; requestAnimationFrame(() => setTimeout(() => gate(ready)));
 }
 
 // Rotation or window resize mid-intro: same seed, knock points scaled to the new size, built again and stepped to the current moment
@@ -3643,33 +3693,30 @@ function renderFrame() {
     renderer.autoClear = false; renderer.clearDepth(); renderer.render(pane.sc, paneCam); renderer.autoClear = true;
   }
 }
-// Speed watch while the intro plays: the probe only timed the black hole, so a device can still fall behind elsewhere. When 24 of the last 30 frames
-// took over 45 ms (under ~22 fps), quality steps down one level, inside a moment of fast motion or a flash where a softer frame goes unseen
-// (the shatter, the dive, inside the cloud, ignition to the warp's stop), or at the latest 1.5 s later.
-// First step: clouds at a third of the resolution and no multisampling; after that the render scale, 15% a step, never below FLOOR.
-// Kept for a replay. Not while the third knock's glass holds a frame captured at the old size
-const SAFE = [[T_HOLD, T_ORB0], [ST.DIVE, ST.SPLASH + .2], [SK.IN, SK.OUT], [SPU.IGN0, SPU.STOP]];
-const slowF = [];
-let slowAt = -1, lowQ = 0;
+// Speed watch while the intro plays: the probe only timed the black hole, so a device can still fall behind elsewhere. Clarity never drops. When four fifths of
+// the last WINDOW ms went by in frames slower than SLOW, and still do at the next quiet moment, time runs down to a stop and the offer comes up; the film
+// carries on from there. A hitch, or a second or two of stutter, is let go. BUSY: played seconds where the picture is racing or bursting, never stopped in
+// unless they drag on. Past the last of them only the third knock is left, and it is theirs. Whoever chose the live version knowingly is not asked again
+const BUSY = [[0, 10], [19.5, 25.5], [33, 37], [50, 53], [58, 63], [86, 92], [103, 1e9]], WINDOW = 5000;
+const pace = [];
+let slowAt = -1;
 function watchSpeed(ms, now) {
-  if (freezeAt >= 0 || mode !== 'intro' || introSpeed <= 0 || holding || pane || document.hidden) { slowF.length = 0; slowAt = -1; return; }
-  slowF.push(ms > 45); if (slowF.length > 30) slowF.shift();
-  if (slowAt < 0) { if (slowF.length === 30 && slowF.filter(Boolean).length >= 24) slowAt = now; return; }
-  if (!SAFE.some(([a, b]) => tIntro >= a && tIntro <= b) && now - slowAt < 1500) return;
-  slowAt = -1; slowF.length = 0;
-  stepDown();
-}
-function stepDown() {
-  if (!lowQ) {
-    lowQ = 1; sky.setLow(true);
-    for (const r of [composer.renderTarget1, composer.renderTarget2]) { r.samples = 0; r.dispose(); }
-  } else if (RS > FLOOR) setScale(Math.max(FLOOR, Math.floor(RS * .85 * 20) / 20));
-  if (tier) tier.s = RS;
+  if (freezeAt >= 0 || mode !== 'intro' || introSpeed <= 0 || holding || pane || document.hidden || way() === 'live' || (tier?.forced && !tier.slow)) { pace.length = 0; slowAt = -1; return; }
+  if (halting) { introSpeed = Math.max(0, introSpeed - ms / 700); if (!introSpeed) { renderFrame(); putOffer(); } return; }
+  pace.push(Math.min(ms, 500));   // one long hang is still one hitch
+  let all = 0, slow = 0; for (const f of pace) { all += f; if (f > SLOW || tier?.slow) slow += f; }
+  if (all < WINDOW) return;
+  while (all - pace[0] >= WINDOW) { const f = pace.shift(); all -= f; if (f > SLOW || tier?.slow) slow -= f; }
+  if (slow < all * .8) { slowAt = -1; return; }
+  if (slowAt < 0) slowAt = now;
+  const e = elapsed(tIntro), b = BUSY.find(([a, z]) => e >= a && e <= z);
+  if (b && (b[1] > 1e3 || now - slowAt < 8000)) return;
+  halting = true; pace.length = 0; slowAt = -1;
 }
 let last = performance.now();
 function loop(now) {
   requestAnimationFrame(loop);
-  if(mode==='film') { last=now; return; }
+  if(mode==='film' || (offer.open && mode==='intro')) { last=now; return; }
   watchSpeed(now - last, now);
   const dt = Math.min((now - last) / 1000, .05); last = now; frameDt = dt;
   if (mode === 'start' || mode === 'intro') warmTick(false);
@@ -3701,31 +3748,27 @@ if (renderer && freezeAt >= 0) {
   // Resume live playback from a timestamp (for testing the third knock: typing, waiting, auto-crack)
   window.__go = t => { tIntro = t; simT = simAt(t); wait3 = true; knock3 = null; sayAt = -1; introSpeed = 1; };
 }
+// The prompt starts typing: from here the first knock can come
+function openTerminal() { if (seenBefore()) recall(); film.show(true); sndBtn.classList.add('lead'); sndLabel(); skipBtn.hidden = false; startTyping(qs.has('fast')); say(TEXT.ui.live.start); warmStart(); }
+// The terminal is up: on to ready() if the device can keep up, to the offer if it can't. Slow has to be measured twice, half a second apart
+function gate(ready) {
+  const go = weak => { probing = false; if (mode !== 'start') return; if (weak && !probeSkip) { probeTap = null; putOffer(); } else { if (!probeSkip) ready(); heldInput(); } };
+  if (!probeTier().skip) go(false);
+  else if (tier.forced) go(true);
+  else setTimeout(() => go(mode === 'start' && reprobeTier().skip), 500);
+}
 // The prompt shows on the very first paint: textures, shader builds and the speed probe come after it (frozen debug runs keep the old one-go order).
 // Returning visitors and reduced motion go straight to the grid and prepare nothing for the intro
 if (renderer) {
   watchContext(renderer.domElement); uiShown(false);
   const debug = qs.has('fast') || qs.has('tier') || freezeAt >= 0;
-  const grid = REDUCE || cameBack() || qs.has('steady') || (!debug && !MAIL && seenBefore());
+  const grid = REDUCE || cameBack() || qs.has('steady') || (!debug && ((!MAIL && seenBefore()) || way() === 'film' || way() === 'grid'));
   const toGrid = () => imgReady.then(() => enterSteady(false));
-  const toIntro = () => { if (seenBefore()) recall(); film.show(true); sndBtn.classList.add('lead'); sndLabel(); skipBtn.hidden = false; startTyping(qs.has('fast')); say(TEXT.ui.live.start); warmStart(); };
   const boot = () => {
-    probing = false;
     layout();
     renderFrame();
-    if (grid) toGrid();
-    else if (!probeTier().skip) { toIntro(); heldInput(); }
-    else if (tier.forced) toGrid();
-    // Too weak to play the intro even at the lowest scale: go straight to the grid, but only if a second probe half a second later agrees
-    else {
-      probing = true;
-      setTimeout(() => {
-        probing = false;
-        if (mode !== 'start') return;
-        if (reprobeTier().skip) { probeTap = null; probeSkip = false; toGrid(); }
-        else { toIntro(); heldInput(); }
-      }, 500);
-    }
+    if (grid) { probing = false; toGrid(); }
+    else gate(openTerminal);
     requestAnimationFrame(loop);
   };
   if (grid || freezeAt >= 0) boot();

@@ -375,14 +375,10 @@ export function createSky(renderer, U, W, H, DPR, world) {
   mesh.frustumCulled = false;
   const scene = new THREE.Scene();
   scene.add(mesh);
-  let div = 2, last = [W, H, DPR];
   const sky = {
     rain,
-    // Low: a slow device steps the clouds down from half to a third of the screen resolution (they are soft; the cost is per pixel)
-    setLow(v) { rain.geometry.instanceCount = v ? 1800 : 3700; div = v ? 3 : 2; this.resize(...last); },
     resize(w, h, dpr) {
-      last = [w, h, dpr];
-      const cw = Math.max(1, Math.round(w * dpr / div)), ch = Math.max(1, Math.round(h * dpr / div));
+      const cw = Math.max(1, Math.round(w * dpr / 2)), ch = Math.max(1, Math.round(h * dpr / 2));   // clouds are soft: half the screen's resolution
       rt.setSize(cw, ch); cu.uCRes.value.set(cw, ch);
     },
     warm(camera) { return [...[stormT, stormC, ceilT].map(x => () => { if (x.image) renderer.initTexture(x); }), () => { renderer.setRenderTarget(rt); return renderer.compile(mesh, camera, scene); }, () => renderer.compile(rain,camera,world)]; },

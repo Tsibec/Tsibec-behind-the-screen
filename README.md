@@ -33,6 +33,14 @@ You can customize the grid without changing the Three.js animation. The journey 
 - `site/windows.js` turns the nine tiles into moving windows. `site/mail.js` is "Send a line": the rhythm of a knock and one sentence travel inside the link itself, through no server.
 - `site/thump.js` and `site/raps.js` listen for a knuckle on the back of a phone or on the desk. They ask first, judge the sound on the spot, and never record or send it.
 
+## Clarity, and devices that can't keep up
+
+The opening is drawn at the screen's own clarity (up to 2x2 dots per CSS pixel) and never drops it. The device is timed first. If the heaviest shot, the black hole, works out below 24 frames a second (cinema's rate), and still does half a second later, the three guides say so and offer the film, the live version all the same, or the nine tiles. When playback stays that slow for about five seconds on the way, time runs down to a stop and they ask the same; the film picks up at the same moment. The choice is remembered. To change it, use "Knock again", or "Watch film" on the terminal. `site/main.js` decides, `site/offer.js` does the asking.
+
+To see the offer, open `?tier=skip` (too slow before the start) or `?tier=slow` (too slow on the way). `?tier=high` never offers. `?tier=mid` and `?tier=low` draw at a lower clarity, for tests only.
+
+The film files are too big for this repository. `BASE` in `site/watch.js` says where they are; `connect-src` and `media-src` in `site/_headers` name the same host, which has to let your site read across origins (GET and HEAD). With no film there, its buttons stay hidden and the rest works as before.
+
 ## Lunar surface
 
 The Moon uses the LRO color and elevation maps from [NASA's Scientific Visualization Studio](https://svs.gsfc.nasa.gov/4720/) (LROC and LOLA). The scene calculates lighting from the direction of the sunrise.
