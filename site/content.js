@@ -298,14 +298,41 @@ function quotaTools(c, t) {
   });
 }
 
-// My AI setup: the files that shape how the agent works (left as it was)
-function aiSetup(c) {
+// My AI setup: a grumble becomes a rule, and the rule reaches all three. It slams in, a red stamp turns it into a rule card, the card parts into three
+const [GRUMBLE, RULE, NOTED] = ZH ? ['怎么又忘了！', '改之前先查', '记下了'] : ['Again?!', 'Check first', 'NOTED'];
+const AGENTS = [['Claude', '#ff7a3d'], ['Codex', '#12a97b'], ['Gemini', '#2f7bff']];
+function aiSetup(c, t, img, act = -1) {
+  // The offset puts the three cards in the very first frame, which is all a still page shows. Clicked, it stamps and parts again at once
+  const k = act < 0 ? (t + 5.6) % 9 : act < .4 ? 1.75 + act : 3.3 + (act - .4) * 1.6, HIT = 2, PART = 3.3;
+  const hit = k >= HIT ? Math.exp(-(k - HIT) * 9) : 0, thud = k < HIT ? Math.exp(-Math.max(0, k - .22) * 9) * ss(.18, .22, k) : hit;
   c.fillStyle = '#15171c'; c.fillRect(0, 0, 512, 512);
-  rr(c, 40, 92, 432, 210, 12); c.fillStyle = '#1d2027'; c.fill(); c.strokeStyle = '#3a4150'; c.lineWidth = 2; c.stroke();
-  c.font = `21px ${MONO}`; c.textBaseline = 'middle'; c.textAlign = 'left';
-  [['~/.claude/', '#9DB8D9'], ['  CLAUDE.md', '#F2F0E8'], ['  hooks/', '#e2b96f'], ['  skills/', '#e2b96f'], ['  settings.json', '#A39F94']].forEach(([s, col], i) => { c.fillStyle = col; c.fillText(s, 64, 128 + i * 36); });
+  const heat = k < HIT ? ss(0, .2, k) : Math.exp(-(k - HIT) * 2), g = c.createRadialGradient(256, 210, 10, 256, 210, 330);
+  g.addColorStop(0, `rgba(235,68,62,${.42 * heat})`); g.addColorStop(1, 'rgba(235,68,62,0)'); c.fillStyle = g; c.fillRect(0, 0, 512, 512);
+  c.save(); c.translate(11 * thud * Math.sin(k * 90), 9 * thud * Math.cos(k * 70)); c.textAlign = 'center'; c.textBaseline = 'middle';
+  const words = (text, x, y, size, max, col) => { do { c.font = `700 ${size}px ${SANS}`; } while (c.measureText(text).width > max && --size > 20); c.fillStyle = col; c.fillText(text, x, y); };
+  const stamp = (x, y, s, a) => { c.save(); c.globalAlpha = a; c.translate(x, y); c.rotate(-.2); c.scale(s, s); rr(c, -82, -36, 164, 72, 12); c.lineWidth = 7; c.strokeStyle = '#e23d35'; c.stroke(); words(NOTED, 0, 3, 40, 140, '#e23d35'); c.restore(); };
+  const paper = (x, y, w, h) => { c.shadowColor = 'rgba(0,0,0,.55)'; c.shadowBlur = 24; c.shadowOffsetY = 12; fill(c, x, y, w, h, 18, '#f7efdf'); c.shadowColor = 'transparent'; };
+  if (k < HIT) {
+    const s = 1 + 1.4 * (1 - ss(0, .22, k));
+    c.save(); c.translate(256, 212); c.rotate(-.05); c.scale(s, s); c.globalAlpha = ss(0, .14, k);
+    words(GRUMBLE, 6, 6, 92, 440, '#e23d35'); words(GRUMBLE, 0, 0, 92, 440, '#fff8f0'); c.restore();
+    const fall = ss(1.6, HIT, k); if (fall > 0) stamp(300, 250 - 90 * (1 - fall), 1.25 + 2 * (1 - fall), fall);
+  } else if (k < PART) {
+    c.save(); c.translate(256, 212); c.rotate(-.03 * (1 - ss(PART - .2, PART, k))); paper(-210, -84, 420, 168); words(RULE, 0, -14, 66, 380, '#2a241e'); c.restore();
+    stamp(350, 276, 1 + .25 * hit, 1);
+    const q = (k - HIT) / .45; if (q < 1) { c.beginPath(); c.arc(350, 276, 60 + 260 * q, 0, TAU); c.lineWidth = 12 * (1 - q); c.strokeStyle = `rgba(255,190,170,${1 - q})`; c.stroke(); }
+  } else AGENTS.forEach(([name, col], i) => {
+    const go = back((k - PART - i * .08) / .5), away = ss(8.45 + i * .1, 8.8 + i * .1, k), x = 46 + 520 * away * away, y = 170 + (96 + i * 96 - 170) * go;
+    c.save(); paper(x, y, 420, 84); rr(c, x, y, 420, 84, 18); c.clip();
+    c.fillStyle = col; c.fillRect(x, y, 138 * ss(PART, PART + .45, k), 84);
+    c.globalAlpha = ss(PART + .25, PART + .5, k); words(name, x + 69, y + 45, 31, 122, '#fff'); c.globalAlpha = 1; words(RULE, x + 246, y + 45, 37, 200, '#2a241e');
+    const tick = ss(0, .25, k - 4.5 - i * .35);
+    if (tick > 0) { c.beginPath(); c.moveTo(x + 364, y + 43); c.lineTo(x + 364 + 13 * Math.min(1, tick * 2), y + 43 + 13 * Math.min(1, tick * 2)); if (tick > .5) c.lineTo(x + 377 + 24 * (tick - .5) * 2, y + 56 - 28 * (tick - .5) * 2); c.lineWidth = 8; c.lineCap = c.lineJoin = 'round'; c.strokeStyle = col; c.stroke(); }
+    c.restore();
+  });
+  c.restore();
 }
-aiSetup.still = true;
+aiSetup.cast = .9;
 
 // Timetable: the day slides past the hour line and each class lights as its turn comes; a flash card turns over in front
 const CARD = ZH ? [['突触', 'synapse'], ['海马体', 'hippocampus'], ['皮质醇', 'cortisol']] : [['synapse', 'where neurons meet'], ['hippocampus', 'new memories'], ['cortisol', 'stress hormone']];
