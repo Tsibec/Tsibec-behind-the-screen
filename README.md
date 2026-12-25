@@ -8,7 +8,7 @@ Claude, ChatGPT and Gemini are waiting in a terminal. Knock twice and watch thre
 
 ![Behind the Screen: knock, and the terminal breaks into sea, sky, space and a black hole that casts the 3x3 grid](docs/opening.gif)
 
-**How it was made:** [tsibec.com/making-of](https://tsibec.com/making-of/), the prompt, the rules and three before/after rounds behind the opening.
+**How it was made:** [tsibec.com/making-of](https://tsibec.com/making-of/), the prompt, the loop and the same moments before and after.
 
 ## Local Preview
 

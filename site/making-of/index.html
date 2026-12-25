@@ -4,97 +4,139 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>How the opening was made · Tsibec</title>
-<meta name="description" content="The tsibec.com opening is about two minutes of real-time WebGL, built by directing an AI through more than 260 review rounds. Here is the prompt, the rules and three of the rounds.">
+<meta name="description" content="The tsibec.com opening is about two minutes of real-time WebGL, built by directing an AI through more than 260 rounds. Here are the prompt, the loop, and the same moments before and after.">
 <meta name="theme-color" content="#0b0b0d">
+<link rel="canonical" href="https://tsibec.com/making-of/">
+<link rel="alternate" hreflang="en" href="https://tsibec.com/making-of/">
+<link rel="alternate" hreflang="zh" href="https://tsibec.com/making-of/zh/">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<style>
-  :root { color-scheme: dark; --fg: #ece8e1; --dim: #9d978d; --line: #2a2826; --gold: #e2b96f; }
-  * { box-sizing: border-box; }
-  html { -webkit-text-size-adjust: 100%; }
-  body { margin: 0; background: #0b0b0d; color: var(--fg); font: 17px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
-  main { max-width: 760px; margin: 0 auto; padding: 56px 20px 96px; }
-  a { color: var(--gold); }
-  h1 { font-size: 34px; line-height: 1.2; margin: 0 0 12px; letter-spacing: -.01em; }
-  h2 { font-size: 22px; margin: 56px 0 10px; }
-  h3 { font-size: 18px; margin: 36px 0 6px; }
-  .lede { color: var(--dim); font-size: 19px; margin: 0 0 28px; }
-  .back { display: inline-block; font-size: 15px; margin-bottom: 36px; text-decoration: none; }
-  pre { white-space: pre-wrap; background: #141416; border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; font: 14.5px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #d9d4cb; }
-  ul { padding-left: 20px; }
-  li { margin: 6px 0; }
-  figure { margin: 18px -20px 8px; }
-  figure img { display: block; width: 100%; height: auto; background: #000; }
-  figcaption { color: var(--dim); font-size: 14px; padding: 8px 20px 0; }
-  .time { color: var(--dim); font-size: 15px; font-variant-numeric: tabular-nums; }
-  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 28px 0; }
-  .stats div { border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
-  .stats b { display: block; font-size: 24px; color: var(--gold); }
-  .stats span { color: var(--dim); font-size: 14px; }
-  footer { margin-top: 64px; color: var(--dim); font-size: 15px; border-top: 1px solid var(--line); padding-top: 20px; }
-  @media (min-width: 800px) { figure { margin-left: 0; margin-right: 0; } figure img { border-radius: 10px; } figcaption { padding-left: 0; } }
-</style>
+<link rel="stylesheet" href="/making-of/page.css">
 </head>
 <body>
 <main>
-<a class="back" href="/">&larr; tsibec.com</a>
+<nav class="top"><a href="/">&larr; tsibec.com</a><a href="/making-of/zh/" hreflang="zh" lang="zh">中文</a></nav>
 <h1>How the opening was made</h1>
-<p class="lede">The opening on tsibec.com is about two minutes of glass, sea, sky and a black hole. There is no video file in it. Every frame is drawn live in your browser with WebGL, and the sound is synthesized in code. I directed it; an AI wrote and reviewed the code, one round at a time.</p>
+<p class="lede">The opening on tsibec.com is about two minutes of glass, sea, sky and a black hole. It isn't a recording. Your browser draws every frame live with WebGL, and the sound is synthesized in code. I directed it; an AI wrote and reviewed the code, one round at a time.</p>
+<figure><img src="/making-of/cover.webp" width="1400" height="647" alt="The camera sits half under water: fish in clear green sea below, and above it a flock of birds in front of a burning sunrise."><figcaption>46 seconds in. The first school has turned into birds, and a second one swims after them.</figcaption></figure>
 
 <div class="stats">
-  <div><b>260+</b><span>review rounds</span></div>
-  <div><b>0</b><span>video or 3D model files</span></div>
-  <div><b>1</b><span>prompt, reused every round</span></div>
+  <div><b>260+</b><span>rounds</span></div>
+  <div><b>14 h</b><span>the last run: 183 rounds, back to back</span></div>
+  <div><b>0</b><span>3D models or filmed footage used</span></div>
 </div>
 
 <h2>The loop</h2>
-<p>The opening is split into two halves, and each half had its own AI session running the same loop:</p>
+<p>Every round does the same five things:</p>
 <ul>
-  <li>Render the whole sequence frame by frame at a phone's portrait size, and actually look at the frames.</li>
+  <li>Look at the film itself as strips of frames, upright like a phone and wide like a laptop. If there is something it couldn't see or hear, it has to say so.</li>
   <li>Read the revision log, so nothing already done or already rejected comes back.</li>
-  <li>Name the single weakest moment, down to the second, and propose one big change for it.</li>
-  <li>I say yes or no. On yes, it changes the code, renders a before/after strip, and adds one line to the log.</li>
+  <li>Find the second where the feeling drops, and work out why.</li>
+  <li>Fix that one thing. If patching keeps failing, throw the approach away and find another.</li>
+  <li>Render the same frames from the old version and put them side by side. The new one stays only if it is clearly better, and either way it goes in the log.</li>
 </ul>
-<p>Later I let both sessions run rounds back to back without waiting for me, and only stop for anything that deletes something or breaks a fixed rule.</p>
+<p>At first two AI sessions split the opening between them, and each round waited for my yes. On December 25 I let a single session run on its own. It could change anything except the order of the scenes and the ending. Those were still mine.</p>
 
 <h2>The prompt</h2>
-<p>This is the review prompt, translated from Chinese. It was pasted unchanged at the start of every round.</p>
-<pre>First render the whole opening frame by frame at a phone's portrait aspect ratio, and look at it before you say anything. Then read the revision log; don't bring up anything that's already been changed or that I've rejected.
+<p>This is the one behind that last run, translated from Chinese. For that run I waived the line about waiting for my yes.</p>
+<pre>First watch the piece from start to finish, in landscape and in portrait, capturing key frames second by second. If it has sound, listen to it too. If there is something you didn't see or didn't hear, say so. Then read the revision log; don't bring up anything already done or anything I've rejected.
 
-Assume you have unlimited time, and review this opening at the level of a top creative-coding studio. No checklists, no small fixes. Answer only two things:
+Assume you have unlimited time, and look at it again at the level of a top creative-coding studio.
+You can add entirely new visuals, transitions, interactions or ways to play. The more fun and the less seen before, the better. No small patches.
 
-1. What is the single most damaging weakness standing between this and "goosebumps, I want to watch it again right now"? Name the exact second and frame, and explain why the viewer's feeling drops at that moment.
+First say in one sentence what this piece wants people to remember. Every idea should grow out of that sentence. Then answer:
 
-2. If you could make only one ace-level visual or pacing change that transforms it, what would it be? Walk through it on the timeline: what is on screen each second, how the camera moves, where it pauses, where it bursts, and why that beats what's there now.
+1. The single most damaging weakness: what stands between this and "goosebumps, I want to watch it again right now"?
+Name the second, attach the frame, and explain why the feeling drops there.
+2. One ace-level change: walk through the visuals, camera and sound on the timeline, where it holds and where it bursts, and why that is stronger than what's there now.
+3. One brand-new idea: what we see, where it goes, and why people will remember it.
 
-Limits: the approved order of segments and the ending stay as they are; it has to run smoothly on a phone.
+For the ace, include a key-frame sketch or a few seconds of rough footage. It has to hold up at the size people will really watch it. Don't touch the real code for the rough.
+Where something still isn't good enough after repeated tweaking, do it a different way.
+Design for the highest quality and don't cut corners because it's hard. List the workload and the performance cost separately.
+Anything especially heavy to draw can be computed ahead of time. Use a cloud GPU if you can, and tell me the expected usage first.
 
-Every new element or changed segment must also follow these rules: a change of scene travels a real distance and never cuts in one frame. A group never slides or switches as one block; its members move out of step, some first, some later. Individuals of the same kind differ in speed, size of motion and direction; nothing marches in lockstep. They bank when they turn, lift their heads when they climb, dip their heads when they dive. Anything the viewer should see stays on a phone screen for at least 0.5 seconds. After a change, capture a frame every 0.05 seconds and check that no single frame jumps.
-
-Propose the plan first and don't touch anything. Once the plan is approved, record this round in the revision log.</pre>
+Don't delete what I've already approved. If you want to change the order or the ending, give the reasons separately and let me decide.
+Plan first, and start only after I nod. When it's done, compare it with the old version. Replace it only if it's clearly better, then write it into the revision log.</pre>
 
 <h2>What stayed fixed</h2>
 <ul>
   <li>The one principle: <em>the goal is to stun. Make every frame detailed, and never make it longer just to be longer.</em></li>
-  <li>The order: two knocks on the screen, the glass shatters in slow motion, the sea, the sky, space, a third knock, then it bursts into the nine tiles.</li>
+  <li>The story: two knocks and the glass shatters, then sea, sky and space. At the black hole somebody knocks back from the other side. The last knock is yours, and everything bursts into the nine tiles.</li>
   <li>The two opening knocks and the ending stay as they are.</li>
+  <li>No whales. They're overdone.</li>
 </ul>
 
-<h2>Three rounds</h2>
+<h2>Same second, before and after</h2>
+<p>On the left is round 81, where that last run started. On the right is the version that's live. The timing didn't change, so each pair is the same frame of the film.</p>
 
-<h3>Round 5 · Sea: the breach <span class="time">10.0 to 11.9 s</span></h3>
-<p><b>Weakness it found:</b> the school breaks the surface as one frozen spray, and the moment the fish turn into birds is lost in the crowd.</p>
-<p><b>Change:</b> a slow-motion close-up of the lead fish breaking the water right at the lens. It opens its fins into wings, then the whole school follows it out of the sea as one rising column.</p>
-<figure><img src="breach.jpg" width="1200" height="897" loading="lazy" alt="Before and after frames of the fish breaking the sea surface: before, a flat spray of fish; after, one fish leaps close to the camera, turns into a bird, and the school rises behind it as a column."><figcaption>Top: before. Bottom: after.</figcaption></figure>
+<h3>The sunrise <span class="time">0:43</span></h3>
+<p>The sky was a few smears of glow that never read as clouds. Now it is a layer of broken cloud, each piece lit from below by the sun and violet on its far side, running in rows toward the light. The water was rebuilt too, and now rises and falls like real wind waves.</p>
+<figure class="pair">
+  <div><img src="/making-of/sunrise-before.webp" width="640" height="1066" loading="lazy" alt="Before: birds in front of a plain hazy sky over a dark, streaky sea."><span>Round 81</span></div>
+  <div><img src="/making-of/sunrise-after.webp" width="640" height="1066" loading="lazy" alt="After: the same birds under a sky full of small clouds lit orange from below, over a deep blue sea."><span>Now</span></div>
+</figure>
 
-<h3>Round 10 · Sky: tearing out of the cloud <span class="time">12.65 to 13.05 s</span></h3>
-<p><b>Weakness it found:</b> inside the cloud the screen is a flat grey for most of a second, so the climb has nothing to aim at.</p>
-<p><b>Change:</b> the flock flies toward a light inside the cloud, and the cloud top tears open from the sun outward with a burning gold edge.</p>
-<figure><img src="cloud.jpg" width="1200" height="906" loading="lazy" alt="Before and after frames inside the cloud: before, flat grey fog; after, a bright sun grows ahead and the cloud tears open around it with a gold edge."><figcaption>Top: before. Bottom: after.</figcaption></figure>
+<h3>Inside the storm <span class="time">0:59</span></h3>
+<p>The camera was racing upward and nothing went past it. It was the flattest stretch of the film. Now cloud towers slide by on both sides, near ones fast and far ones slow, and lightning picks out their edges. The first cloud looked like crumpled paper, and the first towers looked like stone pillars.</p>
+<figure class="pair">
+  <div><img src="/making-of/storm-before.webp" width="640" height="1066" loading="lazy" alt="Before: flat grey-blue fog with a pale gap across it."><span>Round 81</span></div>
+  <div><img src="/making-of/storm-after.webp" width="640" height="1066" loading="lazy" alt="After: heavy, billowing storm clouds with bright orange edges around a glowing gap."><span>Now</span></div>
+</figure>
 
-<h3>Round 12 · Space: the black hole opens like an eye <span class="time">18.2 to 19.2 s</span></h3>
-<p><b>Weakness it found:</b> the black hole first appears as a striped band sliding up the screen, which reads more like a wooden table than a black hole.</p>
-<p><b>Change:</b> the bright ring closes in from the edges of the screen like an iris, so the first full view is the black hole staring straight back at you.</p>
-<figure><img src="iris.jpg" width="1200" height="926" loading="lazy" alt="Before and after frames of the black hole: before, a tan striped band rises from the bottom; after, a bright ring closes in from the screen edges and frames the black hole like an eye."><figcaption>Top: before. Bottom: after.</figcaption></figure>
+<h3>Leaving Earth <span class="time">1:22</span></h3>
+<p>The land under the clouds was brown and green smears, the fakest thing in the film. So it grew a planet: plates push up mountains, water wears them down, and latitude, height and wind decide what becomes forest, grass, desert or ice. No outside picture was used.</p>
+<figure class="pair">
+  <div><img src="/making-of/earth-before.webp" width="640" height="1066" loading="lazy" alt="Before: a dull, grey-brown Earth below an asterisk made of golden points."><span>Round 81</span></div>
+  <div><img src="/making-of/earth-after.webp" width="640" height="1066" loading="lazy" alt="After: a blue and white Earth with coastlines and swirling weather, and a satellite passing by."><span>Now</span></div>
+</figure>
+
+<h3>The nebula <span class="time">1:36</span></h3>
+<p>The dust pillars were a bright outline with nothing inside. Moving the star to the side brought out their lumps, hollows and torn threads. Computing it took more than forty minutes, once, so your phone doesn't have to.</p>
+<figure class="pair">
+  <div><img src="/making-of/nebula-before.webp" width="640" height="1066" loading="lazy" alt="Before: soft, blurry pillars of dust with glowing edges and dark insides."><span>Round 81</span></div>
+  <div><img src="/making-of/nebula-after.webp" width="640" height="1066" loading="lazy" alt="After: the same pillars with sculpted lumps and fine threads, and blue gas in folds behind them."><span>Now</span></div>
+</figure>
+
+<h3>Out of the nebula <span class="time">1:39</span></h3>
+<p>The galaxy used to fade in on top of the cloud, like two slides overlapping. The first fix tore the cloud open, and it went through three kinds of tearing. Later that was replaced too: now a hole opens from the inside, and the camera flies out through it.</p>
+<figure class="pair">
+  <div><img src="/making-of/galaxy-before.webp" width="640" height="1066" loading="lazy" alt="Before: a faint spiral galaxy showing through brown and blue haze."><span>Round 81</span></div>
+  <div><img src="/making-of/galaxy-after.webp" width="640" height="1066" loading="lazy" alt="After: a round hole torn in glowing gas, with a bright, detailed spiral galaxy beyond it."><span>Now</span></div>
+</figure>
+
+<h3>The black hole <span class="time">1:51</span></h3>
+<p>This one got worse before it got better. A few rounds combed the fire so neatly that it looked like the grooves of a record, and putting it next to round 81 showed the old one had more life. So the fire was computed again until it churned, the edge became one thin bright line, and the Milky Way behind it bends into arcs.</p>
+<figure class="pair">
+  <div><img src="/making-of/hole-before.webp" width="640" height="1066" loading="lazy" alt="Before: a black hole with a grainy orange ring on a grey haze."><span>Round 81</span></div>
+  <div><img src="/making-of/hole-after.webp" width="640" height="1066" loading="lazy" alt="After: long threads of fire around a clean black disc, with the Milky Way bent into an arc below."><span>Now</span></div>
+</figure>
+
+<h2>The idea that tied it together</h2>
+<p>Early on, a giant hand made of fish presses on the surface from below. It looked good, but it came out of nowhere. So now more than two thousand small fish line up first, each one a pixel, and type a question. The hand is the answer. It knocks twice.</p>
+<figure class="pair">
+  <div><img src="/making-of/fish-en.webp" width="640" height="1066" loading="lazy" alt="Small silver fish lined up to spell HELLO? in the deep sea."></div>
+  <div><img src="/making-of/hand.webp" width="640" height="1066" loading="lazy" alt="A giant hand made of thousands of fish, glowing gold as it presses on the surface from below."></div>
+</figure>
+<p>More things grew from the same thought, that there is someone behind the screen:</p>
+<ul>
+  <li>Knock anywhere on the way and that part of the world answers.</li>
+  <li>Write a line, send the link, and the fish spell it out for whoever opens it.</li>
+  <li>Knock on the back of your phone, or on your desk. Nothing is recorded.</li>
+  <li>Come back a second time, and the crack you made has been mended with gold.</li>
+</ul>
+
+<h2>What got thrown out</h2>
+<ul>
+  <li>Rain curtains over the sunrise sea. They muddied the best sky in the film.</li>
+  <li>Two huge waves rolling through the sea of clouds. They stole the scene from the birds.</li>
+  <li>A tiny glowing screen in the eyes of the person at the end. It looked like a robot.</li>
+</ul>
+
+<h2>How it still runs in a browser</h2>
+<p>The heaviest clouds, the nebula, the galaxy and the fire are computed ahead of time by small programs and saved as pictures. The page then moves, lights and bends them live. All its pictures together come to about 6 MB.</p>
+
+<h2>What it couldn't check</h2>
+<p>In that last run it never heard the soundtrack. It could only measure the levels and look at the waveform. It had no real phone either, only a phone-sized window in the cloud. The log says so plainly, which is what the prompt asks for. Listening and holding the phone are still my job.</p>
 
 <footer>
   <p>The code is open: <a href="https://github.com/Tsibec/Tsibec-behind-the-screen">Tsibec-behind-the-screen</a>.</p>

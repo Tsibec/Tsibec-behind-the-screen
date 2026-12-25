@@ -8,7 +8,7 @@ Claude、ChatGPT 和 Gemini 在终端里等你。敲两下，带着它们的三�
 
 ![屏幕后面：敲碎终端，穿过海、天、太空和黑洞，铸出九宫格](docs/opening.gif)
 
-**开场是怎么做的：**[tsibec.com/making-of](https://tsibec.com/making-of/)，写了用的提示词、定的规矩和三轮前后对比（英文页）。
+**开场是怎么做的：**[tsibec.com/making-of/zh](https://tsibec.com/making-of/zh/)，写了用的提示词、一轮轮怎么打磨，还有同一秒的新旧对比。
 
 ## 本地预览
 

@@ -1,0 +1,33 @@
+/* Shared by the English page (index.html) and the Chinese one (zh/index.html) */
+:root { color-scheme: dark; --fg: #ece8e1; --dim: #9d978d; --line: #2a2826; --gold: #e2b96f; }
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: #0b0b0d; color: var(--fg); font: 17px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; }
+:lang(zh) body { line-height: 1.8; }
+main { max-width: 760px; margin: 0 auto; padding: 40px 20px 96px; }
+a { color: var(--gold); }
+h1 { text-wrap: balance; font-size: 34px; line-height: 1.2; margin: 0 0 12px; letter-spacing: -.01em; }
+h2 { font-size: 22px; margin: 56px 0 10px; }
+h3 { font-size: 18px; margin: 40px 0 6px; }
+.lede { color: var(--dim); font-size: 19px; margin: 0 0 28px; }
+.top { display: flex; justify-content: space-between; margin-bottom: 28px; font-size: 15px; }
+.top a { text-decoration: none; padding: 8px 0; }
+pre { white-space: pre-line; background: #141416; border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; font: 14.5px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #d9d4cb; }
+:lang(zh) pre { font: 15px/1.75 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; }
+ul { padding-left: 20px; }
+li { margin: 6px 0; }
+figure { margin: 18px -20px 8px; }
+figure img { display: block; width: 100%; height: auto; background: #000; }
+figcaption { color: var(--dim); font-size: 14px; padding: 8px 20px 0; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.pair div { position: relative; }
+.pair span { position: absolute; left: 10px; top: 10px; padding: 2px 10px; border-radius: 99px; background: rgba(8,8,10,.72); color: #fff; font-size: 13px; line-height: 1.6; }
+.pair div + div span { color: var(--gold); }
+.time { color: var(--dim); font-size: 15px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 28px 0; }
+.stats div { border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+.stats b { display: block; font-size: 24px; color: var(--gold); }
+.stats span { display: block; color: var(--dim); font-size: 14px; line-height: 1.45; }
+footer { margin-top: 64px; color: var(--dim); font-size: 15px; border-top: 1px solid var(--line); padding-top: 20px; }
+@media (max-width: 420px) { .stats { gap: 8px; } .stats div { padding: 12px 10px; } .stats b { font-size: 21px; } .stats span { font-size: 13px; } }
+@media (min-width: 800px) { figure { margin-left: 0; margin-right: 0; } figure img { border-radius: 10px; } figcaption { padding-left: 0; } .pair { gap: 10px; } }

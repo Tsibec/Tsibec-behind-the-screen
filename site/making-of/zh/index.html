@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>开场怎么做的 · Tsibec</title>
+<meta name="description" content="tsibec.com 的开场是大约两分钟的实时 WebGL 动画，我来定方向，AI 一轮轮打磨了 260 多轮。这里有用的提示词、每一轮怎么做，还有同一秒的新旧对比。">
+<meta name="theme-color" content="#0b0b0d">
+<link rel="canonical" href="https://tsibec.com/making-of/zh/">
+<link rel="alternate" hreflang="en" href="https://tsibec.com/making-of/">
+<link rel="alternate" hreflang="zh" href="https://tsibec.com/making-of/zh/">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/making-of/page.css">
+</head>
+<body>
+<main>
+<nav class="top"><a href="/">&larr; tsibec.com</a><a href="/making-of/" hreflang="en" lang="en">English</a></nav>
+<h1>开场怎么做的</h1>
+<p class="lede">tsibec.com 的开场大约两分钟：玻璃、海、天，最后到一个黑洞。它不是录好的视频，每一帧都是你的浏览器当场用 WebGL 画的，声音也是代码现场合成的。方向我来定，代码是 AI 写的，也由它自己一轮一轮地挑毛病。</p>
+<figure><img src="/making-of/cover.webp" width="1400" height="647" alt="镜头一半在水里：下面是清透的绿色海水和鱼，上面是朝霞里的鸟群。"><figcaption>第 46 秒。第一群鱼已经变成了鸟，第二群还在水下追着它们。</figcaption></figure>
+
+<div class="stats">
+  <div><b>260+</b><span>轮打磨</span></div>
+  <div><b>14 小时</b><span>最后一次连着跑了 183 轮</span></div>
+  <div><b>0</b><span>个 3D 模型或实拍视频</span></div>
+</div>
+
+<h2>每一轮做什么</h2>
+<p>每一轮都是同样的五件事：</p>
+<ul>
+  <li>先看画面，手机竖屏和电脑横屏都截成一帧一帧来看。没看到、没听到的，要直说。</li>
+  <li>读改版记录。做过的、被我否掉的，不再提。</li>
+  <li>找出情绪掉下来的那一秒，弄清楚为什么。</li>
+  <li>只改这一处。反复调都不过关，就换一种做法。</li>
+  <li>把旧版的同一帧也截出来，并排放着比。明显更好才换，换没换都记下来。</li>
+</ul>
+<p>刚开始是两个 AI 对话各管半段，每一轮都等我点头。12 月 25 日我放手让一个对话自己连着跑，除了镜头顺序和结尾，别的都可以改。这两样还是我说了算。</p>
+
+<h2>提示词</h2>
+<p>最后那一次用的就是这段，原文照贴。「我点头后再做」这一条，那次我免了。</p>
+<pre>先把作品从头到尾看一遍，横屏竖屏都逐秒截关键帧，有声音也要听。
+没看到、没听到的直说。再读「改版记录」，做过的、我否掉的不要再提。
+
+假设你有无限时间，以顶级创意编程工作室的水准重新审视它。
+可以加全新的画面、转场、互动或玩法，越有意思、越没见过越好。不要小修小补。
+
+先用一句话说清这个作品想让人记住什么，创意都从这句话里长出来。然后回答：
+
+1. 最致命的 1 个短板：离「看完起鸡皮疙瘩、想立刻重看」差在哪？
+指出第几秒，附上那一帧，说清情绪为什么在那里掉下来。
+2. 1 个王牌大改：按时间轴讲透画面、镜头、声音，哪里停、哪里爆发，为什么比现在强。
+3. 1 个全新创意，看到什么、接在哪里、为什么让人记得住。
+
+王牌大改附关键帧草图或几秒粗样，按实际播放尺寸看也要成立。粗样别动正式代码。
+反复调过还不过关的地方，换一种做法。
+按最高画质设计，别因为难做就缩水，工作量和性能代价单独写。
+特别吃算力的画面可以提前算好，能用云端显卡就用，先报预计用量。
+
+已认可的内容不删。想动顺序或结尾，单独说明理由让我定。
+先说方案，我点头后再做。做完和旧版对比，明显更好才换，再记进「改版记录」。</pre>
+
+<h2>一直没动的</h2>
+<ul>
+  <li>原则就一条：<strong>目的是为了震撼，画面要精细，不要为了长而延长。</strong></li>
+  <li>故事：敲两下，玻璃碎开，然后是海、天、太空。到了黑洞边上，里面有人敲了回来。最后一下由你敲，炸开成九宫格。</li>
+  <li>开头那两下和结尾，保持原样。</li>
+  <li>不要鲸鱼，这个有点泛滥了。</li>
+</ul>
+
+<h2>同一秒，原来和现在</h2>
+<p>左边是第 81 轮，最后那次就是从它开始的；右边是现在线上的样子。时间没有动过，所以每一组都是同一帧。</p>
+
+<h3>海上的朝霞 <span class="time">0:43</span></h3>
+<p>原来天上只有几片糊糊的霞光，看不出是云。现在是一整层碎云，一排排朝着太阳铺过去，每一团底下被照亮，背面发紫。海面也重做了，按真实的风浪规律来起伏。</p>
+<figure class="pair">
+  <div><img src="/making-of/sunrise-before.webp" width="640" height="1066" loading="lazy" alt="原来：灰蒙蒙的天，鸟群下面是发黑、带条纹的海面。"><span>第 81 轮</span></div>
+  <div><img src="/making-of/sunrise-after.webp" width="640" height="1066" loading="lazy" alt="现在：同样的鸟群，满天被从下面照亮的碎云，海面深蓝。"><span>现在</span></div>
+</figure>
+
+<h3>雷云里面 <span class="time">0:59</span></h3>
+<p>镜头在往上冲，身边却什么都没经过，是全片最平的一段。现在云塔从两边擦过去，近的快，远的慢，闪电一亮，云的轮廓跟着亮起来。第一次做的云像揉皱的纸，第一版云塔像石柱，都重来了。</p>
+<figure class="pair">
+  <div><img src="/making-of/storm-before.webp" width="640" height="1066" loading="lazy" alt="原来：一片平平的灰蓝色雾，中间一道发白的缝。"><span>第 81 轮</span></div>
+  <div><img src="/making-of/storm-after.webp" width="640" height="1066" loading="lazy" alt="现在：一团压一团的厚重雷云，边缘被照成橙色，中间透着光。"><span>现在</span></div>
+</figure>
+
+<h3>离开地球 <span class="time">1:22</span></h3>
+<p>云底下的陆地原来是糊掉的棕色和绿色，是整部片子里最假的地方。所以干脆算了一颗星球出来：板块挤出山脉，水把山磨旧，再看纬度、高度和风，决定哪里长森林、草原，哪里是沙漠和冰。没用任何现成的图。</p>
+<figure class="pair">
+  <div><img src="/making-of/earth-before.webp" width="640" height="1066" loading="lazy" alt="原来：灰褐色的地球，上方是金色光点排成的八瓣花。"><span>第 81 轮</span></div>
+  <div><img src="/making-of/earth-after.webp" width="640" height="1066" loading="lazy" alt="现在：蓝白相间的地球，看得见海岸线和气旋，旁边一颗卫星经过。"><span>现在</span></div>
+</figure>
+
+<h3>星云 <span class="time">1:36</span></h3>
+<p>尘柱原来只有一圈亮边，里面一片黑。把照亮它的那颗星挪到侧面，起伏、凹沟和被吹散的细丝就都出来了。这一片算了四十多分钟，只算一次，你的手机就不用算了。</p>
+<figure class="pair">
+  <div><img src="/making-of/nebula-before.webp" width="640" height="1066" loading="lazy" alt="原来：发糊的尘柱，边缘发亮，里面是黑的。"><span>第 81 轮</span></div>
+  <div><img src="/making-of/nebula-after.webp" width="640" height="1066" loading="lazy" alt="现在：同样的尘柱，有了一团团的起伏和细丝，后面是一层层蓝色的气体。"><span>现在</span></div>
+</figure>
+
+<h3>飞出星云 <span class="time">1:39</span></h3>
+<p>星系原来是在云上慢慢显出来的，像两张幻灯片叠在一起。先改成把云撕开，光是撕法就试了三种。后来连这个也换掉了：现在云从里面破开一个口子，镜头从口子里飞出去。</p>
+<figure class="pair">
+  <div><img src="/making-of/galaxy-before.webp" width="640" height="1066" loading="lazy" alt="原来：一个淡淡的星系，隔着棕色和蓝色的雾。"><span>第 81 轮</span></div>
+  <div><img src="/making-of/galaxy-after.webp" width="640" height="1066" loading="lazy" alt="现在：发光的气体破开一个圆洞，外面是明亮清楚的旋涡星系。"><span>现在</span></div>
+</figure>
+
+<h3>黑洞 <span class="time">1:51</span></h3>
+<p>这一段是先改坏，再改好的。有几轮把火梳得太整齐，看着像唱片上的沟，和第 81 轮并排一比，反而是旧的更有生气。于是重新算到它翻滚起来，洞边收成一根极细的亮线，背后的银河也被掰成了弧。</p>
+<figure class="pair">
+  <div><img src="/making-of/hole-before.webp" width="640" height="1066" loading="lazy" alt="原来：黑洞外面一圈颗粒感的橙色光环，背景发灰。"><span>第 81 轮</span></div>
+  <div><img src="/making-of/hole-after.webp" width="640" height="1066" loading="lazy" alt="现在：一丝丝的火绕着干净的黑色圆盘，下方是被弯成弧形的银河。"><span>现在</span></div>
+</figure>
+
+<h2>把全片串起来的那个主意</h2>
+<p>海里那一段，有一只鱼群拼成的大手按上海面，好看，但来得没头没脑。所以现在先有两千多条小鱼排好队，一条鱼就是一个像素，打出一句话来问。那只手就是回答，它敲了两下。</p>
+<figure class="pair">
+  <div><img src="/making-of/fish-zh.webp" width="640" height="1066" loading="lazy" alt="深海里，银色小鱼排成「有人吗？」几个字。"></div>
+  <div><img src="/making-of/hand.webp" width="640" height="1066" loading="lazy" alt="成千上万条鱼拼成的大手，从水下按着海面，发着金光。"></div>
+</figure>
+<p>「屏幕后面有人」，后来的好几样东西也是从这句话里长出来的：</p>
+<ul>
+  <li>路上随便敲，敲哪儿，哪儿就有回应。</li>
+  <li>写一句话，把链接发出去，对方打开时，鱼群会把它排出来。</li>
+  <li>敲手机背面、敲桌子也行，不录音。</li>
+  <li>第二次再来，上回敲裂的地方已经用金子补好了。</li>
+</ul>
+
+<h2>试过又扔掉的</h2>
+<ul>
+  <li>在朝霞的海面远处挂雨幕：把全片最好看的天弄脏了。</li>
+  <li>让云海滚过两道大浪：抢了鸟群的戏。</li>
+  <li>在结尾那个人的眼睛里映一块小屏幕：像机器人。</li>
+</ul>
+
+<h2>浏览器怎么跑得动</h2>
+<p>最重的几样，云、星云、星系和黑洞的火，都是提前用小程序算好，存成图片，页面再现场让它们动起来、打光、弯折。所有图片加起来大约 6 MB。</p>
+
+<h2>它检查不了的</h2>
+<p>最后那次，它从头到尾没有听过配乐，只能量音量、看波形。也没有真手机，只有云端一个手机大小的窗口。这些它都老实写在记录里，提示词就是这么要求的。用耳朵听、拿手机看，还是得我来。</p>
+
+<footer>
+  <p>代码是公开的：<a href="https://github.com/Tsibec/Tsibec-behind-the-screen">Tsibec-behind-the-screen</a>。</p>
+  <p><a href="/">&larr; 回到 tsibec.com</a></p>
+</footer>
+</main>
+</body>
+</html>
